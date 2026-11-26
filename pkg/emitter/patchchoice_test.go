@@ -344,7 +344,7 @@ func TestShippedProfileBindsTitle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if rep.Sites != 14 || strings.Join(rep.Keys, ",") != "fast_lighting,upscaling,render_scale" {
+	if rep.Sites != 16 || strings.Join(rep.Keys, ",") != "fast_lighting,upscaling,render_scale,cheat_jump,cheat_godmode" {
 		t.Errorf("report %+v", rep)
 	}
 }

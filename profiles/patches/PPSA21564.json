@@ -260,6 +260,46 @@
               "note": "same tables: level-1 tiles x = 960/16"
             }
           ]
+        },
+        {
+          "key": "cheat_jump",
+          "title": "Cheat: infinite jump",
+          "on": "On (jump again in the air, any number of times)",
+          "off": "Off (the game's jump)",
+          "description": "Playtest aid, single player: Astro can jump again while airborne, every press. The game's own 'already jumped' check is skipped; hover and everything else are unchanged. Same effect as the community 'Inf Jumps' cheat for this build.",
+          "default": false,
+          "env": "NPS5_ASTRO_CHEAT_JUMP",
+          "sites": [
+            {
+              "addr": "0x6161c62",
+              "bytes": "741d",
+              "op": "branch-always",
+              "func": "0x6161ba0",
+              "func_size": 428,
+              "func_sha256": "a71d4efdf53941f5714f293a8e94cd862b323e613b95aa898d41fe609d6d4054",
+              "note": "hero jump request, function 0x6161ba0 (guest 0x6561ba0): 'cmp byte [rbx+0x158], 0; je 0x6161c81' refuses a jump in the air once the air-jump flag (+0x158, set at 0x6161c9a) is set -> always take the jump path"
+            }
+          ]
+        },
+        {
+          "key": "cheat_godmode",
+          "title": "Cheat: invincibility",
+          "on": "On (enemies and hazards cannot hurt Astro)",
+          "off": "Off (the game's damage)",
+          "description": "Playtest aid, single player: every hit is refused as if Astro were in the game's own after-hit invincibility time. Falls, pits and other kill volumes still send Astro back to the checkpoint.",
+          "default": false,
+          "env": "NPS5_ASTRO_GODMODE",
+          "sites": [
+            {
+              "addr": "0x6122047",
+              "bytes": "0f84e7020000",
+              "op": "branch-always",
+              "func": "0x6122020",
+              "func_size": 822,
+              "func_sha256": "da47085881277d32d6cab8dfde2b98969f6733fcea43866505796cd7b982dc41",
+              "note": "hero 'can take damage' test, function 0x6122020 (guest 0x6522020; called by the hero damage dispatcher 0x61256a0 and by enemies): 'cmp byte [rdi+0xba1], 0; je 0x6122334' -> always the 'return false' block (the same exit the invincibility timer +0xb58 takes)"
+            }
+          ]
         }
       ]
     }
