@@ -19,6 +19,8 @@
 #include <pthread.h>
 #include <math.h>
 #include "nps5_framerate_logic.h"
+#include "nps5_cheatturbo_logic.h"
+#include "nps5_patches.h"
 #include <stdatomic.h>
 #include <time.h>
 #include <stdint.h>
@@ -356,8 +358,37 @@ static void nps5_anyps5_install_hooks(void) {
   if (g_hook_id < 0) fprintf(stderr, "[ps4-recomp] WARNING: cannot register the AGC allocation hooks\n");
 }
 
+// LOCAL cheat turbo (see nps5_cheatturbo_logic.h): while the cheat_jump patch is on, a held Cross pulses. Applied to the pad
+// state the guest is about to see (first entry of scePadReadState / scePadRead; real and virtual pads alike).
+static void cheat_turbo_pad(void *data) {
+  static int idx = -2; // patch index of cheat_jump; -1 = title has none
+  static Nps5CheatTurbo ct;
+  static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
+  if (idx == -2) {
+    idx = -1;
+    for (int i = 0, n = nps5_patches_count(); i < n; i++) {
+      const Nps5PatchDesc *d = nps5_patches_desc(i);
+      if (d && d->key && !strcmp(d->key, "cheat_jump")) idx = i;
+    }
+    nps5_ct_defaults(&ct, nps5_ct_env_period_ms());
+  }
+  if (idx < 0 || !data) return;
+  const int on = nps5_patches_get(idx) != 0;
+  struct timespec ts;
+  clock_gettime(CLOCK_MONOTONIC, &ts);
+  uint32_t b;
+  memcpy(&b, data, 4);
+  pthread_mutex_lock(&mu);
+  const uint32_t nb = nps5_ct_step(&ct, b, on, (uint64_t)ts.tv_sec * 1000000u + (uint64_t)ts.tv_nsec / 1000u + 1);
+  pthread_mutex_unlock(&mu);
+  if (nb != b) memcpy(data, &nb, 4);
+}
+
 void nps5_anyps5_leave(GuestContext *ctx, const char *name) {
   nps5_hostcall_leave(ctx);
+  if (name[0] == 's' && name[3] == 'P' && name[4] == 'a' && name[5] == 'd' && (!strcmp(name, "scePadReadState") || !strcmp(name, "scePadRead_nid_postfix")) &&
+      (int32_t)ctx->rax >= 0)
+    cheat_turbo_pad((void *)NPS5_G2H(ctx, ctx->rsi));
   if (trace_on()) { // the clock credit grows while shaders compile: log every further 250 ms of it
     static uint64_t shown;
     const uint64_t c = AgcDriverStallMicros();
