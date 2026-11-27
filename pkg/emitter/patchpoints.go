@@ -159,6 +159,7 @@ const (
 	PatchValueF32          = "value-f32"
 	PatchOverride          = "override"
 	PatchData32            = "data32"
+	PatchSkipStore         = "skip-store" // a memory store the game does not execute while the flag is set
 )
 
 // MaxPatchOptions is the number of options of one choice setting, MaxPatchValues the number of
@@ -229,6 +230,7 @@ type patchSiteBound struct {
 	guest   uint64
 	slot    int // branch site: flag byte; value site: value slot
 	always  bool
+	skip    bool // skip-store site: the instruction is not executed while the flag is non-zero
 	value   bool // a value site
 	kind    lifter.PatchValueKind
 	vals    []uint64 // value site: the slot's content per option
@@ -387,6 +389,20 @@ func (e *AsmEmitter) bindPatchBuild(b *PatchBuild) (*patchState, error) {
 				b.slot = st.nvalues
 				st.nvalues++
 				st.sites[guest] = b
+				guests = append(guests, guest)
+				continue
+			}
+			if s.Op == PatchSkipStore {
+				if choice {
+					return nil, fmt.Errorf("patch %s: %s at %s: a choice setting takes value sites only", p.Key, s.Op, s.Addr)
+				}
+				if len(s.Values) != 0 {
+					return nil, fmt.Errorf("patch %s: %s at %s takes no values", p.Key, s.Op, s.Addr)
+				}
+				if !isMemStore(inst) {
+					return nil, fmt.Errorf("patch %s: %s at %s is not a plain store to memory (%s)", p.Key, s.Op, s.Addr, inst.String())
+				}
+				st.sites[guest] = patchSiteBound{guest: guest, slot: slot, skip: true}
 				guests = append(guests, guest)
 				continue
 			}
@@ -703,7 +719,7 @@ func (e *AsmEmitter) ApplyPatchProfile(p *PatchProfile) (*PatchReport, error) {
 		if s.value {
 			vs[a] = lifter.PatchValueSite{Slot: s.slot, Kind: s.kind, KeepNegative: s.keepNeg}
 		} else {
-			ls[a] = lifter.PatchSite{Slot: s.slot, Always: s.always, GuardReg: s.guard}
+			ls[a] = lifter.PatchSite{Slot: s.slot, Always: s.always, GuardReg: s.guard, Skip: s.skip}
 		}
 	}
 	e.lifter.SetPatchSites(ls)
@@ -722,6 +738,9 @@ func (s patchSiteBound) fact() []byte {
 	}
 	if s.value {
 		return []byte(fmt.Sprintf("PV%d,%d;", s.slot, s.kind))
+	}
+	if s.skip {
+		return []byte(fmt.Sprintf("PS%d;", s.slot))
 	}
 	if s.guard != "" {
 		return []byte(fmt.Sprintf("PP%d,%t,%s;", s.slot, s.always, s.guard))
@@ -976,4 +995,14 @@ func linesMention(lines []string, sym string) bool {
 		}
 	}
 	return false
+}
+
+// isMemStore reports a "mov m, r|imm" instruction: it writes memory only and reads/writes no flags,
+// so skipping it cannot disturb the code around it.
+func isMemStore(inst x86asm.Inst) bool {
+	if inst.Op != x86asm.MOV || inst.Args[0] == nil || inst.Args[1] == nil || inst.Args[2] != nil {
+		return false
+	}
+	_, ok := inst.Args[0].(x86asm.Mem)
+	return ok
 }

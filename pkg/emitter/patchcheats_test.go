@@ -1,10 +1,13 @@
 package emitter
 
 import (
+	"fmt"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
+
+	"ps4-recomp/pkg/lifter"
 
 	"golang.org/x/arch/x86/x86asm"
 )
@@ -22,7 +25,7 @@ func TestShippedProfileCheats(t *testing.T) {
 		target uint64 // taken successor of the game's branch (the path the cheat forces)
 		fn     uint64
 	}{
-		"cheat_jump":    {"NPS5_ASTRO_CHEAT_JUMP", 0x6161c62, 0x6161c81, 0x6161ba0},
+		"cheat_jump":    {"NPS5_ASTRO_CHEAT_JUMP", 0x6161c9a, 0, 0x6161ba0},
 		"cheat_godmode": {"NPS5_ASTRO_GODMODE", 0x6122047, 0x6122334, 0x6122020},
 	}
 	seen := 0
@@ -42,7 +45,11 @@ func TestShippedProfileCheats(t *testing.T) {
 			t.Fatalf("%s: %d sites", pt.Key, len(pt.Sites))
 		}
 		s := pt.Sites[0]
-		if s.Op != PatchBranchAlways || len(s.Values) != 0 {
+		wantOp := PatchBranchAlways
+		if pt.Key == "cheat_jump" {
+			wantOp = PatchSkipStore // community Inf Jumps: never record the air jump (mov byte [rbx+0x158],1)
+		}
+		if s.Op != wantOp || len(s.Values) != 0 {
 			t.Errorf("%s: op %s values %v", pt.Key, s.Op, s.Values)
 		}
 		a, err1 := parseHexAddr(s.Addr)
@@ -55,6 +62,13 @@ func TestShippedProfileCheats(t *testing.T) {
 			t.Fatal(err)
 		}
 		inst, err := x86asm.Decode(b, 64)
+		if pt.Key == "cheat_jump" {
+			m, ok := inst.Args[0].(x86asm.Mem)
+			if err != nil || inst.Len != len(b) || !isMemStore(inst) || !ok || m.Disp != 0x158 || m.Base != x86asm.RBX || inst.Args[1] != x86asm.Imm(1) {
+				t.Fatalf("cheat_jump: %x is not mov byte [rbx+0x158], 1: %v %v", b, inst, err)
+			}
+			continue
+		}
 		if err != nil || inst.Len != len(b) || !isRelCondBranch(inst) || inst.Op != x86asm.JE {
 			t.Fatalf("%s: %x is not one je: %v %v", pt.Key, b, inst, err)
 		}
@@ -68,5 +82,29 @@ func TestShippedProfileCheats(t *testing.T) {
 	}
 	if seen != len(want) {
 		t.Errorf("%d of %d cheats in the profile", seen, len(want))
+	}
+}
+
+// skip-store binding on a synthetic image: "mov byte [rbx+0x158],1" binds as a skip site (own fact, no branch),
+// anything that is not a plain memory store is refused.
+func TestSkipStoreSiteBinds(t *testing.T) {
+	store := []byte{0xc6, 0x83, 0x58, 0x01, 0x00, 0x00, 0x01}
+	e := replTestEmitter(map[uint64][]byte{0x1000: store, 0x2000: {0xb8, 0x01, 0, 0, 0}}, nil, nil)
+	e.lifter = lifter.NewArm64LifterMode(nil, lifter.AddrBase)
+	prof := func(addr uint64, b string, fb []byte) *PatchProfile {
+		return &PatchProfile{TitleID: "TEST00002", Builds: []PatchBuild{{Version: "1", Patches: []Patch{
+			{Key: "j", Title: "J", On: "a", Off: "b", Sites: []PatchSite{withFn(PatchSite{Addr: fmt.Sprintf("0x%x", addr), Bytes: b, Op: PatchSkipStore}, addr, fb)}}}}}}
+	}
+	if _, err := e.ApplyPatchProfile(prof(0x1000, "c6835801000001", store)); err != nil {
+		t.Fatal(err)
+	}
+	s := e.patch.sites[0x1000+replBias]
+	if !s.skip || s.always || s.slot != 0 || string(s.fact()) != "PS0;" {
+		t.Errorf("site %+v fact %q", s, s.fact())
+	}
+	e2 := replTestEmitter(map[uint64][]byte{0x1000: store, 0x2000: {0xb8, 0x01, 0, 0, 0}}, nil, nil)
+	e2.lifter = lifter.NewArm64LifterMode(nil, lifter.AddrBase)
+	if _, err := e2.ApplyPatchProfile(prof(0x2000, "b801000000", []byte{0xb8, 0x01, 0, 0, 0})); err == nil || !strings.Contains(err.Error(), "not a plain store") {
+		t.Errorf("mov eax,1 as skip-store: %v", err)
 	}
 }

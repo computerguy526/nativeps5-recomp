@@ -927,6 +927,11 @@ func (l *Arm64Lifter) LiftInstructionToBuf(inst disasm.Instruction, nextPC uint6
 			}
 		}
 	}
+	if err == nil {
+		if ps, ok := l.patchSites[inst.Address]; ok && ps.Skip {
+			lines = l.patchSkipWrap(inst, lines, start, ps)
+		}
+	}
 	if err == nil && isValueSite {
 		// Behind everything else: the slot is host memory (no guest access forms), and the
 		// passes above have seen the ordinary lowering only.
@@ -2331,7 +2336,7 @@ func (l *Arm64Lifter) liftInstructionInternal(inst disasm.Instruction, nextPC ui
 		if cc, ok := x86CondIndex(op); ok {
 			// The targets start in the block-boundary carry sense; invert first if CF is live.
 			lines = append(lines, l.exitFlags(inst)...)
-			if ps, ok := l.patchSites[inst.Address]; ok {
+			if ps, ok := l.patchSites[inst.Address]; ok && !ps.Skip {
 				pp, err := l.patchPointPrefix(inst, nextPC, fn, ps)
 				if err != nil {
 					return nil, err

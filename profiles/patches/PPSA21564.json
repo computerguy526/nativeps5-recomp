@@ -264,20 +264,20 @@
         {
           "key": "cheat_jump",
           "title": "Cheat: infinite jump",
-          "on": "On (jump again in the air, any number of times)",
+          "on": "On (jump again in the air, any number of times; no hover)",
           "off": "Off (the game's jump)",
-          "description": "Playtest aid, single player: Astro can jump again while airborne, every press. The game's own 'already jumped' check is skipped; hover and everything else are unchanged. Same effect as the community 'Inf Jumps' cheat for this build.",
+          "description": "Playtest aid, single player: Astro can jump again while airborne, every press, as the community 'Inf Jumps' cheat does: the game never records that the air jump was used. Side effect: no hover after the jump (the hover needs that record).",
           "default": false,
           "env": "NPS5_ASTRO_CHEAT_JUMP",
           "sites": [
             {
-              "addr": "0x6161c62",
-              "bytes": "741d",
-              "op": "branch-always",
+              "addr": "0x6161c9a",
+              "bytes": "c6835801000001",
+              "op": "skip-store",
               "func": "0x6161ba0",
               "func_size": 428,
               "func_sha256": "a71d4efdf53941f5714f293a8e94cd862b323e613b95aa898d41fe609d6d4054",
-              "note": "hero jump request, function 0x6161ba0 (guest 0x6561ba0): 'cmp byte [rbx+0x158], 0; je 0x6161c81' refuses a jump in the air once the air-jump flag (+0x158, set at 0x6161c9a) is set -> always take the jump path"
+              "note": "hero jump request, function 0x6161ba0 (guest 0x6561ba0): 'mov byte [rbx+0x158], 1' records the air jump (read by the jump check at 0x6161c5b and the 3 hover gates 0x61626ed/0x6177259/0x61a88a2) -> not executed, the flag stays 0. Same site as the community Inf Jumps cheat."
             }
           ]
         },

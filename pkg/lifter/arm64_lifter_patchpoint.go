@@ -28,6 +28,9 @@ type PatchSite struct {
 	Slot     int
 	Always   bool
 	GuardReg string
+	// Skip: not a branch but a memory store (mov m, r|imm); with the flag byte non-zero the
+	// instruction is not executed at all (skip-store).
+	Skip bool
 }
 
 // GuestGPR64 returns the host register of a 64-bit general-purpose guest register named like
@@ -80,4 +83,22 @@ func (l *Arm64Lifter) patchPointPrefix(inst disasm.Instruction, nextPC uint64, f
 	}
 	lines = append(lines, l.branchTo(fn, dest)...)
 	return append(lines, skip+":"), nil
+}
+
+// patchSkipWrap wraps the lowering lines[start:] of a skip-store site: with the flag byte of the
+// slot non-zero the lowering is branched over. NZCV is not touched (a mov does not change the
+// guest flags); x16 is the only register written, as in patchPointPrefix.
+func (l *Arm64Lifter) patchSkipWrap(inst disasm.Instruction, lines []string, start int, ps PatchSite) []string {
+	skip := fmt.Sprintf("L_ps_0x%x_%d", inst.Address, l.labelCounter)
+	l.labelCounter++
+	pre := []string{
+		fmt.Sprintf("    adrp x16, %s@PAGE", PatchFlagsSymbol),
+		fmt.Sprintf("    add x16, x16, %s@PAGEOFF", PatchFlagsSymbol),
+		fmt.Sprintf("    ldrb w16, [x16, #%d]", ps.Slot),
+		"    cbnz w16, " + skip,
+	}
+	body := append([]string{}, lines[start:]...)
+	lines = append(lines[:start], pre...)
+	lines = append(lines, body...)
+	return append(lines, skip+":")
 }
