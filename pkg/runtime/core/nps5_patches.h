@@ -39,6 +39,10 @@ const Nps5PatchDesc *nps5_patches_desc(int i); // NULL when out of range
 int nps5_patches_get(int i);                   // the pending value (before resolve) or the applied one
 void nps5_patches_set(int i, int on);          // settings file / dialog; ignored after resolve
 
+// Flips a setting after resolve (in-game cheat keys): writes the flag byte now. Returns the new
+// value (0/1), or -1 before resolve / for an unknown index.
+int nps5_patches_live_set(int i, int on);
+
 // One "key=value" line of the settings file: returns 1 when key is "patch.<key>" of a known patch
 // (the value is taken), 0 otherwise.
 int nps5_patches_cfg_line(const char *key, int value);
