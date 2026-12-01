@@ -78,6 +78,9 @@ static void fill_region(void) {
     uint64_t r = rnd();
     p[i] = (r % 11 == 0) ? 0 : (uint8_t)(r % 5 == 0 ? (r >> 8) : 'A' + (r >> 8) % 52 + ((r >> 8) % 52 > 25 ? 6 : 0));
   }
+  // Each half supplies a bounded string, including when the two operands are separated.
+  p[RSIZE - 1] = 0;
+  p[RSIZE * 2 - 1] = 0;
 }
 
 static uint64_t gen_arg(char k) {
@@ -91,7 +94,17 @@ static uint64_t gen_arg(char k) {
 
 static void diff_one(const char *name, full_t full, lean_t lean, const char *kinds) {
   uint64_t a[6];
-  for (int i = 0; i < 6; i++) a[i] = kinds[i] && i < (int)strlen(kinds) ? gen_arg(kinds[i]) : rnd();
+  for (int i = 0; i < 6; i++)
+      a[i] = i < (int)strlen(kinds) ? gen_arg(kinds[i]) : rnd();
+  // These C functions require disjoint source/destination ranges. Keep memmove's overlapping
+  // inputs: unlike memcpy and the string-copy/append functions, it defines that behaviour.
+  if (!strcmp(name, "memcpy") || !strcmp(name, "strcpy") || !strcmp(name, "strncpy") || !strcmp(name, "strcat") ||
+      !strcmp(name, "strncat")) {
+      a[1] += RSIZE;
+      assert(a[0] < REGION + RSIZE && a[1] >= REGION + RSIZE);
+  }
+  // The ctype domain is EOF or an unsigned-char value, not an arbitrary signed integer.
+  if (!strcmp(name, "toupper") || !strcmp(name, "tolower")) a[0] = (uint64_t)(int64_t)((int)(rnd() % 257) - 1);
   static uint8_t snap[RSIZE * 2], mf[RSIZE * 2];
   fill_region();
   memcpy(snap, C->mem_base + REGION, sizeof snap);
