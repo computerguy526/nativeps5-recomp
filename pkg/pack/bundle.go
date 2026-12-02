@@ -22,6 +22,7 @@ type Toolkit struct {
 	AnyPS5Libs string // AnyPS5 build-arm64/core/libs/libs/unpatched (the .prx and libnps5_gpu.dylib)
 	KKICD      string // KosmicKrisp libvulkan_kosmickrisp.dylib
 	Vulkan     string // Vulkan loader
+	KytyLib    string // optional: KytyPS5's kyty_gpu.dylib (NPS5_BUILD_KYTY_LIB); bundled, and the .app then runs NPS5_GPU=kyty
 }
 
 // bundleInput is everything assemble needs.
@@ -32,7 +33,10 @@ type bundleInput struct {
 	Binary  string // linked runtime + translated code
 	Image   string // guest_image.bin
 	Kit     Toolkit
-	Verbose bool
+	// ExtraEnv are launch.env lines composed outside this package (ReadLaunchEnv); they come after the fixed
+	// lines and before the profile's own env.
+	ExtraEnv []string
+	Verbose  bool
 }
 
 func run(name string, args ...string) (string, error) {
@@ -225,6 +229,45 @@ func run1(png, dst string) error {
 
 func compile(args ...string) error { _, err := run("clang", args...); return err }
 
+// launchEnv is the content of Contents/Resources/launch.env: the fixed lines, then the kyty lines when the
+// toolkit has Kyty's library, then in.ExtraEnv, then the profile's own env sorted by name. The launcher keeps a
+// variable that is already set, so an earlier line wins over a later one.
+func launchEnv(in bundleInput, name, vk string) []string {
+	t := in.Title
+	env := []string{
+		"# nps5 launch environment: ${CONTENTS} ${SUPPORT} ${HOME} are expanded by the launcher; variables already set win.",
+		"NPS5_TITLE_ID=" + t.ID,
+		"NPS5_TITLE=" + sanitize(name),
+		"PS4_APP_DIR=" + t.Dump, // the user's dump: read-only /app0, never copied
+		"VK_DRIVER_FILES=${CONTENTS}/Resources/vulkan/icd.d/kosmickrisp_icd.json",
+		"VK_ICD_FILENAMES=${CONTENTS}/Resources/vulkan/icd.d/kosmickrisp_icd.json",
+		"SDL_VULKAN_LIBRARY=${CONTENTS}/Frameworks/" + vk,
+		"PS4RECOMP_DATA_DIR=${SUPPORT}/userdata",
+		"NPS5_USERDATA_DIR=${SUPPORT}/userdata",
+		"NPS5_SAVEDATA_DIR=${SUPPORT}/savedata",
+		"PS4RECOMP_CACHE_DIR=${SUPPORT}/cache",
+		"ANYPS5_SHADER_CACHE_DIR=${SUPPORT}/gpu-cache",
+		"NPS5_GPU_CACHE_DIR=${SUPPORT}/gpu-cache",
+		"NPS5_TIER1_CACHE=${SUPPORT}/tier1_cache",
+		"NPS5_RUNS_DIR=${SUPPORT}/runs",
+		"NPS5_MKDIR=${SUPPORT}/userdata",
+		"NPS5_MKDIR=${SUPPORT}/savedata",
+	}
+	if in.Kit.KytyLib != "" {
+		env = append(env, "NPS5_GPU=kyty", "NPS5_KYTY_GPU_LIB=${CONTENTS}/Frameworks/"+filepath.Base(in.Kit.KytyLib))
+	}
+	env = append(env, in.ExtraEnv...)
+	keys := make([]string, 0, len(in.Profile.Env))
+	for k := range in.Profile.Env {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		env = append(env, k+"="+in.Profile.Env[k])
+	}
+	return env
+}
+
 // assemble writes <Out>/<Name>.app and returns its path.
 func assemble(in bundleInput) (string, error) {
 	t := in.Title
@@ -284,6 +327,12 @@ func assemble(in bundleInput) (string, error) {
 	if err := add(in.Kit.KKICD); err != nil {
 		return "", err
 	}
+	if in.Kit.KytyLib != "" {
+		// relocate (below) copies its dependencies (SDL3) next to it and points it at @rpath
+		if err := add(in.Kit.KytyLib); err != nil {
+			return "", err
+		}
+	}
 	// the loader keeps the name the runtime asks for (libvulkan.dylib via SDL_VULKAN_LIBRARY)
 	if err := add(in.Kit.Vulkan); err != nil {
 		return "", err
@@ -336,33 +385,7 @@ func assemble(in bundleInput) (string, error) {
 	if err := os.WriteFile(filepath.Join(res, "profile.json"), pb, 0o644); err != nil {
 		return "", err
 	}
-	env := []string{
-		"# nps5 launch environment: ${CONTENTS} ${SUPPORT} ${HOME} are expanded by the launcher; variables already set win.",
-		"NPS5_TITLE_ID=" + t.ID,
-		"NPS5_TITLE=" + sanitize(name),
-		"PS4_APP_DIR=" + t.Dump, // the user's dump: read-only /app0, never copied
-		"VK_DRIVER_FILES=${CONTENTS}/Resources/vulkan/icd.d/kosmickrisp_icd.json",
-		"VK_ICD_FILENAMES=${CONTENTS}/Resources/vulkan/icd.d/kosmickrisp_icd.json",
-		"SDL_VULKAN_LIBRARY=${CONTENTS}/Frameworks/" + vk,
-		"PS4RECOMP_DATA_DIR=${SUPPORT}/userdata",
-		"NPS5_USERDATA_DIR=${SUPPORT}/userdata",
-		"NPS5_SAVEDATA_DIR=${SUPPORT}/savedata",
-		"PS4RECOMP_CACHE_DIR=${SUPPORT}/cache",
-		"ANYPS5_SHADER_CACHE_DIR=${SUPPORT}/gpu-cache",
-		"NPS5_GPU_CACHE_DIR=${SUPPORT}/gpu-cache",
-		"NPS5_TIER1_CACHE=${SUPPORT}/tier1_cache",
-		"NPS5_RUNS_DIR=${SUPPORT}/runs",
-		"NPS5_MKDIR=${SUPPORT}/userdata",
-		"NPS5_MKDIR=${SUPPORT}/savedata",
-	}
-	keys := make([]string, 0, len(in.Profile.Env))
-	for k := range in.Profile.Env {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	for _, k := range keys {
-		env = append(env, k+"="+in.Profile.Env[k])
-	}
+	env := launchEnv(in, name, vk)
 	if err := os.WriteFile(filepath.Join(res, "launch.env"), []byte(strings.Join(env, "\n")+"\n"), 0o644); err != nil {
 		return "", err
 	}

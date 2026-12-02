@@ -36,6 +36,14 @@ Toolkit lookup: `NPS5_REPO` (source tree; else found from the binary or cwd), `N
 `../anyps5-int/build-arm64`), `NPS5_KK_PREFIX` (KosmicKrisp install prefix from AnyPS5 `mesa/build-kosmickrisp.sh`, default
 `../../work/s3/install`), `NPS5_VULKAN_LIB` (default `/opt/homebrew/lib/libvulkan.1.dylib`), `NPS5_HOME` (support root).
 
+Optional, off unless set: `NPS5_BUILD_KYTY_LIB` (a variable only a packer sets; `NPS5_KYTY_GPU_LIB`, which `scripts/nps5-env.sh` exports in every shell, does not switch the build; KytyPS5's `kyty_gpu.dylib`: copied into `Frameworks/` with its dependencies relocated to
+`@rpath`, and `launch.env` gets `NPS5_GPU=kyty` and `NPS5_KYTY_GPU_LIB=${CONTENTS}/Frameworks/kyty_gpu.dylib`; the build fails if the
+file is missing), and `NPS5_LAUNCH_ENV_FILE` (a file of `KEY=VALUE` lines, the environment a runner composes for the title; its lines go into
+`launch.env` after the fixed lines and before the profile's `env`). The file is checked: a value that is an absolute path outside the
+operating system's folders fails the build, because it would tie the .app to the machine that built it. The exceptions are the variables that
+point outside the .app on purpose (`NPS5_APP0_DIR`, `PS4_APP_DIR`, `KYTY_PIPELINE_LIST_EXE`, `NPS5_USERDATA_DIR`, `NPS5_SAVEDATA_DIR`,
+`PS4RECOMP_DATA_DIR`). The dump is never copied into the bundle.
+
 ## Bundle layout
 
 ```

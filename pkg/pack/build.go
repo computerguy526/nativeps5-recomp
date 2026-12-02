@@ -133,6 +133,17 @@ func Build(o Options) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	// NPS5_BUILD_KYTY_LIB: bundle KytyPS5's GPU library and run the .app with it. NPS5_LAUNCH_ENV_FILE: the
+	// environment the nativeps5 runner composes for the title, added to launch.env.
+	if kit.KytyLib, err = kytyLibFromEnv(); err != nil {
+		return "", err
+	}
+	var extraEnv []string
+	if f := os.Getenv("NPS5_LAUNCH_ENV_FILE"); f != "" {
+		if extraEnv, err = ReadLaunchEnv(f); err != nil {
+			return "", err
+		}
+	}
 	out := o.Out
 	if out == "" {
 		out = "."
@@ -199,7 +210,7 @@ func Build(o Options) (string, error) {
 	}
 
 	logf("assembling the bundle")
-	app, err := assemble(bundleInput{Title: t, Profile: prof, Out: out, Binary: native, Image: filepath.Join(work, "guest_image.bin"), Kit: kit})
+	app, err := assemble(bundleInput{Title: t, Profile: prof, Out: out, Binary: native, Image: filepath.Join(work, "guest_image.bin"), Kit: kit, ExtraEnv: extraEnv})
 	if err != nil {
 		return "", err
 	}
