@@ -86,6 +86,13 @@ func TestPhyssubTablePPSA01325(t *testing.T) {
 	if wind.Addr != "0x15446b0" || !wind.Wrap || !strings.Contains(wind.Name, "wind") {
 		t.Errorf("auto slot 10 must wrap the weather wind update 0x15446b0, got %+v", wind)
 	}
+	// prlift: auto slot 11 = the PFX rigid-body world step (PhysicsWorldImplV3 vtable slot 6, dt in xmm0, one simulate per
+	// call). Selected with NPS5_PHYS_DTCLAMP_OBJ=+a1919e80 NPS5_PHYS_DTSUB_OBJ=a1919e80 it runs n x dt/n (<= 1/60 s, real
+	// time), the generic dt substep of the object slots; not in the profile default.
+	world := byShim["nps5_physsub_dtclamp_11"]
+	if world.Addr != "0x1919e80" || world.Size != 512 || !world.Wrap || !strings.Contains(world.Name, "PFX") {
+		t.Errorf("auto slot 11 must wrap the PFX world step 0x1919e80, got %+v", world)
+	}
 	if f, ok := byShim["nps5_timestep_rdt_scope"]; !ok || f.Addr != "0x1d73f80" || !f.Wrap {
 		t.Errorf("render-stage scope entry missing or not a wrap: %+v", f)
 	}
@@ -103,7 +110,8 @@ func TestPhyssubTablePPSA01325(t *testing.T) {
 	}
 	if p["physsub.dtclamp.addr.0"] != g.Addr || p["physsub.dtclamp.hz.0"] != "60" ||
 		p["physsub.dtclamp.addr.1"] != lift.Addr || p["physsub.dtclamp.hz.1"] != "60" ||
-		p["physsub.dtclamp.addr.2"] != wind.Addr || p["physsub.dtclamp.hz.2"] != "60" {
+		p["physsub.dtclamp.addr.2"] != wind.Addr || p["physsub.dtclamp.hz.2"] != "60" ||
+		p["physsub.dtclamp.addr.3"] != world.Addr || p["physsub.dtclamp.hz.3"] != "60" {
 		t.Errorf("auto slot params %v do not name the grass and lift wraps at 60 Hz", p)
 	}
 	// no Havok in this title: none of the world / cloth / spring shims may be bound by this table

@@ -1,5 +1,5 @@
 {
-    "name": "timestep+physsub+wind/PPSA01325-01.905.000",
+    "name": "timestep+physsub+wind+pfx/PPSA01325-01.905.000",
     "funcs": [
         {
             "name": "Application::Run one-frame function",
@@ -55,6 +55,14 @@
             "sha256": "d3cfc4a472ea55dc750de82516e48f362d42166025a920d245423289f8674339",
             "shim": "nps5_timestep_rdt_scope",
             "wrap": true
+        },
+        {
+            "name": "PhysicsWorldImplV3::Step (PFX rigid-body world step, dt in xmm0: stores it as the pfx world time step and simulates once; vtable 0x2a5cad0 slot 6)",
+            "addr": "0x1919e80",
+            "size": 512,
+            "sha256": "dcf3f69e12470d5621ac28212e02d2b3bd38f92307ca98bfc37a47b1a84157dc",
+            "shim": "nps5_physsub_dtclamp_11",
+            "wrap": true
         }
     ],
     "params": [
@@ -80,6 +88,14 @@
         },
         {
             "key": "physsub.dtclamp.hz.2",
+            "value": "60"
+        },
+        {
+            "key": "physsub.dtclamp.addr.3",
+            "value": "0x1919e80"
+        },
+        {
+            "key": "physsub.dtclamp.hz.3",
             "value": "60"
         }
     ]
