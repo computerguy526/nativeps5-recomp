@@ -14,6 +14,7 @@
 typedef struct {
   uint64_t delay_us, period_us, rel_us;
   uint64_t held_since; // 0 = Cross not held
+  int released;        // caller bookkeeping: the last step released Cross (log edge only)
 } Nps5CheatTurbo;
 
 static inline void nps5_ct_defaults(Nps5CheatTurbo *t, int period_ms) {
@@ -23,6 +24,7 @@ static inline void nps5_ct_defaults(Nps5CheatTurbo *t, int period_ms) {
   t->period_us = (uint64_t)period_ms * 1000;
   t->rel_us = t->period_us / 3 < 70000 ? t->period_us / 3 : 70000; // >= 2 frames at 30 fps for the usual period
   t->held_since = 0;
+  t->released = 0;
 }
 
 // period from NPS5_CHEAT_JUMP_REPEAT_MS (default 220)

@@ -360,10 +360,11 @@ static void nps5_anyps5_install_hooks(void) {
 
 // LOCAL cheat turbo (see nps5_cheatturbo_logic.h): while the cheat_jump patch is on, a held Cross pulses. Applied to the pad
 // state the guest is about to see (first entry of scePadReadState / scePadRead; real and virtual pads alike).
-static void cheat_turbo_pad(void *data) {
+static void cheat_turbo_pad(void *data, const char *fn) {
   static int idx = -2; // patch index of cheat_jump; -1 = title has none
   static Nps5CheatTurbo ct;
   static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
+  static unsigned pulses; // releases inserted (log: the first one and every 25th)
   if (idx == -2) {
     idx = -1;
     for (int i = 0, n = nps5_patches_count(); i < n; i++) {
@@ -371,6 +372,9 @@ static void cheat_turbo_pad(void *data) {
       if (d && d->key && !strcmp(d->key, "cheat_jump")) idx = i;
     }
     nps5_ct_defaults(&ct, nps5_ct_env_period_ms());
+    if (idx >= 0)
+      fprintf(stderr, "[cheats] jump turbo armed on %s (patch cheat_jump #%d, period %llu ms; active while the cheat is on)\n", fn, idx,
+              (unsigned long long)(ct.period_us / 1000));
   }
   if (idx < 0 || !data) return;
   const int on = nps5_patches_get(idx) != 0;
@@ -380,15 +384,18 @@ static void cheat_turbo_pad(void *data) {
   memcpy(&b, data, 4);
   pthread_mutex_lock(&mu);
   const uint32_t nb = nps5_ct_step(&ct, b, on, (uint64_t)ts.tv_sec * 1000000u + (uint64_t)ts.tv_nsec / 1000u + 1);
+  const int pulse = nb != b && ct.released == 0;
+  ct.released = nb != b;
   pthread_mutex_unlock(&mu);
   if (nb != b) memcpy(data, &nb, 4);
+  if (pulse && (pulses++ % 25) == 0) fprintf(stderr, "[cheats] jump turbo: Cross held, pulse %u\n", pulses);
 }
 
 void nps5_anyps5_leave(GuestContext *ctx, const char *name) {
   nps5_hostcall_leave(ctx);
   if (name[0] == 's' && name[3] == 'P' && name[4] == 'a' && name[5] == 'd' && (!strcmp(name, "scePadReadState") || !strcmp(name, "scePadRead_nid_postfix")) &&
       (int32_t)ctx->rax >= 0)
-    cheat_turbo_pad((void *)NPS5_G2H(ctx, ctx->rsi));
+    cheat_turbo_pad((void *)NPS5_G2H(ctx, ctx->rsi), name);
   if (trace_on()) { // the clock credit grows while shaders compile: log every further 250 ms of it
     static uint64_t shown;
     const uint64_t c = AgcDriverStallMicros();
