@@ -107,6 +107,19 @@ static inline int nps5_pl_take(uint32_t seq, uint32_t *last_seq) {
     return 1;
 }
 
+// Titles without a world step shim (PPSA01325: PFX physics, object dt clamps only) check the state file from the object
+// dt clamp path instead: at most once per `period_ns` of host time. Returns 1 (and moves *last_ns) when a check is due;
+// the first call is always due. A clock that goes backwards counts as due (and restarts the period).
+static inline int nps5_pl_time_due(uint64_t now_ns, uint64_t *last_ns, uint64_t period_ns) {
+    if (*last_ns && now_ns >= *last_ns && now_ns - *last_ns < period_ns) return 0;
+    *last_ns = now_ns ? now_ns : 1;
+    return 1;
+}
+
+// Does the object dt clamp path poll the live state file? Only when the key is on and no world step shim has run (a title
+// with a world shim keeps polling there, before its step, as before).
+static inline int nps5_pl_dc_polls(int live_on, uint64_t world_steps) { return live_on && world_steps == 0; }
+
 // Is world step number wn a check point? (every `every` steps, the first step included)
 static inline int nps5_pl_due(uint64_t wn, unsigned every) { return every <= 1 || wn % every == 0; }
 

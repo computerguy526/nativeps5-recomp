@@ -178,7 +178,8 @@ static uint32_t g_pl_seq; // under g_pl_busy
 static int64_t g_pl_mt_s, g_pl_mt_ns, g_pl_sz = -1; // under g_pl_busy
 static _Thread_local int t_ps_attach_once_eff;
 
-static void pl_init(void) {
+static pthread_once_t g_pl_once = PTHREAD_ONCE_INIT;
+static void pl_init_once(void) {
     const char *e = getenv("NPS5_PHYS_LIVE_KEY");
     g_pl_on = e && e[0] == '1' && e[1] == 0;
     if (!g_pl_on) return;
@@ -192,7 +193,8 @@ static void pl_init(void) {
         return;
     }
     fprintf(stderr,
-            "[physsub] live mode key on: state file %s, checked every %u world steps (mode env until a key press)\n",
+            "[physsub] live mode key on: state file %s, checked every %u world steps (no world shim: every 250 ms from "
+            "the object dt clamps; mode env until a key press)\n",
             g_pl_path, g_pl_every);
 }
 
@@ -224,6 +226,20 @@ static void pl_poll(uint64_t wn) {
     }
     atomic_flag_clear_explicit(&g_pl_busy, memory_order_release);
 }
+
+// Object dt clamp path poll (titles with no world shim, nps5_pl_dc_polls): at most every 250 ms of host time.
+static _Atomic uint64_t g_pl_dc_last_ns;
+static void pl_poll_dc(void) {
+    if (!nps5_pl_dc_polls(g_pl_on, atomic_load_explicit(&g_ps_world_n, memory_order_relaxed))) return;
+    uint64_t last = atomic_load_explicit(&g_pl_dc_last_ns, memory_order_relaxed), was = last;
+    if (!nps5_pl_time_due(clock_gettime_nsec_np(CLOCK_UPTIME_RAW), &last, 250000000ull)) return;
+    if (!atomic_compare_exchange_strong_explicit(&g_pl_dc_last_ns, &was, last, memory_order_relaxed,
+                                                 memory_order_relaxed))
+        return; // another thread took this check
+    pl_poll(0); // world step 0 is always due
+}
+
+static void pl_init(void) { pthread_once(&g_pl_once, pl_init_once); }
 
 static void ps_init(void) {
     pl_init();
@@ -1119,6 +1135,7 @@ static PsWrap g_dc_w[PS_DC_SLOTS] = {PS_DCW(0),  PS_DCW(1),  PS_DCW(2),  PS_DCW(
                                      PS_DCW(35), PS_DCW(36), PS_DCW(37), PS_DCW(38), PS_DCW(39)};
 static _Atomic uint64_t g_dc_calls[PS_DC_SLOTS], g_dc_clamped[PS_DC_SLOTS];
 static void dc_init(void) {
+    pl_init(); // the live key also works on a title whose table binds no world step shim
     int bad = 0;
     char key[48];
     for (int i = PS_DC_NAMED; i < PS_DC_SLOTS; i++) {
@@ -1151,6 +1168,7 @@ static void dc_init(void) {
 }
 static void dc_step(GuestContext *ctx, int slot) {
     pthread_once(&g_dc_once, dc_init);
+    pl_poll_dc(); // NPS5_PHYS_LIVE_KEY=1 on a title without a world shim: key 0 switches the object clamps here
     PsArgs a;
     ps_save(ctx, &a);
     float dt = a.xmm[0].f32[0], c = dt;

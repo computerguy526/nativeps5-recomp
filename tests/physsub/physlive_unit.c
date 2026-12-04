@@ -189,6 +189,30 @@ int main(void) {
         char small[8];
         CHECK(nps5_pl_path(small, sizeof small, "/long/path/x", NULL, 7) == -1, "too long");
     }
+    // object-path poll (titles with no world shim, PPSA01325): due on the first call, then once per period
+    {
+        uint64_t last = 0;
+        CHECK(nps5_pl_time_due(1000, &last, 250) == 1 && last == 1000, "first call due");
+        CHECK(nps5_pl_time_due(1100, &last, 250) == 0 && last == 1000, "inside period");
+        CHECK(nps5_pl_time_due(1249, &last, 250) == 0, "just inside period");
+        CHECK(nps5_pl_time_due(1250, &last, 250) == 1 && last == 1250, "period over");
+        CHECK(nps5_pl_time_due(900, &last, 250) == 1 && last == 900, "clock back: due, restarts");
+        last = 0;
+        CHECK(nps5_pl_time_due(0, &last, 250) == 1 && last == 1, "time 0 still arms");
+        CHECK(nps5_pl_dc_polls(1, 0) == 1, "key on, no world shim: object path polls");
+        CHECK(nps5_pl_dc_polls(1, 5) == 0, "world shim ran: it keeps polling, object path does not");
+        CHECK(nps5_pl_dc_polls(0, 0) == 0, "key off: nothing polls");
+    }
+    // PPSA01325 cycle on its object clamps only (launch mask = bigleafplant (slot 0) + auto slots 8, 9)
+    {
+        const uint64_t env = 1ull | (1ull << 8) | (1ull << 9);
+        const int cyc[] = {NPS5_PL_CLAMP, NPS5_PL_SPLIT, NPS5_PL_CLAMP_NOOBJ, NPS5_PL_OFF};
+        const uint64_t want[] = {env, env, 0, 0};
+        for (int i = 0; i < 4; i++)
+            CHECK(nps5_pl_dc_mask(cyc[i], env, 8) == want[i], "PPSA01325 mode %s mask", nps5_pl_name(cyc[i]));
+        CHECK(nps5_pl_dc_mask(NPS5_PL_ENV, env, 8) == env, "before a key press: launch mask");
+        CHECK(nps5_pl_dc_mask(NPS5_PL_ENV, 0, 8) == 0, "launch word 0 (baseline) stays off without a press");
+    }
     if (fails) {
         printf("physlive_unit: %d FAILED\n", fails);
         return 1;
