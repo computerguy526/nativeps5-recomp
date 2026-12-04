@@ -275,6 +275,10 @@ int main(void) {
             CHECK(m == 0 && nps5_ps_pupd_dt(dt, 1, m) == dt, "pupd refused drain n=%d: scale %d", n, m);
         }
     }
+    // probe rows printed from the probe shim only on a title with no world step shim, and only with the probe on
+    CHECK(nps5_pr_dump_in_probe(1, 0) == 1, "probe on, no world shim: probe shim prints");
+    CHECK(nps5_pr_dump_in_probe(1, 7) == 0, "world shim ran: it prints, not the probe");
+    CHECK(nps5_pr_dump_in_probe(0, 0) == 0 && nps5_pr_dump_in_probe(-1, 0) == 0, "probe off / not initialised");
     if (fails) {
         printf("physsub_unit: %d FAILED\n", fails);
         return 1;

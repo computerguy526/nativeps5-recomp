@@ -385,6 +385,10 @@ static inline void nps5_pr_note(Nps5PrRow *r, uint64_t frame, int in_world, uint
         if (frame_dt > 0.0f && fabsf(arg - frame_dt) <= 2e-4f * frame_dt) r->argframe++;
     }
 }
+// Where the probe rows are printed: from the world shim as before; on a title whose table binds no world step shim
+// (no world step has run, PPSA01325) from the probe shim itself (the 10 s period still applies there).
+static inline int nps5_pr_dump_in_probe(int probe_on, uint64_t world_steps) { return probe_on == 1 && world_steps == 0; }
+
 static inline uint64_t nps5_pr_maxpf(const Nps5PrRow *r) { return r->curpf > r->maxpf ? r->curpf : r->maxpf; }
 static inline uint32_t nps5_pr_maxinst(const Nps5PrRow *r) { return r->ninst > r->maxinst ? r->ninst : r->maxinst; }
 // The log line (one per active slot; parsed by dtprobe.py). Returns the length written (snprintf semantics).

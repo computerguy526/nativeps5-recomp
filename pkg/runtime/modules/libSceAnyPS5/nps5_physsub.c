@@ -1267,10 +1267,12 @@ static void pr_step(GuestContext *ctx, int slot) {
             ps_bt_print(ctx, who, cc);
         }
     }
+    if (nps5_pr_dump_in_probe(g_pr_on, atomic_load_explicit(&g_ps_world_n, memory_order_relaxed)))
+        pr_dump_maybe(); // no world shim on this title (NPS5_PHYS_PROBE=1 census): print the rows from here
     ps_call_raw(ctx, &g_pr_w[slot], &a, 0, 0.0f);
     SHIM_RETURN();
 }
-// called from the world shim: every 10 s the rows, then the named dtclamp counters
+// called from the world shim (or from the probe shim on a title without one): every 10 s the rows, then the named dtclamp counters
 static void pr_dump_maybe(void) {
     if (g_pr_on != 1) return;
     struct timespec ts;
