@@ -208,6 +208,55 @@
             "1920x1080",
             "1280x720"
           ]
+        },
+        {
+          "key": "cheat_jump",
+          "title": "Cheat: infinite jump",
+          "on": "On (the second jump again and again in the air, always the double jump; hold Cross to keep climbing)",
+          "off": "Off (the game's jump)",
+          "description": "Playtest aid, single player: the hero's second jump is never recorded as used, so every press in the air jumps again, and it is always the double jump (the game's own DoubleJump state) instead of the hover, so held Cross (auto-repeat) climbs. Local cheat build only.",
+          "default": false,
+          "env": "NPS5_PLAYROOM_CHEAT_JUMP",
+          "sites": [
+            {
+              "addr": "0xf0a230",
+              "bytes": "41c6467201",
+              "op": "skip-store",
+              "func": "0xf0a1b0",
+              "func_size": 582,
+              "func_sha256": "106492b93926db3a1711cac652922202ea072766c4c3984a23bba7cffc20cea3",
+              "note": "hero second-jump request, function 0xf0a1b0 (guest 0x130a1b0; requests hero state Hover 0x13 or DoubleJump 0x12 by the second-jump-type param): 'mov byte [r14+0x72], 1' records the second jump (read by the once-per-air check 'cmp byte [r14+0x72],0; jne' at 0xf0a225, cleared by the setter guest 0x130cd00) -> not executed. Same idea as the ASTRO BOT cheat_jump site."
+            },
+            {
+              "addr": "0xf0a25a",
+              "bytes": "746d",
+              "op": "branch-always",
+              "func": "0xf0a1b0",
+              "func_size": 582,
+              "func_sha256": "106492b93926db3a1711cac652922202ea072766c4c3984a23bba7cffc20cea3",
+              "note": "same function: 'cmp eax, 2; je 0xf0a2c9' (second-jump type 2 = double jump) -> always the DoubleJump request (state 0x12) instead of the Hover (type 1, state 0x13)"
+            }
+          ]
+        },
+        {
+          "key": "cheat_godmode",
+          "title": "Cheat: invincibility",
+          "on": "On (enemies and hazards cannot hurt the hero)",
+          "off": "Off (the game's damage)",
+          "description": "Playtest aid, single player: every hit is refused at the hero's 'can take damage' test, as on ASTRO BOT. Falls and other kill volumes may still send the hero back to the checkpoint. Local cheat build only.",
+          "default": false,
+          "env": "NPS5_PLAYROOM_GODMODE",
+          "sites": [
+            {
+              "addr": "0xedc0a7",
+              "bytes": "0f846c020000",
+              "op": "branch-always",
+              "func": "0xedc080",
+              "func_size": 808,
+              "func_sha256": "ea34c76dcc4b9eb1df5c861d95850e59b8d206fe2e6bb0e29be0e2cfdb2223cc",
+              "note": "hero 'can take damage' test, function 0xedc080 (guest 0x12dc080; first call of the hero damage dispatcher guest 0x12dc3e0, which requests DeathFlattened 0x1f / DeathElectric 0x20 / DeathSpiked 0x22 / DeathBurnt 0x23 / DamageImpact 0x52): 'cmp byte [rdi+0x94c], 0; je 0xedc319' -> always the 'return false' block (xor eax,eax at 0xedc319), the shape of ASTRO BOT 01.007's 0x6122020"
+            }
+          ]
         }
       ]
     }

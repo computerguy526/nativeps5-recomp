@@ -156,3 +156,95 @@ func TestShippedProfile0119BindsTitle(t *testing.T) {
 	}
 	t.Logf("bound %d sites, keys %v", rep.Sites, rep.Keys)
 }
+
+// The Playroom (PPSA01325 01.905) cheats: the same two on/off keys the Kyty cheat keys look for, off by default.
+// cheat_jump = skip-store of the second-jump record "mov byte [r14+0x72], 1" + branch-always of "je" (type 2 = double jump)
+// in the same function; cheat_godmode = branch-always of the first "je" of the hero's can-take-damage test, to its
+// "xor eax, eax" exit.
+func TestShippedProfilePlayroomCheats(t *testing.T) {
+	p, err := LoadPatchProfile(filepath.Join("..", "..", "profiles", "patches", "PPSA01325.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	type want struct {
+		op     string
+		site   uint64
+		target uint64 // branch sites: the forced taken target
+	}
+	cheats := map[string]struct {
+		env   string
+		fn    uint64
+		sites []want
+	}{
+		"cheat_jump":    {"NPS5_PLAYROOM_CHEAT_JUMP", 0xf0a1b0, []want{{PatchSkipStore, 0xf0a230, 0}, {PatchBranchAlways, 0xf0a25a, 0xf0a2c9}}},
+		"cheat_godmode": {"NPS5_PLAYROOM_GODMODE", 0xedc080, []want{{PatchBranchAlways, 0xedc0a7, 0xedc319}}},
+	}
+	seen := 0
+	for _, pt := range p.Builds[0].Patches {
+		c, ok := cheats[pt.Key]
+		if !ok {
+			continue
+		}
+		seen++
+		if pt.Default || pt.Env != c.env || len(pt.Options) != 0 || pt.Title == "" || pt.On == "" || pt.Off == "" || len(pt.Sites) != len(c.sites) {
+			t.Fatalf("%s: must be an on/off patch, off by default, env %s, %d sites: %+v", pt.Key, c.env, len(c.sites), pt)
+		}
+		for i, s := range pt.Sites {
+			w := c.sites[i]
+			a, err1 := parseHexAddr(s.Addr)
+			fn, err2 := parseHexAddr(s.Func)
+			if err1 != nil || err2 != nil || s.Op != w.op || a != w.site || fn != c.fn || len(s.FuncSHA256) != 64 || a < fn || a >= fn+s.FuncSize {
+				t.Errorf("%s site %d: %+v", pt.Key, i, s)
+			}
+			b, err := hexBytes(s.Bytes)
+			if err != nil {
+				t.Fatal(err)
+			}
+			inst, err := x86asm.Decode(b, 64)
+			if err != nil || inst.Len != len(b) {
+				t.Fatalf("%s site %d: %x %v", pt.Key, i, b, err)
+			}
+			if w.op == PatchSkipStore {
+				m, ok := inst.Args[0].(x86asm.Mem)
+				if !isMemStore(inst) || !ok || m.Disp != 0x72 || m.Base != x86asm.R14 || inst.Args[1] != x86asm.Imm(1) {
+					t.Errorf("%s: %x is not mov byte [r14+0x72], 1 (%v)", pt.Key, b, inst)
+				}
+				continue
+			}
+			rel, ok := inst.Args[0].(x86asm.Rel)
+			if !isRelCondBranch(inst) || inst.Op != x86asm.JE || !ok || a+uint64(inst.Len)+uint64(int64(rel)) != w.target {
+				t.Errorf("%s site %d: %v, want je 0x%x", pt.Key, i, inst, w.target)
+			}
+		}
+	}
+	if seen != 2 {
+		t.Errorf("%d of 2 cheats", seen)
+	}
+}
+
+// TestShippedProfilePlayroomBindsTitle binds the shipped PPSA01325 profile to the 01.905 eboot.bin (NPS5_TEST_PPSA01325_EBOOT,
+// the user's own dump; skipped without it): every site and function identity matches, the cheats included.
+func TestShippedProfilePlayroomBindsTitle(t *testing.T) {
+	path := os.Getenv("NPS5_TEST_PPSA01325_EBOOT")
+	if path == "" {
+		t.Skip("NPS5_TEST_PPSA01325_EBOOT not set")
+	}
+	p, err := LoadPatchProfile(filepath.Join("..", "..", "profiles", "patches", "PPSA01325.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	l, err := elfloader.LoadELF(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := &AsmEmitter{elf: l, shimMap: map[uint64]string{}}
+	e.lifter = lifter.NewArm64LifterMode(nil, lifter.AddrBase)
+	rep, err := e.ApplyPatchProfile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(rep.Keys, ",") != "render_scale,cheat_jump,cheat_godmode" {
+		t.Errorf("report %+v", rep)
+	}
+	t.Logf("bound %d sites, keys %v", rep.Sites, rep.Keys)
+}
