@@ -1,5 +1,5 @@
 {
-    "name": "timestep/PPSA01325-01.905.000",
+    "name": "timestep+physsub/PPSA01325-01.905.000",
     "funcs": [
         {
             "name": "Application::Run one-frame function",
@@ -15,6 +15,48 @@
             "size": 17,
             "sha256": "1ea0139d8ad650a55ccbcb7b6f4000b1156c67e8f2f8acdbb709cfc7b39b8517",
             "shim": "nps5_timestep_getter"
+        },
+        {
+            "name": "BigLeafPlant::Update (object update, dt in xmm0)",
+            "addr": "0x2cd490",
+            "size": 1079,
+            "sha256": "4de59d7747d6a8eabadeffac75543f4e2642ac8e1965137012e90afff2074805",
+            "shim": "nps5_physsub_dtclamp_0",
+            "wrap": true
+        },
+        {
+            "name": "DynamicGrass::Update (grass mover update, dt in xmm0)",
+            "addr": "0xcf7910",
+            "size": 563,
+            "sha256": "b5b1b539a7fb0e116fd0a8758db7df92b9954e5e28edba41c22f1768dcde9050",
+            "shim": "nps5_physsub_dtclamp_8",
+            "wrap": true
+        },
+        {
+            "name": "WindMillRift::Update (fan lift update, dt in xmm0)",
+            "addr": "0x248920",
+            "size": 1960,
+            "sha256": "0a2f88c6347a2081667b3f1857fb1e2675acb77503504a0991f8fcfcbdf3fc93",
+            "shim": "nps5_physsub_dtclamp_9",
+            "wrap": true
+        }
+    ],
+    "params": [
+        {
+            "key": "physsub.dtclamp.addr.0",
+            "value": "0xcf7910"
+        },
+        {
+            "key": "physsub.dtclamp.hz.0",
+            "value": "60"
+        },
+        {
+            "key": "physsub.dtclamp.addr.1",
+            "value": "0x248920"
+        },
+        {
+            "key": "physsub.dtclamp.hz.1",
+            "value": "60"
         }
     ]
 }

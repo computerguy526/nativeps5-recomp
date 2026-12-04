@@ -8,5 +8,8 @@
             "-hle-replace",
             "profiles/funcrepl/PPSA01325-timestep.json"
         ]
+    },
+    "env": {
+        "NPS5_PHYS_DTCLAMP_OBJ": "bigleafplant,acf7910,a248920"
     }
 }

@@ -389,7 +389,8 @@ func TestPhyssubTable0119AutoDtclamp(t *testing.T) {
 // v1.4.7 hair fix (USER-confirmed 12-03, release_play_bigset019_9): the 01.019 profile selects six of the auto dt clamp slots by name
 // (skin component update pairs, the hair attachment update, the generic model sub-update). The selection is profile-gated: every name the
 // 01.019 profile adds after "all" must be an auto slot wrap of the 01.019 table (else the runtime ignores it with a warning and the fix is
-// silently lost), and no other profile may name an auto slot (the addresses are 01.019 guest addresses).
+// silently lost), and no other profile may name an auto slot of another build: a name another profile selects must be an auto slot
+// param (physsub.dtclamp.addr.<k>) of the table that profile itself loads (PPSA01325 01.905.000: its grass mover, prphys 2026-12-04).
 func TestPhyssubProfileAutoDtclampGated(t *testing.T) {
 	want := []string{"a4502f90", "a4502150", "a454d6f0", "a454cb30", "a451d4c0", "a109bb60"}
 	env := func(id string) string {
@@ -452,10 +453,48 @@ func TestPhyssubProfileAutoDtclampGated(t *testing.T) {
 		if e.IsDir() || id == e.Name() || id == "PPSA21567" {
 			continue
 		}
+		own := ownAutoSlots(t, "../../profiles/"+e.Name())
 		for _, n := range strings.Split(env(id), ",") {
-			if regexp.MustCompile(`^a[0-9a-f]+$`).MatchString(n) {
-				t.Errorf("%s selects the 01.019 auto slot name %q (01.019 guest address)", id, n)
+			if regexp.MustCompile(`^a[0-9a-f]+$`).MatchString(n) && !own[n] {
+				t.Errorf("%s selects the auto slot name %q, which its own table does not define (another build's guest address)", id, n)
 			}
 		}
 	}
+}
+
+// ownAutoSlots: the auto dt clamp slot names ("a<hex>" of each physsub.dtclamp.addr.<k> param) of the -hle-replace table a profile loads.
+func ownAutoSlots(t *testing.T, profile string) map[string]bool {
+	t.Helper()
+	raw, err := os.ReadFile(profile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var p struct {
+		Translate struct{ Args []string } `json:"translate"`
+	}
+	if err := json.Unmarshal(raw, &p); err != nil {
+		t.Fatal(err)
+	}
+	out := map[string]bool{}
+	for i, a := range p.Translate.Args {
+		if a != "-hle-replace" || i+1 >= len(p.Translate.Args) {
+			continue
+		}
+		raw, err := os.ReadFile("../../" + p.Translate.Args[i+1])
+		if err != nil {
+			t.Fatal(err)
+		}
+		var tab struct {
+			Params []struct{ Key, Value string } `json:"params"`
+		}
+		if err := json.Unmarshal(raw, &tab); err != nil {
+			t.Fatal(err)
+		}
+		for _, x := range tab.Params {
+			if strings.HasPrefix(x.Key, "physsub.dtclamp.addr.") {
+				out["a"+strings.TrimPrefix(strings.ToLower(x.Value), "0x")] = true
+			}
+		}
+	}
+	return out
 }
