@@ -468,6 +468,46 @@
               "note": "assert function 0x4a0c10: 'call 0x1aa0 ; test eax,eax ; je ; int 0x42' -> never the int 0x42 trap (brk in our lowering); the message print and int 0x41 (a no-op in our lowering) follow and it returns 0. AstroHybrid makes the whole function return 0; credit: AstroHybrid v1.2.33 / imnotsharingmyname, pcportastrobot (site and intent; our own mechanism)"
             }
           ]
+        },
+        {
+          "key": "cheat_jump",
+          "title": "Cheat: infinite jump",
+          "on": "On (jump again in the air, any number of times; no hover)",
+          "off": "Off (the game's jump)",
+          "description": "Playtest aid, single player: Astro can jump again while airborne, every press, as the community 'Inf Jumps' cheat does: the game never records that the air jump was used. Side effect: no hover after the jump (the hover needs that record).",
+          "default": false,
+          "env": "NPS5_ASTRO_CHEAT_JUMP",
+          "sites": [
+            {
+              "addr": "0x6134e6a",
+              "bytes": "c6835801000001",
+              "op": "skip-store",
+              "func": "0x6134d70",
+              "func_size": 428,
+              "func_sha256": "96951ce4b15890440f41115854c94e1d1d0d3354343b4c17bd8f60c65db4a188",
+              "note": "hero jump request, function 0x6134d70 (guest 0x6534d70; the 01.007 function 0x6161ba0, same size 428, same instructions, only struct offsets moved): 'mov byte [rbx+0x158], 1' at +0xfa records the air jump (read by the jump check at +0xbb) -> not executed, the flag stays 0. The 01.007 PPSA21564 cheat_jump site (community Inf Jumps) at its 01.019 address."
+            }
+          ]
+        },
+        {
+          "key": "cheat_godmode",
+          "title": "Cheat: invincibility",
+          "on": "On (enemies and hazards cannot hurt Astro)",
+          "off": "Off (the game's damage)",
+          "description": "Playtest aid, single player: every hit is refused as if Astro were in the game's own after-hit invincibility time. Falls, pits and other kill volumes still send Astro back to the checkpoint.",
+          "default": false,
+          "env": "NPS5_ASTRO_GODMODE",
+          "sites": [
+            {
+              "addr": "0x60f2ce7",
+              "bytes": "0f84e7020000",
+              "op": "branch-always",
+              "func": "0x60f2cc0",
+              "func_size": 822,
+              "func_sha256": "ccfa16ee5af3e9881a5e003d76b754c72ea34ea504c5c3f32f4ef180117f47f5",
+              "note": "hero 'can take damage' test, function 0x60f2cc0 (guest 0x64f2cc0; the 01.007 function 0x6122020, same size 822, same instructions, struct offsets +1): 'cmp byte [rdi+0xba2], 0; je 0x60f2fd4' -> always the 'return false' block (xor eax,eax at +0x314, as on 01.007)"
+            }
+          ]
         }
       ]
     }

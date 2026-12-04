@@ -2,31 +2,51 @@ package emitter
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
 
+	"ps4-recomp/pkg/elfloader"
 	"ps4-recomp/pkg/lifter"
 
 	"golang.org/x/arch/x86/x86asm"
 )
 
-// The ASTRO BOT playtest cheats of the shipped profile (LOCAL branch nps5-one-recomp-cheats): two on/off patches,
-// off by default, each one branch-always site on a conditional jump whose taken target is the one the patch is about.
+// The ASTRO BOT playtest cheats of the shipped profiles (LOCAL cheat branch): two on/off patches per build, off by default:
+// cheat_jump a skip-store of "mov byte [rbx+0x158], 1", cheat_godmode a branch-always on the je whose taken target is the
+// "cannot take damage" exit. 01.007 (PPSA21564) and 01.019 (PPSA21567, same functions, struct offsets moved).
+type shippedCheat struct {
+	env    string
+	site   uint64
+	target uint64 // taken successor of the game's branch (the path the cheat forces)
+	fn     uint64
+}
+
 func TestShippedProfileCheats(t *testing.T) {
-	p, err := LoadPatchProfile(filepath.Join("..", "..", "profiles", "patches", "PPSA21564.json"))
+	type cheat = shippedCheat
+	for _, tc := range []struct {
+		file string
+		want map[string]cheat
+	}{
+		{"PPSA21564.json", map[string]cheat{
+			"cheat_jump":    {"NPS5_ASTRO_CHEAT_JUMP", 0x6161c9a, 0, 0x6161ba0},
+			"cheat_godmode": {"NPS5_ASTRO_GODMODE", 0x6122047, 0x6122334, 0x6122020},
+		}},
+		{"PPSA21567.json", map[string]cheat{
+			"cheat_jump":    {"NPS5_ASTRO_CHEAT_JUMP", 0x6134e6a, 0, 0x6134d70},
+			"cheat_godmode": {"NPS5_ASTRO_GODMODE", 0x60f2ce7, 0x60f2fd4, 0x60f2cc0},
+		}},
+	} {
+		t.Run(tc.file, func(t *testing.T) { checkShippedCheats(t, tc.file, tc.want) })
+	}
+}
+
+func checkShippedCheats(t *testing.T, file string, want map[string]shippedCheat) {
+	p, err := LoadPatchProfile(filepath.Join("..", "..", "profiles", "patches", file))
 	if err != nil {
 		t.Fatal(err)
-	}
-	want := map[string]struct {
-		env    string
-		site   uint64
-		target uint64 // taken successor of the game's branch (the path the cheat forces)
-		fn     uint64
-	}{
-		"cheat_jump":    {"NPS5_ASTRO_CHEAT_JUMP", 0x6161c9a, 0, 0x6161ba0},
-		"cheat_godmode": {"NPS5_ASTRO_GODMODE", 0x6122047, 0x6122334, 0x6122020},
 	}
 	seen := 0
 	for _, pt := range p.Builds[0].Patches {
@@ -107,4 +127,32 @@ func TestSkipStoreSiteBinds(t *testing.T) {
 	if _, err := e2.ApplyPatchProfile(prof(0x2000, "b801000000", []byte{0xb8, 0x01, 0, 0, 0})); err == nil || !strings.Contains(err.Error(), "not a plain store") {
 		t.Errorf("mov eax,1 as skip-store: %v", err)
 	}
+}
+
+// TestShippedProfile0119BindsTitle binds the shipped PPSA21567 profile to the 01.019 eboot.bin (NPS5_TEST_PPSA21567_EBOOT =
+// path of the user's own dump, SELF or ELF; skipped without it): every site, with its function identity, matches the build,
+// the two cheats included.
+func TestShippedProfile0119BindsTitle(t *testing.T) {
+	path := os.Getenv("NPS5_TEST_PPSA21567_EBOOT")
+	if path == "" {
+		t.Skip("NPS5_TEST_PPSA21567_EBOOT not set")
+	}
+	p, err := LoadPatchProfile(filepath.Join("..", "..", "profiles", "patches", "PPSA21567.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	l, err := elfloader.LoadELF(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := &AsmEmitter{elf: l, shimMap: map[uint64]string{}}
+	e.lifter = lifter.NewArm64LifterMode(nil, lifter.AddrBase)
+	rep, err := e.ApplyPatchProfile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasSuffix(strings.Join(rep.Keys, ","), ",cheat_jump,cheat_godmode") {
+		t.Errorf("report %+v", rep)
+	}
+	t.Logf("bound %d sites, keys %v", rep.Sites, rep.Keys)
 }
