@@ -288,8 +288,18 @@ int main(void) {
               "1/30: 2 x dt/2 (%f)", sub);
         CHECK(nps5_ds_plan(0.0208f, 60, 4, &sub) == 2 && fabsf(sub * 2 - 0.0208f) < 1e-7, "48 fps: 2 calls");
         CHECK(nps5_ds_plan(0.010f, 60, 4, &sub) == 1 && sub == 0.010f, "short frame: unchanged");
-        CHECK(nps5_ds_plan(0.2f, 60, 4, &sub) == 4 && fabsf(sub * 4 - 0.2f) < 1e-6,
-              "cap at max: 4 x dt/4 (still real time)");
+        CHECK(nps5_ds_plan(0.0666f, 60, 4, &sub) == 4 && fabsf(sub * 4 - 0.0666f) < 1e-6 && sub <= 1.0f / 60,
+              "15 fps: 4 x dt/4, real time (%f)", sub);
+        // a hitch past max / hz: max calls of 1 / hz (the clamp's bound), never a longer step
+        CHECK(nps5_ds_plan(0.2f, 60, 4, &sub) == 4 && sub == (float)(1.0 / 60), "hitch: 4 x 1/60, not 4 x 0.05 (%f)", sub);
+        CHECK(nps5_ds_plan(1.0f, 30, 8, &sub) == 8 && sub == (float)(1.0 / 30), "1 s hitch at 30 Hz, max 8: 8 x 1/30");
+        for (float d = 0.001f; d < 0.5f; d += 0.0007f) {
+            const int k = nps5_ds_plan(d, 60, 4, &sub);
+            if (!(sub <= (float)(1.0 / 60) * 1.001f) || k < 1 || k > 4 || (k < 4 && fabsf(sub * k - d) > 1e-6f)) {
+                CHECK(0, "sweep dt %f: n %d sub %f", d, k, sub);
+                break;
+            }
+        }
         CHECK(nps5_ds_plan(-1.0f, 60, 4, &sub) == 1 && sub == -1.0f, "bad dt passes through");
         const uint64_t dc = 1ull | (1ull << 8) | (1ull << 9) | (1ull << 10);
         CHECK(nps5_ds_select(NULL, dc, 0) == 0 && nps5_ds_select("", dc, 0) == 0 && nps5_ds_select("0", dc, 0) == 0,

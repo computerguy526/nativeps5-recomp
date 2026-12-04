@@ -131,15 +131,6 @@ static inline int nps5_ps_steps(double dt, double hz, int max) {
     return n < 1.0 ? 1 : (int)n;
 }
 
-// Object dt substep (NPS5_PHYS_DTSUB_OBJ): a selected dt clamp slot runs its update n = nps5_ps_steps(dt, hz, max) times
-// with dt / n instead of once with min(dt, 1 / hz). Each call stays <= 1 / hz (while n <= max) and the n calls add up to dt,
-// so the object keeps real time (a clamp runs it at hz / fps of real speed below hz fps). Returns n; *sub = dt / n.
-static inline int nps5_ds_plan(float dt, double hz, int max, float *sub) {
-    const int n = nps5_ps_steps((double)dt, hz, max);
-    *sub = n > 1 ? dt / (float)n : dt;
-    return n;
-}
-
 // The substep selection: "all" = every slot the dt clamp selection selected (named and auto), else names as
 // nps5_ps_dtclamp_select; only slots the dt clamp selection also selected can substep. NULL / "" / "0" = none.
 static inline uint64_t nps5_ds_select(const char *sel, uint64_t dc_mask, uint64_t named_mask) {
@@ -153,6 +144,18 @@ static inline float nps5_ps_clamp(float dt, double hz) {
     if (!(dt > 0.0f) || !isfinite(dt) || !(hz > 0.0)) return dt;
     const float m = (float)(1.0 / hz);
     return dt > m ? m : dt;
+}
+
+// Object dt substep (NPS5_PHYS_DTSUB_OBJ): a selected dt clamp slot runs its update n = nps5_ps_steps(dt, hz, max) times
+// with dt / n instead of once with min(dt, 1 / hz). Every call stays <= 1 / hz (the clamp's guarantee) and, up to max / hz of
+// frame time, the n calls add up to dt, so the object keeps real time (a clamp runs it at hz / fps of real speed below hz fps).
+// A longer frame (a hitch past max / hz) runs max calls of 1 / hz: the object loses the rest, as the clamp would, instead of
+// taking steps longer than the PS5 ever ran it with. Below the cap dt / n is used as it is (nps5_ps_steps' 0.1 % slack).
+// Returns n; *sub = dt / n, at the cap min(dt / max, 1 / hz).
+static inline int nps5_ds_plan(float dt, double hz, int max, float *sub) {
+    const int n = nps5_ps_steps((double)dt, hz, max);
+    *sub = n <= 1 ? dt : n >= max ? nps5_ps_clamp(dt / (float)n, hz) : dt / (float)n;
+    return n;
 }
 
 // Clamp mode (WORLD_CLAMP=1): write the frame dt back over the clamped step's values? Only with CLAMP_DTFIX=1 (and DTFIX on) and when the step was
