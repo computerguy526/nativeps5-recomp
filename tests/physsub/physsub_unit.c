@@ -291,7 +291,8 @@ int main(void) {
         CHECK(nps5_ds_plan(0.0666f, 60, 4, &sub) == 4 && fabsf(sub * 4 - 0.0666f) < 1e-6 && sub <= 1.0f / 60,
               "15 fps: 4 x dt/4, real time (%f)", sub);
         // a hitch past max / hz: max calls of 1 / hz (the clamp's bound), never a longer step
-        CHECK(nps5_ds_plan(0.2f, 60, 4, &sub) == 4 && sub == (float)(1.0 / 60), "hitch: 4 x 1/60, not 4 x 0.05 (%f)", sub);
+        CHECK(nps5_ds_plan(0.2f, 60, 4, &sub) == 4 && sub == (float)(1.0 / 60), "hitch: 4 x 1/60, not 4 x 0.05 (%f)",
+              sub);
         CHECK(nps5_ds_plan(1.0f, 30, 8, &sub) == 8 && sub == (float)(1.0 / 30), "1 s hitch at 30 Hz, max 8: 8 x 1/30");
         for (float d = 0.001f; d < 0.5f; d += 0.0007f) {
             const int k = nps5_ds_plan(d, 60, 4, &sub);
