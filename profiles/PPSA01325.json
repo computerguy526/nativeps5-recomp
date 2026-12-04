@@ -10,6 +10,7 @@
         ]
     },
     "env": {
-        "NPS5_PHYS_DTCLAMP_OBJ": "bigleafplant,acf7910,a248920"
+        "NPS5_PHYS_DTCLAMP_OBJ": "bigleafplant,acf7910,a248920",
+        "NPS5_PHYS_LIVE_OBJONLY": "1"
     }
 }

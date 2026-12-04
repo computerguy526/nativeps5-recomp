@@ -141,4 +141,13 @@ func TestPhyssubTablePPSA01325(t *testing.T) {
 	if _, ok := prof.Env["NPS5_PHYS_SUBSTEP_WORLD_CLAMP"]; ok {
 		t.Error("PPSA01325 has no Havok world step to clamp")
 	}
+	// The live physics key (NPS5_PHYS_LIVE_KEY=1, off unless a playtest sets it) must cycle the object clamps on / off on
+	// a double-clicked .app too, as on the nps5 run path (games/PPSA01325/game.tsv): without the word Kyty offers the
+	// four world modes this title has no shim for.
+	if prof.Env["NPS5_PHYS_LIVE_OBJONLY"] != "1" {
+		t.Errorf("NPS5_PHYS_LIVE_OBJONLY = %q, want 1 (no world step shim on this title)", prof.Env["NPS5_PHYS_LIVE_OBJONLY"])
+	}
+	if _, ok := prof.Env["NPS5_PHYS_LIVE_KEY"]; ok {
+		t.Error("the live physics key is a playtest switch: never on in the profile")
+	}
 }
