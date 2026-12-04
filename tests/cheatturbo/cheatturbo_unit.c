@@ -13,7 +13,11 @@ static int fails;
     } while (0)
 #define MS(x) ((uint64_t)(x) * 1000u)
 int main(void) {
-    Nps5CheatTurbo t;
+    Nps5CheatTurbo t = {0};
+    // a state not set up yet (another pad thread before the defaults): the buttons pass through, no division by a 0 period
+    for (uint64_t ms = 0; ms < 1000; ms += 16)
+        CHECK(nps5_ct_step(&t, NPS5_CT_CROSS | 0x10, 1, 5000000 + MS(ms)) == (NPS5_CT_CROSS | 0x10),
+              "zero state changed the buttons at %llu", (unsigned long long)ms);
     nps5_ct_defaults(&t, 220);
     const uint64_t T0 = 5000000;
     // held Cross, flag on, polled every 16 ms for 1 s: count press edges after the first

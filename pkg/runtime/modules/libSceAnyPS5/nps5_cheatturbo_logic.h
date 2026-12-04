@@ -33,9 +33,10 @@ static inline int nps5_ct_env_period_ms(void) {
     return e && *e ? atoi(e) : 220;
 }
 
-// buttons as read from the pad; returns what the guest gets. now_us must be > 0.
+// buttons as read from the pad; returns what the guest gets. now_us must be > 0. A state nps5_ct_defaults has not set up
+// yet (period 0) passes the buttons through unchanged.
 static inline uint32_t nps5_ct_step(Nps5CheatTurbo *t, uint32_t buttons, int on, uint64_t now_us) {
-    if (!on || !(buttons & NPS5_CT_CROSS)) {
+    if (!on || !(buttons & NPS5_CT_CROSS) || !t->period_us) {
         t->held_since = 0;
         return buttons;
     }

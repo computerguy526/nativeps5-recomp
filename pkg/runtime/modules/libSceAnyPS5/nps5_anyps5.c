@@ -361,24 +361,28 @@ static void nps5_anyps5_install_hooks(void) {
 // Cheat turbo (opt-in, off by default; see nps5_cheatturbo_logic.h): while the cheat_jump patch is on, a held Cross
 // pulses. Applied to the pad state the guest is about to see (first entry of scePadReadState / scePadRead; real and
 // virtual pads alike).
+static int g_ct_idx = -1; // patch index of cheat_jump; -1 = title has none
+static Nps5CheatTurbo g_ct;
+static pthread_once_t g_ct_once = PTHREAD_ONCE_INIT;
+static void cheat_turbo_init(void) {
+    for (int i = 0, n = nps5_patches_count(); i < n; i++) {
+        const Nps5PatchDesc *d = nps5_patches_desc(i);
+        if (d && d->key && !strcmp(d->key, "cheat_jump")) g_ct_idx = i;
+    }
+    nps5_ct_defaults(&g_ct, nps5_ct_env_period_ms());
+    if (g_ct_idx >= 0)
+        fprintf(stderr,
+                "[cheats] jump turbo armed (patch cheat_jump #%d, period %llu ms; active while the cheat is on)\n",
+                g_ct_idx, (unsigned long long)(g_ct.period_us / 1000));
+}
 static void cheat_turbo_pad(void *data, const char *fn) {
-    static int idx = -2; // patch index of cheat_jump; -1 = title has none
-    static Nps5CheatTurbo ct;
+    // pthread_once: every pad thread sees the index and the turbo state only once both are set up
     static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
     static unsigned pulses; // releases inserted (log: the first one and every 25th)
-    if (idx == -2) {
-        idx = -1;
-        for (int i = 0, n = nps5_patches_count(); i < n; i++) {
-            const Nps5PatchDesc *d = nps5_patches_desc(i);
-            if (d && d->key && !strcmp(d->key, "cheat_jump")) idx = i;
-        }
-        nps5_ct_defaults(&ct, nps5_ct_env_period_ms());
-        if (idx >= 0)
-            fprintf(stderr,
-                    "[cheats] jump turbo armed on %s (patch cheat_jump #%d, period %llu ms; active while the cheat is "
-                    "on)\n",
-                    fn, idx, (unsigned long long)(ct.period_us / 1000));
-    }
+    (void)fn;
+    pthread_once(&g_ct_once, cheat_turbo_init);
+    const int idx = g_ct_idx;
+    Nps5CheatTurbo *const ct = &g_ct;
     if (idx < 0 || !data) return;
     const int on = nps5_patches_get(idx) != 0;
     struct timespec ts;
@@ -386,9 +390,9 @@ static void cheat_turbo_pad(void *data, const char *fn) {
     uint32_t b;
     memcpy(&b, data, 4);
     pthread_mutex_lock(&mu);
-    const uint32_t nb = nps5_ct_step(&ct, b, on, (uint64_t)ts.tv_sec * 1000000u + (uint64_t)ts.tv_nsec / 1000u + 1);
-    const int pulse = nb != b && ct.released == 0;
-    ct.released = nb != b;
+    const uint32_t nb = nps5_ct_step(ct, b, on, (uint64_t)ts.tv_sec * 1000000u + (uint64_t)ts.tv_nsec / 1000u + 1);
+    const int pulse = nb != b && ct->released == 0;
+    ct->released = nb != b;
     pthread_mutex_unlock(&mu);
     if (nb != b) memcpy(data, &nb, 4);
     if (pulse && (pulses++ % 25) == 0) fprintf(stderr, "[cheats] jump turbo: Cross held, pulse %u\n", pulses);
@@ -396,7 +400,7 @@ static void cheat_turbo_pad(void *data, const char *fn) {
 
 void nps5_anyps5_leave(GuestContext *ctx, const char *name) {
   nps5_hostcall_leave(ctx);
-  if (name[0] == 's' && name[3] == 'P' && name[4] == 'a' && name[5] == 'd' &&
+  if (name[0] == 's' && !strncmp(name, "scePad", 6) &&
       (!strcmp(name, "scePadReadState") || !strcmp(name, "scePadRead_nid_postfix")) && (int32_t)ctx->rax >= 0)
       cheat_turbo_pad((void *)NPS5_G2H(ctx, ctx->rsi), name);
   if (trace_on()) { // the clock credit grows while shaders compile: log every further 250 ms of it
