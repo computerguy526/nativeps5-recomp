@@ -131,6 +131,23 @@ static inline int nps5_ps_steps(double dt, double hz, int max) {
     return n < 1.0 ? 1 : (int)n;
 }
 
+// Object dt substep (NPS5_PHYS_DTSUB_OBJ): a selected dt clamp slot runs its update n = nps5_ps_steps(dt, hz, max) times
+// with dt / n instead of once with min(dt, 1 / hz). Each call stays <= 1 / hz (while n <= max) and the n calls add up to dt,
+// so the object keeps real time (a clamp runs it at hz / fps of real speed below hz fps). Returns n; *sub = dt / n.
+static inline int nps5_ds_plan(float dt, double hz, int max, float *sub) {
+    const int n = nps5_ps_steps((double)dt, hz, max);
+    *sub = n > 1 ? dt / (float)n : dt;
+    return n;
+}
+
+// The substep selection: "all" = every slot the dt clamp selection selected (named and auto), else names as
+// nps5_ps_dtclamp_select; only slots the dt clamp selection also selected can substep. NULL / "" / "0" = none.
+static inline uint64_t nps5_ds_select(const char *sel, uint64_t dc_mask, uint64_t named_mask) {
+    if (!sel || !*sel || (sel[0] == '0' && !sel[1])) return 0;
+    if (!strcasecmp(sel, "all")) return dc_mask;
+    return named_mask & dc_mask;
+}
+
 // The clamped single step: min(dt, 1 / hz); a dt that is not a positive finite number stays as it is.
 static inline float nps5_ps_clamp(float dt, double hz) {
     if (!(dt > 0.0f) || !isfinite(dt) || !(hz > 0.0)) return dt;
@@ -387,7 +404,9 @@ static inline void nps5_pr_note(Nps5PrRow *r, uint64_t frame, int in_world, uint
 }
 // Where the probe rows are printed: from the world shim as before; on a title whose table binds no world step shim
 // (no world step has run, PPSA01325) from the probe shim itself (the 10 s period still applies there).
-static inline int nps5_pr_dump_in_probe(int probe_on, uint64_t world_steps) { return probe_on == 1 && world_steps == 0; }
+static inline int nps5_pr_dump_in_probe(int probe_on, uint64_t world_steps) {
+    return probe_on == 1 && world_steps == 0;
+}
 
 static inline uint64_t nps5_pr_maxpf(const Nps5PrRow *r) { return r->curpf > r->maxpf ? r->curpf : r->maxpf; }
 static inline uint32_t nps5_pr_maxinst(const Nps5PrRow *r) { return r->ninst > r->maxinst ? r->ninst : r->maxinst; }

@@ -32,7 +32,23 @@ static void fake_body(GuestContext *ctx) {
     g_body_ret = *(uint64_t *)NPS5_G2H(ctx, ctx->rsp);
     ctx->rsp = 0x1234; // the body may leave rsp anywhere; the shim restores it
 }
+static double g_rdt_seen;
+static int g_rdt_body_calls;
+static GuestContext C;
+static void fake_rdt_body(GuestContext *ctx) { // the render-stage update: reads the getter once, as the title does
+    g_rdt_body_calls++;
+    const uint64_t sp = ctx->rsp;
+    nps5_timestep_getter(ctx);
+    ctx->rsp = sp; // the getter shim popped its (fake) return slot
+    g_rdt_seen = ctx->xmm[0].f64[0];
+}
+static int g_live_off;
+int nps5_physsub_live_objects_off(void) { return g_live_off; }
 void *nps5_repl_wrap_body(const char *shim, uint64_t *guest) {
+    if (strcmp(shim, "nps5_timestep_rdt_scope") == 0) {
+        *guest = 0x1d73f80;
+        return (void *)fake_rdt_body;
+    }
     if (strcmp(shim, "nps5_timestep_frame") != 0) return NULL;
     *guest = 0x1842eb0;
     return (void *)fake_body;
@@ -40,7 +56,6 @@ void *nps5_repl_wrap_body(const char *shim, uint64_t *guest) {
 int ps4_host_choose_language(void) { return 1; } // English (the host's choice)
 
 static uint8_t g_stack[1 << 16] __attribute__((aligned(16)));
-static GuestContext C;
 static void frame(void) {
     const uint64_t rsp0 = (uint64_t)(uintptr_t)(g_stack + sizeof g_stack - 64);
     C.rsp = rsp0;
@@ -102,6 +117,31 @@ int main(void) {
     CHECK(fabs(getter() - 0.008333) < 1e-5, "a back-to-back frame clamps to 1/120 s: %f", getter());
     CHECK(g_body_calls == 4, "body ran once per frame: %d", g_body_calls);
     CHECK(atomic_load(&g_ts_frames) == 4, "frames counted: %llu", (unsigned long long)atomic_load(&g_ts_frames));
+
+    // render-stage dt cap (NPS5_RENDER_DT_MAX_US): pure rule, then the scope shim around a body that reads the getter
+    CHECK(nps5_ts_rdt(0.0333f, 16667, 1) == (float)0.016667, "capped inside the scope");
+    CHECK(nps5_ts_rdt(0.0333f, 16667, 0) == 0.0333f, "outside the scope: frame dt");
+    CHECK(nps5_ts_rdt(0.0333f, 0, 1) == 0.0333f, "cap 0 = off");
+    CHECK(nps5_ts_rdt(0.0100f, 16667, 1) == 0.0100f, "a short frame is not raised");
+    sleep_ms(80);
+    frame(); // frame dt now 1/30 s
+    g_ts_rdt_max_us = 16667;
+    const uint64_t rsp0 = (uint64_t)(uintptr_t)(g_stack + sizeof g_stack - 64);
+    C.rsp = rsp0;
+    nps5_timestep_rdt_scope(&C);
+    CHECK(g_rdt_body_calls == 1 && fabs(g_rdt_seen - 0.016667) < 1e-5, "inside the scope the getter is capped: %f",
+          g_rdt_seen);
+    CHECK(C.rsp == rsp0 + 8 && t_ts_rdt == 0, "scope restores rsp and leaves the scope");
+    CHECK(fabs(getter() - 0.033333) < 1e-5, "gameplay getter keeps the frame dt: %f", getter());
+    g_live_off = 1; // live key: object clamps off -> render cap off too
+    C.rsp = rsp0;
+    nps5_timestep_rdt_scope(&C);
+    CHECK(fabs(g_rdt_seen - 0.033333) < 1e-5, "live key off: render dt not capped: %f", g_rdt_seen);
+    g_live_off = 0;
+    g_ts_rdt_max_us = 0;
+    C.rsp = rsp0;
+    nps5_timestep_rdt_scope(&C);
+    CHECK(fabs(g_rdt_seen - 0.033333) < 1e-5, "default (no cap): render dt = frame dt: %f", g_rdt_seen);
 
     if (fails) {
         printf("playroom_unit: %d FAILED\n", fails);

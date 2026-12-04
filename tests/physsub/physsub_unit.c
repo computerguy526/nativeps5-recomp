@@ -1,5 +1,6 @@
 // Host test of the [physsub] decision logic (pkg/runtime/modules/libSceAnyPS5/nps5_physsub_logic.h). Build/run: tools/physsub_unit.sh
 #include "../../pkg/runtime/modules/libSceAnyPS5/nps5_physsub_logic.h"
+#include <math.h>
 #include <stdio.h>
 static int fails;
 #define CHECK(c, ...)                                                                                                  \
@@ -279,6 +280,25 @@ int main(void) {
     CHECK(nps5_pr_dump_in_probe(1, 0) == 1, "probe on, no world shim: probe shim prints");
     CHECK(nps5_pr_dump_in_probe(1, 7) == 0, "world shim ran: it prints, not the probe");
     CHECK(nps5_pr_dump_in_probe(0, 0) == 0 && nps5_pr_dump_in_probe(-1, 0) == 0, "probe off / not initialised");
+    // object dt substep (NPS5_PHYS_DTSUB_OBJ): n x dt/n, each <= 1/hz up to max, the calls add up to dt (real time)
+    {
+        float sub = 0;
+        CHECK(nps5_ds_plan(1.0f / 60, 60, 4, &sub) == 1 && sub == 1.0f / 60, "1/60 at 60 Hz: one call");
+        CHECK(nps5_ds_plan(0.0333f, 60, 4, &sub) == 2 && fabsf(sub * 2 - 0.0333f) < 1e-7 && sub <= 1.0f / 60 + 1e-6,
+              "1/30: 2 x dt/2 (%f)", sub);
+        CHECK(nps5_ds_plan(0.0208f, 60, 4, &sub) == 2 && fabsf(sub * 2 - 0.0208f) < 1e-7, "48 fps: 2 calls");
+        CHECK(nps5_ds_plan(0.010f, 60, 4, &sub) == 1 && sub == 0.010f, "short frame: unchanged");
+        CHECK(nps5_ds_plan(0.2f, 60, 4, &sub) == 4 && fabsf(sub * 4 - 0.2f) < 1e-6,
+              "cap at max: 4 x dt/4 (still real time)");
+        CHECK(nps5_ds_plan(-1.0f, 60, 4, &sub) == 1 && sub == -1.0f, "bad dt passes through");
+        const uint64_t dc = 1ull | (1ull << 8) | (1ull << 9) | (1ull << 10);
+        CHECK(nps5_ds_select(NULL, dc, 0) == 0 && nps5_ds_select("", dc, 0) == 0 && nps5_ds_select("0", dc, 0) == 0,
+              "default: no substep");
+        CHECK(nps5_ds_select("all", dc, 0) == dc, "all = every dt clamp selected slot");
+        CHECK(nps5_ds_select("a248920,a15446b0", dc, (1ull << 9) | (1ull << 10) | (1ull << 20)) ==
+                  ((1ull << 9) | (1ull << 10)),
+              "names: only slots the dt clamp selection selected");
+    }
     if (fails) {
         printf("physsub_unit: %d FAILED\n", fails);
         return 1;

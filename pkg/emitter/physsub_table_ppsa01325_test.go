@@ -80,13 +80,30 @@ func TestPhyssubTablePPSA01325(t *testing.T) {
 	if lift.Addr != "0x248920" || !strings.Contains(lift.Name, "WindMillRift") {
 		t.Errorf("auto slot 9 must wrap the fan lift update 0x248920, got %+v", lift)
 	}
+	// prwind: auto slot 10 = the weather wind update (selectable, not in the profile default), and the render-stage scope
+	// of the [timestep] render dt cap (NPS5_RENDER_DT_MAX_US, default off)
+	wind := byShim["nps5_physsub_dtclamp_10"]
+	if wind.Addr != "0x15446b0" || !wind.Wrap || !strings.Contains(wind.Name, "wind") {
+		t.Errorf("auto slot 10 must wrap the weather wind update 0x15446b0, got %+v", wind)
+	}
+	if f, ok := byShim["nps5_timestep_rdt_scope"]; !ok || f.Addr != "0x1d73f80" || !f.Wrap {
+		t.Errorf("render-stage scope entry missing or not a wrap: %+v", f)
+	}
+	ts, err := os.ReadFile("../runtime/modules/libSceAnyPS5/nps5_timestep.c")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(ts), "void nps5_timestep_rdt_scope(GuestContext *ctx)") {
+		t.Error("nps5_timestep_rdt_scope is not defined in the runtime")
+	}
 	// auto slot 8 is physsub.dtclamp.addr.0 (its env name a<hex> comes from this param, which must equal the wrapped address)
 	p := map[string]string{}
 	for _, x := range tab.Params {
 		p[x.Key] = x.Value
 	}
 	if p["physsub.dtclamp.addr.0"] != g.Addr || p["physsub.dtclamp.hz.0"] != "60" ||
-		p["physsub.dtclamp.addr.1"] != lift.Addr || p["physsub.dtclamp.hz.1"] != "60" {
+		p["physsub.dtclamp.addr.1"] != lift.Addr || p["physsub.dtclamp.hz.1"] != "60" ||
+		p["physsub.dtclamp.addr.2"] != wind.Addr || p["physsub.dtclamp.hz.2"] != "60" {
 		t.Errorf("auto slot params %v do not name the grass and lift wraps at 60 Hz", p)
 	}
 	// no Havok in this title: none of the world / cloth / spring shims may be bound by this table

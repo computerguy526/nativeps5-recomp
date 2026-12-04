@@ -1,5 +1,5 @@
 {
-    "name": "timestep+physsub/PPSA01325-01.905.000",
+    "name": "timestep+physsub+wind/PPSA01325-01.905.000",
     "funcs": [
         {
             "name": "Application::Run one-frame function",
@@ -39,6 +39,22 @@
             "sha256": "0a2f88c6347a2081667b3f1857fb1e2675acb77503504a0991f8fcfcbdf3fc93",
             "shim": "nps5_physsub_dtclamp_9",
             "wrap": true
+        },
+        {
+            "name": "Update (weather wind update, dt in xmm0: wind power / gust blend timers; the PriWeather2 Wind class, 8 instances in Memory Meadow)",
+            "addr": "0x15446b0",
+            "size": 80,
+            "sha256": "6437f32bbccaa473faaaf9062be8a1fa81b51ba1837a17bb3927187a0ba94e97",
+            "shim": "nps5_physsub_dtclamp_10",
+            "wrap": true
+        },
+        {
+            "name": "Render-stage frame update (reads the frame dt getter once and hands it to every render stage job: GPU wind / grass animation)",
+            "addr": "0x1d73f80",
+            "size": 2656,
+            "sha256": "d3cfc4a472ea55dc750de82516e48f362d42166025a920d245423289f8674339",
+            "shim": "nps5_timestep_rdt_scope",
+            "wrap": true
         }
     ],
     "params": [
@@ -56,6 +72,14 @@
         },
         {
             "key": "physsub.dtclamp.hz.1",
+            "value": "60"
+        },
+        {
+            "key": "physsub.dtclamp.addr.2",
+            "value": "0x15446b0"
+        },
+        {
+            "key": "physsub.dtclamp.hz.2",
             "value": "60"
         }
     ]

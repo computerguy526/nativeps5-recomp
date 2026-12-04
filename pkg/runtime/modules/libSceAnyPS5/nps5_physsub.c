@@ -241,6 +241,13 @@ static void pl_poll_dc(void) {
 
 static void pl_init(void) { pthread_once(&g_pl_once, pl_init_once); }
 
+// For the [timestep] render dt cap (nps5_timestep.c): 1 while the live physics key has switched the object clamps off
+// (modes off / clamp-noobj), so key 9 toggles that cap together with the object clamps. 0 without a live key press.
+int nps5_physsub_live_objects_off(void) {
+    const int m = atomic_load_explicit(&g_pl_mode, memory_order_relaxed);
+    return m == NPS5_PL_OFF || m == NPS5_PL_CLAMP_NOOBJ;
+}
+
 static void ps_init(void) {
     pl_init();
     const int bad = nps5_ps_config(&g_ps, getenv("NPS5_PHYS_SUBSTEP"), getenv("NPS5_PHYS_SUBSTEP_HZ"),
@@ -1124,6 +1131,9 @@ static char g_dc_auto_name[PS_DC_SLOTS][20];
 static const double g_dc_def_hz[PS_DC_NAMED] = {60, 30, 30, 30, 30, 30, 30, 30};
 static pthread_once_t g_dc_once = PTHREAD_ONCE_INIT;
 static uint64_t g_dc_mask;
+static uint64_t g_ds_mask; // NPS5_PHYS_DTSUB_OBJ: these selected slots substep instead of clamp
+static int g_ds_max = 4; // NPS5_PHYS_DTSUB_MAX (2..8)
+static _Atomic uint64_t g_ds_frames[64], g_ds_calls[64];
 static int g_dc_bt; // NPS5_PHYS_DTCLAMP_BT=1: one guest backtrace at the 3000th call of each dtclamp slot
 static double g_dc_hz[PS_DC_SLOTS];
 #define PS_DCW(i) {.shim = "nps5_physsub_dtclamp_" #i}
@@ -1153,6 +1163,22 @@ static void dc_init(void) {
         if (g_dc_names[i])
             g_dc_hz[i] = nps5_ps_dtclamp_hz(getenv("NPS5_PHYS_DTCLAMP_HZ"), g_dc_names[i],
                                             i < PS_DC_NAMED ? g_dc_def_hz[i] : g_dc_hz[i], &bad);
+    {
+        const char *ds = getenv("NPS5_PHYS_DTSUB_OBJ");
+        int bad2 = 0;
+        const uint64_t named =
+            ds && strcasecmp(ds, "all") ? nps5_ps_dtclamp_select(ds, g_dc_names, PS_DC_SLOTS, PS_DC_NAMED, &bad2) : 0;
+        g_ds_mask = nps5_ds_select(ds, g_dc_mask, named);
+        double mx = 4;
+        if (nps5_ps_num(getenv("NPS5_PHYS_DTSUB_MAX"), 2, 8, &mx))
+            fprintf(stderr, "[physsub] W NPS5_PHYS_DTSUB_MAX: 2..8\n");
+        g_ds_max = (int)mx;
+        if (bad2 || (named & ~g_dc_mask))
+            fprintf(
+                stderr,
+                "[physsub] W NPS5_PHYS_DTSUB_OBJ: %d unknown item(s); a slot must also be in NPS5_PHYS_DTCLAMP_OBJ\n",
+                bad2);
+    }
     if (bad)
         fprintf(stderr,
                 "[physsub] W %d NPS5_PHYS_DTCLAMP_OBJ / _HZ item(s) ignored (names: "
@@ -1161,7 +1187,8 @@ static void dc_init(void) {
                 bad);
     for (int i = 0; i < PS_DC_SLOTS; i++)
         if (g_dc_names[i] && (g_dc_mask & (1ull << i)))
-            fprintf(stderr, "[physsub] dtclamp on: %s update dt clamped to 1/%.0f s%s\n", g_dc_names[i], g_dc_hz[i],
+            fprintf(stderr, "[physsub] dtclamp on: %s update dt %s 1/%.0f s%s\n", g_dc_names[i],
+                    (g_ds_mask & (1ull << i)) ? "substepped (n x dt/n, real time) at" : "clamped to", g_dc_hz[i],
                     nps5_repl_wrap_body(g_dc_w[i].shim, &(uint64_t){0})
                         ? ""
                         : " (W: no table entry in this build: no effect)");
@@ -1175,6 +1202,22 @@ static void dc_step(GuestContext *ctx, int slot) {
     atomic_fetch_add_explicit(&g_dc_calls[slot], 1, memory_order_relaxed);
     const int lm = atomic_load_explicit(&g_pl_mode, memory_order_relaxed); // live mode (NPS5_PHYS_LIVE_KEY=1), else env
     const uint64_t mask = nps5_pl_dc_mask(lm, g_dc_mask, PS_DC_NAMED);
+    if ((mask & (1ull << slot)) && (g_ds_mask & (1ull << slot))) {
+        float sub = dt;
+        const int n = nps5_ds_plan(dt, g_dc_hz[slot], g_ds_max, &sub);
+        atomic_fetch_add_explicit(&g_ds_frames[slot], 1, memory_order_relaxed);
+        if (n > 1) {
+            const uint64_t k = atomic_fetch_add_explicit(&g_ds_calls[slot], 1, memory_order_relaxed) + 1;
+            if ((k & (k - 1)) == 0)
+                fprintf(stderr, "[physsub] dtsub %s: substepped %llu of %llu calls (dt %.4f -> %d x %.4f)\n",
+                        g_dc_names[slot], (unsigned long long)k,
+                        (unsigned long long)atomic_load_explicit(&g_ds_frames[slot], memory_order_relaxed), (double)dt,
+                        n, (double)sub);
+        }
+        for (int i = 0; i < n; i++)
+            ps_call(ctx, &g_dc_w[slot], &a, sub);
+        SHIM_RETURN();
+    }
     if (mask & (1ull << slot)) {
         c = nps5_ps_clamp(dt, g_dc_hz[slot]);
         if (c != dt) {
