@@ -14,7 +14,7 @@ func TestPPSA01325RenderScaleMetalFxOptions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// render_scale + (LOCAL cheat branch) cheat_jump, cheat_godmode
+	// render_scale + the opt-in cheats (off by default) cheat_jump, cheat_godmode
 	if len(p.Builds) != 1 || len(p.Builds[0].Patches) != 3 || p.Builds[0].Patches[1].Key != "cheat_jump" || p.Builds[0].Patches[2].Key != "cheat_godmode" {
 		t.Fatalf("builds/patches: %+v", p.Builds)
 	}

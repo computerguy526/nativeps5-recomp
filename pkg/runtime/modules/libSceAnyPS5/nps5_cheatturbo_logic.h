@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
-// LOCAL playtest aid (never in a release): auto-repeat of the jump button while the cheat_jump patch is on.
+// Playtest aid (opt-in, off by default; shipped since v1.4.8): auto-repeat of the jump button while the cheat_jump patch is on.
 // Pure decision logic, free of guest memory and clocks; tests/cheatturbo/cheatturbo_unit.c drives it.
 // The pad state the guest reads (after the host/virtual pad) is rewritten: Cross held longer than delay_us is pulsed:
 // released for rel_us, pressed for the rest of period_us, repeating, so the game sees a fresh press every period.

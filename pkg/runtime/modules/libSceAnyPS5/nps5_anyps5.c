@@ -358,8 +358,9 @@ static void nps5_anyps5_install_hooks(void) {
   if (g_hook_id < 0) fprintf(stderr, "[ps4-recomp] WARNING: cannot register the AGC allocation hooks\n");
 }
 
-// LOCAL cheat turbo (see nps5_cheatturbo_logic.h): while the cheat_jump patch is on, a held Cross pulses. Applied to the pad
-// state the guest is about to see (first entry of scePadReadState / scePadRead; real and virtual pads alike).
+// Cheat turbo (opt-in, off by default; see nps5_cheatturbo_logic.h): while the cheat_jump patch is on, a held Cross
+// pulses. Applied to the pad state the guest is about to see (first entry of scePadReadState / scePadRead; real and
+// virtual pads alike).
 static void cheat_turbo_pad(void *data, const char *fn) {
     static int idx = -2; // patch index of cheat_jump; -1 = title has none
     static Nps5CheatTurbo ct;

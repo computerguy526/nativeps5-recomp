@@ -14,7 +14,7 @@ import (
 	"golang.org/x/arch/x86/x86asm"
 )
 
-// The ASTRO BOT playtest cheats of the shipped profiles (LOCAL cheat branch): two on/off patches per build, off by default:
+// The ASTRO BOT playtest cheats of the shipped profiles (opt-in, shipped since v1.4.8): two on/off patches per build, off by default:
 // cheat_jump a skip-store of "mov byte [rbx+0x158], 1", cheat_godmode a branch-always on the je whose taken target is the
 // "cannot take damage" exit. 01.007 (PPSA21564) and 01.019 (PPSA21567, same functions, struct offsets moved).
 type shippedCheat struct {

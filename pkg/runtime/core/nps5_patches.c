@@ -52,7 +52,7 @@ void nps5_patches_set(int i, int on) {
     if (i >= 0 && i < g_n && !g_resolved) g_val[i] = on != 0;
 }
 
-// In-game toggle of an on/off patch after resolve (local cheat keys). Returns the new value, or -1
+// In-game toggle of an on/off patch after resolve (the opt-in cheat keys). Returns the new value, or -1
 // when the setting is unknown or the patches are not resolved yet. The translated code re-reads the
 // flag byte on every pass, so the change is live.
 int nps5_patches_live_set(int i, int on) {

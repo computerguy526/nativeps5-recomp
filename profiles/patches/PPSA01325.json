@@ -214,7 +214,7 @@
           "title": "Cheat: infinite jump",
           "on": "On (the second jump again and again in the air, always the double jump; hold Cross to keep climbing)",
           "off": "Off (the game's jump)",
-          "description": "Playtest aid, single player: the hero's second jump is never recorded as used, so every press in the air jumps again, and it is always the double jump (the game's own DoubleJump state) instead of the hover, so held Cross (auto-repeat) climbs. Local cheat build only.",
+          "description": "Playtest aid, single player: the hero's second jump is never recorded as used, so every press in the air jumps again, and it is always the double jump (the game's own DoubleJump state) instead of the hover, so held Cross (auto-repeat) climbs. Opt-in, off by default.",
           "default": false,
           "env": "NPS5_PLAYROOM_CHEAT_JUMP",
           "sites": [
@@ -243,7 +243,7 @@
           "title": "Cheat: invincibility",
           "on": "On (enemies and hazards cannot hurt the hero)",
           "off": "Off (the game's damage)",
-          "description": "Playtest aid, single player: every hit is refused at the hero's 'can take damage' test, as on ASTRO BOT. Falls and other kill volumes may still send the hero back to the checkpoint. Local cheat build only.",
+          "description": "Playtest aid, single player: every hit is refused at the hero's 'can take damage' test, as on ASTRO BOT. Falls and other kill volumes may still send the hero back to the checkpoint. Opt-in, off by default.",
           "default": false,
           "env": "NPS5_PLAYROOM_GODMODE",
           "sites": [
