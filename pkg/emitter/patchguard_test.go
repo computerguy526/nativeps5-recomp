@@ -103,7 +103,7 @@ func TestShippedProfile0119Ports(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := map[string]string{"fast_lighting": "", "garlic_pool": "game", "havok_contact_guard": "", "dynres": "game", "soft_cmdbuf_assert": "",
+	want := map[string]string{"fast_lighting": "", "garlic_pool": "game", "havok_contact_guard": "", "gi_probes": "", "dynres": "game", "soft_cmdbuf_assert": "",
 		"upscaling": "metalfx720", "render_scale": "auto", // v1.4.6 defaults as on 01.007 (USER 2026-12-01)
 		"cheat_jump": "", "cheat_godmode": ""} // the opt-in cheats (off by default): the 01.007 cheats at their 01.019 sites
 	ours := map[string]bool{"upscaling": true, "render_scale": true, "cheat_jump": true, "cheat_godmode": true} // the 01.007 settings re-found on 01.019: not AstroHybrid sites
@@ -150,6 +150,9 @@ func TestShippedProfile0119Ports(t *testing.T) {
 	}
 	if j := e.patch.sites[at["0x6134e6a"]+replBias]; !j.skip || j.always || j.value {
 		t.Errorf("cheat_jump %+v", j)
+	}
+	if z := e.patch.sites[at["0x70ce313"]+replBias]; z.zero != "w19" || z.skip || z.always || z.value {
+		t.Errorf("gi_probes %+v", z)
 	}
 	if v := e.patch.sites[at["0x2a118e"]+replBias]; !v.value || v.vals[0] != 0x87c00000 || v.vals[1] != 0x97c00000 {
 		t.Errorf("garlic %+v", v)

@@ -31,6 +31,19 @@ type PatchSite struct {
 	// Skip: not a branch but a memory store (mov m, r|imm); with the flag byte non-zero the
 	// instruction is not executed at all (skip-store).
 	Skip bool
+	// ZeroLoadW (host 32-bit register name, "" = none): a load-zero site, "movzx r32, byte [mem]"; with the flag byte
+	// non-zero the register is zeroed right behind the (unchanged) load lowering.
+	ZeroLoadW string
+}
+
+// GuestGPR32 returns the host 32-bit register name ("w19") of a guest 32-bit general-purpose register (EAX..R15L);
+// ok is false for any other register.
+func GuestGPR32(r x86asm.Reg) (string, bool) {
+	d, ok := arm64RegMap[r]
+	if !ok || d.Size != 4 || d.IsHigh8 || d.W == "" {
+		return "", false
+	}
+	return d.W, true
 }
 
 // GuestGPR64 returns the host register of a 64-bit general-purpose guest register named like
@@ -101,4 +114,19 @@ func (l *Arm64Lifter) patchSkipWrap(inst disasm.Instruction, lines []string, sta
 	lines = append(lines[:start], pre...)
 	lines = append(lines, body...)
 	return append(lines, skip+":")
+}
+
+// patchZeroLoad appends to the lowering of a load-zero site: with the flag byte of the slot non-zero the destination
+// register is cleared (a w-register write zero-extends, as the guest's 32-bit write does). The load itself and the
+// guest flags (a movzx sets none) are untouched; x16 is the only other register written.
+func (l *Arm64Lifter) patchZeroLoad(inst disasm.Instruction, lines []string, ps PatchSite) []string {
+	skip := fmt.Sprintf("L_pz_0x%x_%d", inst.Address, l.labelCounter)
+	l.labelCounter++
+	return append(lines,
+		fmt.Sprintf("    adrp x16, %s@PAGE", PatchFlagsSymbol),
+		fmt.Sprintf("    add x16, x16, %s@PAGEOFF", PatchFlagsSymbol),
+		fmt.Sprintf("    ldrb w16, [x16, #%d]", ps.Slot),
+		"    cbz w16, "+skip,
+		fmt.Sprintf("    mov %s, wzr", ps.ZeroLoadW),
+		skip+":")
 }

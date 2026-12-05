@@ -160,6 +160,10 @@ const (
 	PatchOverride          = "override"
 	PatchData32            = "data32"
 	PatchSkipStore         = "skip-store" // a memory store the game does not execute while the flag is set
+	// PatchLoadZero: a zero-extending byte load into a 32-bit register ("movzx r32, byte [m]") whose result is 0 while the
+	// flag is set (the load itself still runs; only the register is zeroed behind it). Used for a game flag byte that a
+	// setting must read as 0 (ASTRO BOT 01.019 "gi_probes").
+	PatchLoadZero = "load-zero"
 )
 
 // MaxPatchOptions is the number of options of one choice setting, MaxPatchValues the number of
@@ -230,8 +234,9 @@ type patchSiteBound struct {
 	guest   uint64
 	slot    int // branch site: flag byte; value site: value slot
 	always  bool
-	skip    bool // skip-store site: the instruction is not executed while the flag is non-zero
-	value   bool // a value site
+	skip    bool   // skip-store site: the instruction is not executed while the flag is non-zero
+	zero    string // load-zero site: the 32-bit host register ("w19") zeroed behind the load while the flag is non-zero
+	value   bool   // a value site
 	kind    lifter.PatchValueKind
 	vals    []uint64 // value site: the slot's content per option
 	keepNeg bool     // override site: keep a negative own result
@@ -406,6 +411,21 @@ func (e *AsmEmitter) bindPatchBuild(b *PatchBuild) (*patchState, error) {
 				guests = append(guests, guest)
 				continue
 			}
+			if s.Op == PatchLoadZero {
+				if choice {
+					return nil, fmt.Errorf("patch %s: %s at %s: a choice setting takes value sites only", p.Key, s.Op, s.Addr)
+				}
+				if len(s.Values) != 0 || s.Reg != "" {
+					return nil, fmt.Errorf("patch %s: %s at %s takes no values and no reg", p.Key, s.Op, s.Addr)
+				}
+				w, ok := movzxByteDest32(inst)
+				if !ok {
+					return nil, fmt.Errorf("patch %s: %s at %s is not a movzx r32, byte [mem] (%s)", p.Key, s.Op, s.Addr, inst.String())
+				}
+				st.sites[guest] = patchSiteBound{guest: guest, slot: slot, zero: w}
+				guests = append(guests, guest)
+				continue
+			}
 			var always bool
 			var guard string
 			switch s.Op {
@@ -419,8 +439,8 @@ func (e *AsmEmitter) bindPatchBuild(b *PatchBuild) (*patchState, error) {
 				}
 				guard = host
 			default:
-				return nil, fmt.Errorf("patch %s: operation %q at %s (supported: %s, %s, %s, %s, %s, %s, %s)", p.Key, s.Op, s.Addr, PatchBranchAlways, PatchBranchNever,
-					PatchValue, PatchValueF32, PatchOverride, PatchData32, PatchBranchNeverIfZero)
+				return nil, fmt.Errorf("patch %s: operation %q at %s (supported: %s, %s, %s, %s, %s, %s, %s, %s, %s)", p.Key, s.Op, s.Addr, PatchBranchAlways, PatchBranchNever,
+					PatchValue, PatchValueF32, PatchOverride, PatchData32, PatchBranchNeverIfZero, PatchSkipStore, PatchLoadZero)
 			}
 			if choice {
 				return nil, fmt.Errorf("patch %s: %s at %s: a choice setting takes value sites only", p.Key, s.Op, s.Addr)
@@ -719,7 +739,7 @@ func (e *AsmEmitter) ApplyPatchProfile(p *PatchProfile) (*PatchReport, error) {
 		if s.value {
 			vs[a] = lifter.PatchValueSite{Slot: s.slot, Kind: s.kind, KeepNegative: s.keepNeg}
 		} else {
-			ls[a] = lifter.PatchSite{Slot: s.slot, Always: s.always, GuardReg: s.guard, Skip: s.skip}
+			ls[a] = lifter.PatchSite{Slot: s.slot, Always: s.always, GuardReg: s.guard, Skip: s.skip, ZeroLoadW: s.zero}
 		}
 	}
 	e.lifter.SetPatchSites(ls)
@@ -741,6 +761,9 @@ func (s patchSiteBound) fact() []byte {
 	}
 	if s.skip {
 		return []byte(fmt.Sprintf("PS%d;", s.slot))
+	}
+	if s.zero != "" {
+		return []byte(fmt.Sprintf("PZ%d,%s;", s.slot, s.zero))
 	}
 	if s.guard != "" {
 		return []byte(fmt.Sprintf("PP%d,%t,%s;", s.slot, s.always, s.guard))
@@ -1005,4 +1028,20 @@ func isMemStore(inst x86asm.Inst) bool {
 	}
 	_, ok := inst.Args[0].(x86asm.Mem)
 	return ok
+}
+
+// movzxByteDest32 reports whether inst is "movzx r32, byte [mem]" and returns the host 32-bit register (w-name) the
+// guest register lives in.
+func movzxByteDest32(inst x86asm.Inst) (string, bool) {
+	if inst.Op != x86asm.MOVZX || inst.Args[0] == nil || inst.Args[1] == nil || inst.Args[2] != nil {
+		return "", false
+	}
+	if _, ok := inst.Args[1].(x86asm.Mem); !ok || inst.MemBytes != 1 {
+		return "", false
+	}
+	r, ok := inst.Args[0].(x86asm.Reg)
+	if !ok {
+		return "", false
+	}
+	return lifter.GuestGPR32(r)
 }

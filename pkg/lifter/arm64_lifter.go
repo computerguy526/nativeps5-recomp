@@ -931,6 +931,9 @@ func (l *Arm64Lifter) LiftInstructionToBuf(inst disasm.Instruction, nextPC uint6
 		if ps, ok := l.patchSites[inst.Address]; ok && ps.Skip {
 			lines = l.patchSkipWrap(inst, lines, start, ps)
 		}
+		if ps, ok := l.patchSites[inst.Address]; ok && ps.ZeroLoadW != "" {
+			lines = l.patchZeroLoad(inst, lines, ps)
+		}
 	}
 	if err == nil && isValueSite {
 		// Behind everything else: the slot is host memory (no guest access forms), and the

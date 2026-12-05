@@ -79,6 +79,26 @@
           ]
         },
         {
+          "key": "gi_probes",
+          "title": "Global illumination probes",
+          "on": "Off (probe flag read as 0)",
+          "off": "Game's own probes",
+          "description": "On makes the game read its global-illumination probe flag byte as 0 at the point it copies it into the render state, so the probe lighting is skipped (the AstroHybrid 01.019 gi_probes_off setting; changes the lighting picture). Off is the game's own behaviour. Default off: unchanged picture.",
+          "default": false,
+          "env": "NPS5_ASTRO_GI_PROBES_OFF",
+          "sites": [
+            {
+              "addr": "0x70ce313",
+              "bytes": "0fb682a0070000",
+              "op": "load-zero",
+              "func": "0x70ce2f0",
+              "func_size": 7348,
+              "func_sha256": "b6a19c6e942f313432c8c8ce197cb02577149c4734874e631dcbeaab9e6902a4",
+              "note": "function 0x70ce2f0: 'movzx eax, byte [rdx+0x7a0]' feeding 'mov [rdi+0x5e4], al'; eax is 0 while on (the load still runs). Located by the unique 13-byte signature of AstroHybrid v1.2.33 gi_probes_off (credit: AstroHybrid / imnotsharingmyname, pcportastrobot; site and intent only, our own mechanism); 01.007 twin: flag byte at +0x780 (fn 0x751d090)"
+            }
+          ]
+        },
+        {
           "key": "upscaling",
           "title": "Upscaling",
           "description": "Renders the 3D scene at 720p or 900p instead of 1080p and lets Apple MetalFX (spatial) scale it to the game's output size; menus and text stay sharp (the 01.007 setting of PPSA21564 on the 01.019 build: there the per-level sizes are tables, written before the game starts). 720p and 900p also set the level-0 light-tile grid and lock the dynamic resolution at level 0. Off is the game's own 1080p picture and upscaler. The default is MetalFX 720p, as on 01.007.",
