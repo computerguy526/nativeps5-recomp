@@ -73,7 +73,7 @@
 //       params (per shim x = a|b): "physsub.spring.x.nodes" = offset in *this of the node vector {begin, end};
 //       shared "physsub.spring.stride", ".pos", ".vel", ".fixed" (node layout). Without the nodes param nothing is read.
 //
-// NPS5_PHYS_LIVE_KEY=1 (default off): the live physics mode of a playtest (Kyty key 0 cycles clamp > split > clamp-noobj > off;
+// NPS5_PHYS_LIVE_KEY=1 (default off): the live physics mode of a playtest (Kyty Shift+9 cycles clamp > split > clamp-noobj > off;
 // state file read by the world shim at a frame boundary, every NPS5_PHYS_LIVE_EVERY world steps); see nps5_physlive_logic.h.
 //
 // ASTRO BOT (PPSA21564 01.007): table in profiles/funcrepl/PPSA21564-physsub.json (passed by profiles/PPSA21564.json;
@@ -242,7 +242,7 @@ static void pl_poll_dc(void) {
 static void pl_init(void) { pthread_once(&g_pl_once, pl_init_once); }
 
 // For the [timestep] render dt cap (nps5_timestep.c): 1 while the live physics key has switched the object clamps off
-// (modes off / clamp-noobj), so key 9 toggles that cap together with the object clamps. 0 without a live key press.
+// (modes off / clamp-noobj), so Shift+9 toggles that cap together with the object clamps. 0 without a live key press.
 int nps5_physsub_live_objects_off(void) {
     const int m = atomic_load_explicit(&g_pl_mode, memory_order_relaxed);
     return m == NPS5_PL_OFF || m == NPS5_PL_CLAMP_NOOBJ;
@@ -1195,7 +1195,7 @@ static void dc_init(void) {
 }
 static void dc_step(GuestContext *ctx, int slot) {
     pthread_once(&g_dc_once, dc_init);
-    pl_poll_dc(); // NPS5_PHYS_LIVE_KEY=1 on a title without a world shim: key 0 switches the object clamps here
+    pl_poll_dc(); // NPS5_PHYS_LIVE_KEY=1 on a title without a world shim: Shift+9 switches the object clamps here
     PsArgs a;
     ps_save(ctx, &a);
     float dt = a.xmm[0].f32[0], c = dt;

@@ -3,7 +3,7 @@
 // [physsub] live physics mode (NPS5_PHYS_LIVE_KEY=1, default off): pure logic, free of guest memory and files, so
 // tests/physsub/physlive_unit.c can drive it. The runtime half is in nps5_physsub.c.
 //
-// A playtest compares the physics dt handling in one session: Kyty's key 0 (NPS5_PHYS_LIVE_KEY=1 in the same process)
+// A playtest compares the physics dt handling in one session: Kyty's Shift+9 (NPS5_PHYS_LIVE_KEY=1 in the same process)
 // cycles the mode and writes a small state file atomically (write + rename):
 //     seq=<n>          increases with every press
 //     mode=<name>      clamp | split | clamp-noobj | off
@@ -20,7 +20,7 @@
 //                 NPS5_PHYS_SPRING, is not a dt clamp and stays as configured)
 // Without a valid state file the launch switches apply unchanged (mode "env").
 //
-//   NPS5_PHYS_LIVE_KEY=1          on (Kyty takes key 0; the runtime polls the file)
+//   NPS5_PHYS_LIVE_KEY=1          on (Kyty takes Shift+9; the runtime polls the file)
 //   NPS5_PHYS_LIVE_FILE=<path>    the state file (default ${TMPDIR:-/tmp}/nps5_physlive_<pid>; both sides compute it alike)
 //   NPS5_PHYS_LIVE_EVERY=15       world steps between two checks (1..600)
 #pragma once
