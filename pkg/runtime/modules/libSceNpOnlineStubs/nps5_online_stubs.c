@@ -100,68 +100,77 @@ void shim_sceNpWebApi2GetHttpResponseHeaderValueLength(GuestContext *ctx) {
 // =============================================================== libSceNpUniversalDataSystem
 // UDS is a local event recorder (trophies and activity telemetry are derived from it): contexts,
 // handles, events and property objects are inert tokens, PostEvent drops the event.
-ON_FIXED(sceNpUniversalDataSystemInitialize, 0)
-ON_FIXED(sceNpUniversalDataSystemDestroyContext, 0)
-ON_FIXED(sceNpUniversalDataSystemRegisterContext, 0)
-ON_FIXED(sceNpUniversalDataSystemDestroyHandle, 0)
-ON_FIXED(sceNpUniversalDataSystemPostEvent, 0)
-ON_FIXED(sceNpUniversalDataSystemDestroyEvent, 0)
-ON_FIXED(sceNpUniversalDataSystemDestroyEventPropertyObject, 0)
-ON_FIXED(sceNpUniversalDataSystemDestroyEventPropertyArray, 0)
+ON_FIXED_TROPHY(sceNpUniversalDataSystemInitialize, 0)
+ON_FIXED_TROPHY(sceNpUniversalDataSystemDestroyContext, 0)
+ON_FIXED_TROPHY(sceNpUniversalDataSystemRegisterContext, 0)
+ON_FIXED_TROPHY(sceNpUniversalDataSystemDestroyHandle, 0)
+ON_FIXED_TROPHY(sceNpUniversalDataSystemPostEvent, 0)
+ON_FIXED_TROPHY(sceNpUniversalDataSystemDestroyEvent, 0)
+ON_FIXED_TROPHY(sceNpUniversalDataSystemDestroyEventPropertyObject, 0)
+ON_FIXED_TROPHY(sceNpUniversalDataSystemDestroyEventPropertyArray, 0)
 // (int *context, userId, serviceLabel, options)
 void shim_sceNpUniversalDataSystemCreateContext(GuestContext *ctx) {
+  NPS5_TROPHY_FORWARD(sceNpUniversalDataSystemCreateContext);
   on_put32(ctx, ctx->rdi, on_token());
   ON_RET("sceNpUniversalDataSystemCreateContext", 0);
 }
 // (int *handle)
 void shim_sceNpUniversalDataSystemCreateHandle(GuestContext *ctx) {
+  NPS5_TROPHY_FORWARD(sceNpUniversalDataSystemCreateHandle);
   on_put32(ctx, ctx->rdi, on_token());
   ON_RET("sceNpUniversalDataSystemCreateHandle", 0);
 }
 // (name, const Object *prop, Event **newEvent, Object **propPtr)
 void shim_sceNpUniversalDataSystemCreateEvent(GuestContext *ctx) {
+  NPS5_TROPHY_FORWARD(sceNpUniversalDataSystemCreateEvent);
   on_put64(ctx, ctx->rdx, on_token());
   on_put64(ctx, ctx->rcx, on_token());
   ON_RET("sceNpUniversalDataSystemCreateEvent", 0);
 }
 // (Object **newObject) / (Array **newArray)
 void shim_sceNpUniversalDataSystemCreateEventPropertyObject(GuestContext *ctx) {
+  NPS5_TROPHY_FORWARD(sceNpUniversalDataSystemCreateEventPropertyObject);
   on_put64(ctx, ctx->rdi, on_token());
   ON_RET("sceNpUniversalDataSystemCreateEventPropertyObject", 0);
 }
 void shim_sceNpUniversalDataSystemCreateEventPropertyArray(GuestContext *ctx) {
+  NPS5_TROPHY_FORWARD(sceNpUniversalDataSystemCreateEventPropertyArray);
   on_put64(ctx, ctx->rdi, on_token());
   ON_RET("sceNpUniversalDataSystemCreateEventPropertyArray", 0);
 }
 // Object setters (object, key, value): scalars are dropped.
-ON_FIXED(sceNpUniversalDataSystemEventPropertyObjectSetInt32, 0)
-ON_FIXED(sceNpUniversalDataSystemEventPropertyObjectSetInt64, 0)
-ON_FIXED(sceNpUniversalDataSystemEventPropertyObjectSetUInt32, 0)
-ON_FIXED(sceNpUniversalDataSystemEventPropertyObjectSetUInt64, 0)
-ON_FIXED(sceNpUniversalDataSystemEventPropertyObjectSetFloat32, 0)
-ON_FIXED(sceNpUniversalDataSystemEventPropertyObjectSetFloat64, 0)
-ON_FIXED(sceNpUniversalDataSystemEventPropertyObjectSetBool, 0)
-ON_FIXED(sceNpUniversalDataSystemEventPropertyObjectSetString, 0)
+ON_FIXED_TROPHY(sceNpUniversalDataSystemEventPropertyObjectSetInt32, 0)
+ON_FIXED_TROPHY(sceNpUniversalDataSystemEventPropertyObjectSetInt64, 0)
+ON_FIXED_TROPHY(sceNpUniversalDataSystemEventPropertyObjectSetUInt32, 0)
+ON_FIXED_TROPHY(sceNpUniversalDataSystemEventPropertyObjectSetUInt64, 0)
+ON_FIXED_TROPHY(sceNpUniversalDataSystemEventPropertyObjectSetFloat32, 0)
+ON_FIXED_TROPHY(sceNpUniversalDataSystemEventPropertyObjectSetFloat64, 0)
+ON_FIXED_TROPHY(sceNpUniversalDataSystemEventPropertyObjectSetBool, 0)
+ON_FIXED_TROPHY(sceNpUniversalDataSystemEventPropertyObjectSetString, 0)
 // (object, key, value, nested **valuePtr)
 void shim_sceNpUniversalDataSystemEventPropertyObjectSetObject(GuestContext *ctx) {
+  NPS5_TROPHY_FORWARD(sceNpUniversalDataSystemEventPropertyObjectSetObject);
   on_put64(ctx, ctx->rcx, on_token());
   ON_RET("sceNpUniversalDataSystemEventPropertyObjectSetObject", 0);
 }
 void shim_sceNpUniversalDataSystemEventPropertyObjectSetArray(GuestContext *ctx) {
+  NPS5_TROPHY_FORWARD(sceNpUniversalDataSystemEventPropertyObjectSetArray);
   on_put64(ctx, ctx->rcx, on_token());
   ON_RET("sceNpUniversalDataSystemEventPropertyObjectSetArray", 0);
 }
 // Array setters (array, value)
-ON_FIXED(sceNpUniversalDataSystemEventPropertyArraySetInt32, 0)
-ON_FIXED(sceNpUniversalDataSystemEventPropertyArraySetFloat32, 0)
-ON_FIXED(sceNpUniversalDataSystemEventPropertyArraySetBool, 0)
-ON_FIXED(sceNpUniversalDataSystemEventPropertyArraySetString, 0)
+ON_FIXED_TROPHY(sceNpUniversalDataSystemEventPropertyArraySetInt32, 0)
+ON_FIXED_TROPHY(sceNpUniversalDataSystemEventPropertyArraySetFloat32, 0)
+ON_FIXED_TROPHY(sceNpUniversalDataSystemEventPropertyArraySetBool, 0)
+ON_FIXED_TROPHY(sceNpUniversalDataSystemEventPropertyArraySetString, 0)
 // (array, value, nested **valuePtr)
 void shim_sceNpUniversalDataSystemEventPropertyArraySetObject(GuestContext *ctx) {
+  NPS5_TROPHY_FORWARD(sceNpUniversalDataSystemEventPropertyArraySetObject);
   on_put64(ctx, ctx->rdx, on_token());
   ON_RET("sceNpUniversalDataSystemEventPropertyArraySetObject", 0);
 }
 void shim_sceNpUniversalDataSystemEventPropertyArraySetArray(GuestContext *ctx) {
+  NPS5_TROPHY_FORWARD(sceNpUniversalDataSystemEventPropertyArraySetArray);
   on_put64(ctx, ctx->rdx, on_token());
   ON_RET("sceNpUniversalDataSystemEventPropertyArraySetArray", 0);
 }
@@ -171,26 +180,30 @@ void shim_sceNpUniversalDataSystemEventPropertyArraySetArray(GuestContext *ctx) 
 // (0 trophies), and the unlock callback is accepted but never fires. Unlocks themselves arrive
 // through UDS (above) and are dropped.
 void shim_sceNpTrophy2CreateContext(GuestContext *ctx) {  // (int *context, user, serviceLabel, options)
+  NPS5_TROPHY_FORWARD(sceNpTrophy2CreateContext);
   on_put32(ctx, ctx->rdi, on_token());
   ON_RET("sceNpTrophy2CreateContext", 0);
 }
 void shim_sceNpTrophy2CreateHandle(GuestContext *ctx) {  // (int *handle)
+  NPS5_TROPHY_FORWARD(sceNpTrophy2CreateHandle);
   on_put32(ctx, ctx->rdi, on_token());
   ON_RET("sceNpTrophy2CreateHandle", 0);
 }
-ON_FIXED(sceNpTrophy2RegisterContext, 0)
-ON_FIXED(sceNpTrophy2DestroyContext, 0)
-ON_FIXED(sceNpTrophy2DestroyHandle, 0)
-ON_FIXED(sceNpTrophy2RegisterUnlockCallback, 0)
+ON_FIXED_TROPHY(sceNpTrophy2RegisterContext, 0)
+ON_FIXED_TROPHY(sceNpTrophy2DestroyContext, 0)
+ON_FIXED_TROPHY(sceNpTrophy2DestroyHandle, 0)
+ON_FIXED_TROPHY(sceNpTrophy2RegisterUnlockCallback, 0)
 ON_FIXED(sceNpTrophy2UnregisterUnlockCallback, 0)
 // (context, handle, GameDetails *details (152 B), GameData *data (24 B))
 void shim_sceNpTrophy2GetGameInfo(GuestContext *ctx) {
+  NPS5_TROPHY_FORWARD(sceNpTrophy2GetGameInfo);
   on_zero(ctx, ctx->rdx, 152);
   on_zero(ctx, ctx->rcx, 24);
   ON_RET("sceNpTrophy2GetGameInfo", 0);
 }
 // (context, handle, offset, limit, details[], data[], uint32_t *count)
 void shim_sceNpTrophy2GetTrophyInfoArray(GuestContext *ctx) {
+  NPS5_TROPHY_FORWARD(sceNpTrophy2GetTrophyInfoArray);
   on_put32(ctx, ctx->r9, 0);
   ON_RET("sceNpTrophy2GetTrophyInfoArray", 0);
 }
