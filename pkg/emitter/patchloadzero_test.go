@@ -51,8 +51,8 @@ func TestLoadZeroSiteBinds(t *testing.T) {
 	}
 }
 
-// The shipped 01.019 profile carries gi_probes default OFF (picture unchanged until the USER chooses), env
-// NPS5_ASTRO_GI_PROBES_OFF, one load-zero site at the AstroHybrid site with a function identity.
+// The shipped 01.019 profile carries gi_probes default ON since v1.4.9 (probe flag read as 0; owner decision 2026-12-05),
+// opt-out env NPS5_ASTRO_GI_PROBES_OFF=0, one load-zero site at the AstroHybrid site with a function identity.
 func TestShippedProfile0119GIProbes(t *testing.T) {
 	raw, err := os.ReadFile(filepath.Join("..", "..", "profiles", "patches", "PPSA21567.json"))
 	if err != nil {
@@ -72,7 +72,7 @@ func TestShippedProfile0119GIProbes(t *testing.T) {
 				continue
 			}
 			found = true
-			if pt.Default || pt.Env != "NPS5_ASTRO_GI_PROBES_OFF" || len(pt.Sites) != 1 {
+			if !pt.Default || pt.Env != "NPS5_ASTRO_GI_PROBES_OFF" || len(pt.Sites) != 1 {
 				t.Errorf("gi_probes: default %v env %q sites %d", pt.Default, pt.Env, len(pt.Sites))
 			}
 			// The in-game key (Kyty NPS5_PATCH_LIVE_KEY=gi_probes) finds it through nps5_patches_desc and flips it with

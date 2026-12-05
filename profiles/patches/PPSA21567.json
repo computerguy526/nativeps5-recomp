@@ -83,8 +83,8 @@
           "title": "Global illumination probes",
           "on": "Off (probe flag read as 0)",
           "off": "Game's own probes",
-          "description": "On makes the game read its global-illumination probe flag byte as 0 at the point it copies it into the render state, so the probe lighting is skipped (the AstroHybrid 01.019 gi_probes_off setting; changes the lighting picture). Off is the game's own behaviour. Default off: unchanged picture.",
-          "default": false,
+          "description": "On makes the game read its global-illumination probe flag byte as 0 at the point it copies it into the render state, so the probe lighting is skipped (the AstroHybrid 01.019 gi_probes_off setting; flatter indirect light, faster: Sky Garden -3.5 ms per frame on an M4 Pro). Off is the game's own behaviour. Default on since v1.4.9 (owner decision 2026-12-05); switch it off with NPS5_ASTRO_GI_PROBES_OFF=0.",
+          "default": true,
           "env": "NPS5_ASTRO_GI_PROBES_OFF",
           "sites": [
             {
