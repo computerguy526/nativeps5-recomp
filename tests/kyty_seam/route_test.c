@@ -31,6 +31,7 @@
 #include "nps5_kyty.h"
 #include "nps5_kyty_watch.h"
 #include "nps5_mem.h"
+#include "nps5_trophy_host.h"
 #include "recomp_runtime.h"
 
 #define G0 0x200000000ull // guest base of the test arena (the application area starts here)
@@ -64,6 +65,14 @@ uint64_t nps5_hostcall_run(uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, u
   return target + a0 + a1 + a2 + a3 + a4 + a5;
 }
 const char *ps4_vfs_get_app_root(void) { return "/fake/app0"; }
+// NPS5_TROPHIES (nps5_kyty.c trophies_register / trophy_configure_once): not set in this test, never called.
+int ps4_vfs_resolve(const char *guest_path, char *host_path, size_t host_path_sz) {
+    (void)guest_path;
+    (void)host_path;
+    (void)host_path_sz;
+    return -1;
+}
+void nps5_trophy_set_host(const Nps5TrophyHost *host) { (void)host; }
 int nps5_anyps5_bind_exports(void *handle);
 
 // ---- the generated fake AnyPS5 (fake_anyps5.c in this image, fake_gpu.c in the dylib) ----

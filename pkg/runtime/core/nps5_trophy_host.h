@@ -14,12 +14,12 @@ extern "C" {
 #endif
 
 typedef struct Nps5TrophyHost {
-  // Calls the export `nid` with up to 7 integer arguments (pointers already translated to host pointers). Returns 1
-  // and stores the export's int result, or 0 when the host does not serve the call (the shim then answers as a stub).
-  int (*call)(const char *nid, const uint64_t *args, int32_t *result);
-  // The same for the setters whose value travels in a floating-point register: (a0, a1, value) with a float (is_f32)
-  // or a double.
-  int (*call_float)(const char *nid, uint64_t a0, uint64_t a1, double value, int is_f32, int32_t *result);
+    // Calls the export `nid` with up to 7 integer arguments (pointers already translated to host pointers). Returns 1
+    // and stores the export's int result, or 0 when the host does not serve the call (the shim then answers as a stub).
+    int (*call)(const char *nid, const uint64_t *args, int32_t *result);
+    // The same for the setters whose value travels in a floating-point register: (a0, a1, value) with a float (is_f32)
+    // or a double.
+    int (*call_float)(const char *nid, uint64_t a0, uint64_t a1, double value, int is_f32, int32_t *result);
 } Nps5TrophyHost;
 
 // Registers the host (once, at startup). The pointer must stay valid.

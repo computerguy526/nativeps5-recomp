@@ -100,15 +100,18 @@ static inline void on_zero(GuestContext *ctx, uint64_t g, size_t n) {
 // NPS5_TROPHIES: hands the guest call in progress to the registered trophy host (nps5_trophy.c). Returns 1 with rax
 // set, or 0 when there is no host or it does not serve the call.
 int nps5_trophy_forward(GuestContext *ctx, const char *name, const void **cache);
-#define NPS5_TROPHY_FORWARD(fn)                                          \
-  do {                                                                   \
-    static const void *row_;                                             \
-    if (nps5_trophy_forward(ctx, #fn, &row_)) SHIM_RETURN();             \
-  } while (0)
+#define NPS5_TROPHY_FORWARD(fn)                                                                                        \
+    do {                                                                                                               \
+        static const void *row_;                                                                                       \
+        if (nps5_trophy_forward(ctx, #fn, &row_)) SHIM_RETURN();                                                       \
+    } while (0)
 
 // ON_FIXED for a call the trophy host may serve.
-#define ON_FIXED_TROPHY(fn, rc) \
-  void shim_##fn(GuestContext *ctx) { NPS5_TROPHY_FORWARD(fn); ON_RET(#fn, (rc)); }
+#define ON_FIXED_TROPHY(fn, rc)                                                                                        \
+    void shim_##fn(GuestContext *ctx) {                                                                                \
+        NPS5_TROPHY_FORWARD(fn);                                                                                       \
+        ON_RET(#fn, (rc));                                                                                             \
+    }
 
 // Inert token: a small positive id that is never a valid pointer or object. Monotonic, per process.
 uint32_t on_token(void);

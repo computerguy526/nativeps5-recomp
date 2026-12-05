@@ -688,49 +688,52 @@ static int g_trophy_ok;
 static int g_trophy_host_set;
 
 static void trophy_configure_once(void) {
-  const char *title = getenv("NPS5_TITLE_ID");
-  const char *app0 = ps4_vfs_get_app_root();
-  char data[1024];
-  if (!title || !*title || !app0 || !*app0 || ps4_vfs_resolve("/data", data, sizeof data) != 0) {
-    KLOG("trophies: no title id, game image or /data root (NPS5_TITLE_ID=%s): the shims answer as stubs", title ? title : "");
-    return;
-  }
-  char *slash = strrchr(data, '/');
-  if (!slash || slash == data) return;
-  *slash = '\0';  // the folder above /data
-  if (p_trophy_configure(title, app0, data, -1) != 0) {
-    KLOG("trophies: kyty_gpu refused the configuration");
-    return;
-  }
-  g_trophy_ok = 1;
-  KLOG("trophies: %s, unlock record and list under %s/_Trophies/%s", title, data, title);
+    const char *title = getenv("NPS5_TITLE_ID");
+    const char *app0 = ps4_vfs_get_app_root();
+    char data[1024];
+    if (!title || !*title || !app0 || !*app0 || ps4_vfs_resolve("/data", data, sizeof data) != 0) {
+        KLOG("trophies: no title id, game image or /data root (NPS5_TITLE_ID=%s): the shims answer as stubs",
+             title ? title : "");
+        return;
+    }
+    char *slash = strrchr(data, '/');
+    if (!slash || slash == data) return;
+    *slash = '\0'; // the folder above /data
+    if (p_trophy_configure(title, app0, data, -1) != 0) {
+        KLOG("trophies: kyty_gpu refused the configuration");
+        return;
+    }
+    g_trophy_ok = 1;
+    KLOG("trophies: %s, unlock record and list under %s/_Trophies/%s", title, data, title);
 }
 
 static int trophy_call(const char *nid, const uint64_t *args, int32_t *result) {
-  pthread_once(&g_trophy_once, trophy_configure_once);
-  return g_trophy_ok ? p_trophy_call(nid, args, result) : 0;
+    pthread_once(&g_trophy_once, trophy_configure_once);
+    return g_trophy_ok ? p_trophy_call(nid, args, result) : 0;
 }
 
 static int trophy_call_float(const char *nid, uint64_t a0, uint64_t a1, double v, int is_f32, int32_t *result) {
-  pthread_once(&g_trophy_once, trophy_configure_once);
-  return g_trophy_ok ? p_trophy_call_float(nid, a0, a1, v, is_f32, result) : 0;
+    pthread_once(&g_trophy_once, trophy_configure_once);
+    return g_trophy_ok ? p_trophy_call_float(nid, a0, a1, v, is_f32, result) : 0;
 }
 
 static const Nps5TrophyHost g_trophy_host = {.call = trophy_call, .call_float = trophy_call_float};
 
 static void trophies_register(void) {
-  const char *e = getenv("NPS5_TROPHIES");
-  if (!e || strcmp(e, "1") != 0) return;
-  p_trophy_configure = (int (*)(const char *, const char *, const char *, int))sym(g_lib, "KytyGpuTrophyConfigure");
-  p_trophy_call = (int (*)(const char *, const uint64_t *, int32_t *))sym(g_lib, "KytyGpuTrophyCall");
-  p_trophy_call_float = (int (*)(const char *, uint64_t, uint64_t, double, int, int32_t *))sym(g_lib, "KytyGpuTrophyCallFloat");
-  if (!p_trophy_configure || !p_trophy_call || !p_trophy_call_float) {
-    KLOG("WARNING: NPS5_TROPHIES=1 but kyty_gpu has no KytyGpuTrophy* exports: rebuild it; the trophy shims answer as stubs");
-    return;
-  }
-  nps5_trophy_set_host(&g_trophy_host);
-  g_trophy_host_set = 1;
-  KLOG("trophies: on (NPS5_TROPHIES=1)");
+    const char *e = getenv("NPS5_TROPHIES");
+    if (!e || strcmp(e, "1") != 0) return;
+    p_trophy_configure = (int (*)(const char *, const char *, const char *, int))sym(g_lib, "KytyGpuTrophyConfigure");
+    p_trophy_call = (int (*)(const char *, const uint64_t *, int32_t *))sym(g_lib, "KytyGpuTrophyCall");
+    p_trophy_call_float =
+        (int (*)(const char *, uint64_t, uint64_t, double, int, int32_t *))sym(g_lib, "KytyGpuTrophyCallFloat");
+    if (!p_trophy_configure || !p_trophy_call || !p_trophy_call_float) {
+        KLOG("WARNING: NPS5_TROPHIES=1 but kyty_gpu has no KytyGpuTrophy* exports: rebuild it; the trophy shims answer "
+             "as stubs");
+        return;
+    }
+    nps5_trophy_set_host(&g_trophy_host);
+    g_trophy_host_set = 1;
+    KLOG("trophies: on (NPS5_TROPHIES=1)");
 }
 
 bool nps5_kyty_startup(GuestContext *ctx, void *gpu_image) {
