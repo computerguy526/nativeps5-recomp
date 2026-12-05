@@ -97,7 +97,7 @@ func TestOnlineStubsBindByNameAndNID(t *testing.T) {
 func TestOnlineStubsMatchCSources(t *testing.T) {
 	defs := map[string]bool{}
 	patterns := []*regexp.Regexp{
-		regexp.MustCompile(`(?m)^(?:ON_FIXED|HTTP2_TOKEN|TOKEN_RET|ACM_GATED)\((\w+)[,)]`),
+		regexp.MustCompile(`(?m)^(?:ON_FIXED|ON_FIXED_TROPHY|HTTP2_TOKEN|TOKEN_RET|ACM_GATED)\((\w+)[,)]`),
 		regexp.MustCompile(`(?m)^void shim_(\w+)\(GuestContext`),
 		regexp.MustCompile(`(?m)^CPP_[A-Z_]+\((\w+),`),
 	}

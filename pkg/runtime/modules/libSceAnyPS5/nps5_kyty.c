@@ -44,6 +44,7 @@
 #include "nps5_kyty.h"
 #include "nps5_kyty_watch.h"
 #include "nps5_mem.h"
+#include "nps5_trophy_host.h"
 #include "nps5_ue5code.h"
 #include "ps4_vfs.h"
 #include "recomp_runtime.h"
@@ -675,6 +676,63 @@ static void at_exit(void) {
 
 static void *sym(void *image, const char *name) { return image ? dlsym(image, name) : NULL; }
 
+// ---- NPS5_TROPHIES=1: Kyty's trophy library (libs/libTrophy.cpp, in kyty_gpu) answers the NpTrophy2 and
+// NpUniversalDataSystem calls of the game and shows the toasts. The library is told where the title's trophy package
+// is (the game image's sce_sys/trophy2) and where to keep the unlock record and the list a viewer reads (the folder
+// above the per-title /data root: <root>/_Trophies/<title>/). Done once, on the first call or at guest_ready.
+static int (*p_trophy_configure)(const char *, const char *, const char *, int);
+static int (*p_trophy_call)(const char *, const uint64_t *, int32_t *);
+static int (*p_trophy_call_float)(const char *, uint64_t, uint64_t, double, int, int32_t *);
+static pthread_once_t g_trophy_once = PTHREAD_ONCE_INIT;
+static int g_trophy_ok;
+static int g_trophy_host_set;
+
+static void trophy_configure_once(void) {
+  const char *title = getenv("NPS5_TITLE_ID");
+  const char *app0 = ps4_vfs_get_app_root();
+  char data[1024];
+  if (!title || !*title || !app0 || !*app0 || ps4_vfs_resolve("/data", data, sizeof data) != 0) {
+    KLOG("trophies: no title id, game image or /data root (NPS5_TITLE_ID=%s): the shims answer as stubs", title ? title : "");
+    return;
+  }
+  char *slash = strrchr(data, '/');
+  if (!slash || slash == data) return;
+  *slash = '\0';  // the folder above /data
+  if (p_trophy_configure(title, app0, data, -1) != 0) {
+    KLOG("trophies: kyty_gpu refused the configuration");
+    return;
+  }
+  g_trophy_ok = 1;
+  KLOG("trophies: %s, unlock record and list under %s/_Trophies/%s", title, data, title);
+}
+
+static int trophy_call(const char *nid, const uint64_t *args, int32_t *result) {
+  pthread_once(&g_trophy_once, trophy_configure_once);
+  return g_trophy_ok ? p_trophy_call(nid, args, result) : 0;
+}
+
+static int trophy_call_float(const char *nid, uint64_t a0, uint64_t a1, double v, int is_f32, int32_t *result) {
+  pthread_once(&g_trophy_once, trophy_configure_once);
+  return g_trophy_ok ? p_trophy_call_float(nid, a0, a1, v, is_f32, result) : 0;
+}
+
+static const Nps5TrophyHost g_trophy_host = {.call = trophy_call, .call_float = trophy_call_float};
+
+static void trophies_register(void) {
+  const char *e = getenv("NPS5_TROPHIES");
+  if (!e || strcmp(e, "1") != 0) return;
+  p_trophy_configure = (int (*)(const char *, const char *, const char *, int))sym(g_lib, "KytyGpuTrophyConfigure");
+  p_trophy_call = (int (*)(const char *, const uint64_t *, int32_t *))sym(g_lib, "KytyGpuTrophyCall");
+  p_trophy_call_float = (int (*)(const char *, uint64_t, uint64_t, double, int, int32_t *))sym(g_lib, "KytyGpuTrophyCallFloat");
+  if (!p_trophy_configure || !p_trophy_call || !p_trophy_call_float) {
+    KLOG("WARNING: NPS5_TROPHIES=1 but kyty_gpu has no KytyGpuTrophy* exports: rebuild it; the trophy shims answer as stubs");
+    return;
+  }
+  nps5_trophy_set_host(&g_trophy_host);
+  g_trophy_host_set = 1;
+  KLOG("trophies: on (NPS5_TROPHIES=1)");
+}
+
 bool nps5_kyty_startup(GuestContext *ctx, void *gpu_image) {
   const char *e = getenv("NPS5_GPU");
   if (!e || strcmp(e, "kyty") != 0) return false;
@@ -747,6 +805,8 @@ bool nps5_kyty_startup(GuestContext *ctx, void *gpu_image) {
   int rc = g_api->init(&g_host);
   if (rc != KYTY_GPU_OK) { fprintf(stderr, "[kyty-seam] FATAL: kyty_gpu init -> %d\n", rc); abort(); }
 
+  trophies_register();
+
   // Routes. A NID the library lacks is fatal only when the game calls it, except a route added after libraries that
   // lack it shipped (nps5_kyty_route_keeps_anyps5): that thunk keeps calling AnyPS5's function, as it did before the
   // route existed.
@@ -818,6 +878,7 @@ void nps5_kyty_guest_ready(GuestContext *ctx) {
     static int called;
     if (!g_active || !g_api || called) return;
     called = 1;
+    if (g_trophy_host_set) pthread_once(&g_trophy_once, trophy_configure_once);
     if (g_api->struct_size < sizeof(KytyGpuApi) || !g_api->guest_ready || !g_host.extract_ue5_shader_groups) return;
     nps5_ue5_set_process(ctx);
     const int rc = g_api->guest_ready();

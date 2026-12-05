@@ -8,7 +8,7 @@ Code: `pkg/runtime/modules/libSceNpOnlineStubs/` (hand-written, 125 stubs), `pkg
 * initialise / terminate / destroy / delete / abort / set-option: succeed (0), no-ops.
 * objects that are only local state (UDS events and property objects, Http2 templates and requests, Trophy2 contexts and handles, WebApi2 library context, push filters, GameUpdate request): succeed and return an inert token (monotonic, never a pointer, never dereferenced).
 * anything that needs an account or a server: the Sony signed-out / not-signed-in / network code; out parameters that are non-NULL are set to 0 (NULL stays NULL); callbacks are accepted and never invoked.
-* trophy unlocks arrive as UDS events and are dropped locally (PostEvent returns 0); Trophy2 enumerates 0 trophies.
+* trophy unlocks arrive as UDS events and are dropped locally (PostEvent returns 0); Trophy2 enumerates 0 trophies. With `NPS5_TROPHIES=1` and `NPS5_GPU=kyty` the 37 UDS and Trophy2 shims in `nps5_trophy.c` forward to Kyty's trophy library first (`core/nps5_trophy_host.h`) and answer as above only when no host serves the call; see nativeps5 `docs/reference/trophies.md`.
 * every stub logs once at info (`offline stub <NID name> -> 0x...`, subsystem `hle`).
 * pointers are translated only with `NPS5_G2H` (`on_put32/on_put64/on_zero` in `nps5_online.h`).
 
