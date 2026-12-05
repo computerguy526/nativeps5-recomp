@@ -75,6 +75,11 @@ func TestShippedProfile0119GIProbes(t *testing.T) {
 			if pt.Default || pt.Env != "NPS5_ASTRO_GI_PROBES_OFF" || len(pt.Sites) != 1 {
 				t.Errorf("gi_probes: default %v env %q sites %d", pt.Default, pt.Env, len(pt.Sites))
 			}
+			// The in-game key (Kyty NPS5_PATCH_LIVE_KEY=gi_probes) finds it through nps5_patches_desc and flips it with
+			// nps5_patches_live_set: both list boolean settings only, so it must not be a choice setting.
+			if len(pt.Options) != 0 || pt.Title == "" || pt.On == "" || pt.Off == "" {
+				t.Errorf("gi_probes must be a plain on/off setting with texts (options %d)", len(pt.Options))
+			}
 			s := pt.Sites[0]
 			if s.Op != PatchLoadZero || s.Addr != "0x70ce313" || s.Bytes != "0fb682a0070000" || s.Func != "0x70ce2f0" || len(s.FuncSHA256) != 64 {
 				t.Errorf("gi_probes site %+v", s)

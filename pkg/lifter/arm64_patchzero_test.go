@@ -58,6 +58,21 @@ func TestPatchLoadZeroText(t *testing.T) {
 // Runs it on the host: flag 0 = the game's flag byte (1) is stored, flag non-zero = 0 is stored; eax is the zero-extended
 // byte or 0, the upper half of rax is clear either way.
 func TestPatchLoadZeroExec(t *testing.T) {
+	if out := runZeroExec(t, 2, "flag * 0x80"); out != "0 1 1\n1 0 0\n" {
+		t.Errorf("flag/byte/rax = %q, want %q (flag 0: byte 1 loaded; flag 1: 0; rax upper half clear)", out, "0 1 1\n1 0 0\n")
+	}
+}
+
+// The in-game key writes the flag byte as exactly 0 / 1 (nps5_patches_live_set) while the lifted code keeps running: the same
+// code, flipped 0 -> 1 -> 0 -> 1 between calls, follows every flip (the 1 is as live as the profile's 0x80-style non-zero).
+func TestPatchLoadZeroLiveFlip(t *testing.T) {
+	want := "0 1 1\n1 0 0\n2 1 1\n3 0 0\n"
+	if out := runZeroExec(t, 4, "flag & 1"); out != want {
+		t.Errorf("live flips = %q, want %q", out, want)
+	}
+}
+
+func runZeroExec(t *testing.T, n int, flagExpr string) string {
 	if runtime.GOOS != "darwin" || runtime.GOARCH != "arm64" {
 		t.Skip("needs an arm64 Mac (host lowering)")
 	}
@@ -88,19 +103,20 @@ func TestPatchLoadZeroExec(t *testing.T) {
 uint8_t nps5_guest_patch_flags[32];
 void lifted_0(uint64_t *);
 int main(void) {
-    for (int flag = 0; flag < 2; flag++) {
+    for (int flag = 0; flag < @N@; flag++) {
         static uint64_t tcb[32], ctx[512];
         static uint8_t obj[0x800];
         obj[0x7a0] = 1; obj[0x5e4] = 9;
         tcb[0x70 / 8] = (uint64_t)ctx;
         uint64_t st[3] = {0xffffffff00000005ull, (uint64_t)obj, (uint64_t)tcb};
-        nps5_guest_patch_flags[3] = (uint8_t)(flag * 0x80);
+        nps5_guest_patch_flags[3] = (uint8_t)(@F@);
         lifted_0(st);
         printf("%d %d %llx\n", flag, obj[0x5e4], (unsigned long long)st[0]);
     }
     return 0;
 }
 `
+	c = strings.NewReplacer("@N@", fmt.Sprint(n), "@F@", flagExpr).Replace(c)
 	dir := t.TempDir()
 	cp, sp, bin := filepath.Join(dir, "d.c"), filepath.Join(dir, "l.s"), filepath.Join(dir, "t")
 	if err := os.WriteFile(cp, []byte(c), 0o644); err != nil {
@@ -116,7 +132,5 @@ int main(void) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := "0 1 1\n1 0 0\n"; string(out) != want {
-		t.Errorf("flag/byte/rax = %q, want %q (flag 0: byte 1 loaded; flag 1: 0; rax upper half clear)", out, want)
-	}
+	return string(out)
 }
