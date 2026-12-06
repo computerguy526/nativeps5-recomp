@@ -1,6 +1,7 @@
 // Host helper of tools/vp9host_test.sh: encodes a synthetic VP9 clip with the host libvpx, writes it as a C header for
 // the guest test program (t_vp9host.c) and prints what a direct host libvpx decode of it gives (frames and the FNV-1a
-// hash of every visible plane row, the program's own hash): the values the translated program must print.
+// hash of every visible plane row, the program's own hash, over a probe of the first frame and then the whole stream
+// with a new decoder): the values the translated program must print.
 //   vp9clip <width> <height> <frames> <out.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -62,25 +63,28 @@ int main(int argc, char **argv) {
   for (size_t i = 0; i < total; i++) fprintf(o, "%s%u", i % 32 ? "," : (i ? ",\n" : "\n"), data[i]);
   fprintf(o, "};\n");
   fclose(o);
-  // reference decode
-  vpx_codec_ctx_t d;
-  vpx_codec_dec_cfg_t dc = {8, 0, 0};
-  if (vpx_codec_dec_init(&d, vpx_codec_vp9_dx(), &dc, 0)) return 1;
+  // reference decode, as the test program opens the stream: a decoder for the first packet only (the probe), then a
+  // new one for every packet (playback)
   uint64_t hh = 0xcbf29ce484222325ULL;
   int frames = 0, errors = 0;
-  for (int i = 0; i < np; i++) {
-    if (vpx_codec_decode(&d, data + off[i], (unsigned)len[i], NULL, 0)) errors++;
-    vpx_codec_iter_t it = NULL;
-    vpx_image_t *im = vpx_codec_get_frame(&d, &it);
-    if (!im) continue;
-    frames++;
-    for (int p = 0; p < 3; p++) {
-      const unsigned pw = p ? (im->d_w + im->x_chroma_shift) >> im->x_chroma_shift : im->d_w;
-      const unsigned ph = p ? (im->d_h + im->y_chroma_shift) >> im->y_chroma_shift : im->d_h;
-      for (unsigned y = 0; y < ph; y++) hh = fnv(hh, im->planes[p] + (size_t)y * (size_t)im->stride[p], pw);
+  for (int pass = 0; pass < 2; pass++) {
+    vpx_codec_ctx_t d;
+    vpx_codec_dec_cfg_t dc = {8, 0, 0};
+    if (vpx_codec_dec_init(&d, vpx_codec_vp9_dx(), &dc, 0)) return 1;
+    for (int i = 0; i < (pass ? np : 1); i++) {
+      if (vpx_codec_decode(&d, data + off[i], (unsigned)len[i], NULL, 0)) errors++;
+      vpx_codec_iter_t it = NULL;
+      vpx_image_t *im = vpx_codec_get_frame(&d, &it);
+      if (!im) continue;
+      frames++;
+      for (int p = 0; p < 3; p++) {
+        const unsigned pw = p ? (im->d_w + im->x_chroma_shift) >> im->x_chroma_shift : im->d_w;
+        const unsigned ph = p ? (im->d_h + im->y_chroma_shift) >> im->y_chroma_shift : im->d_h;
+        for (unsigned y = 0; y < ph; y++) hh = fnv(hh, im->planes[p] + (size_t)y * (size_t)im->stride[p], pw);
+      }
     }
+    vpx_codec_destroy(&d);
   }
-  vpx_codec_destroy(&d);
   printf("frames=%d\nerrors=%d\nfnv=0x%016llx\n", frames, errors, (unsigned long long)hh);
   return 0;
 }

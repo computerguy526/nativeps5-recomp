@@ -51,10 +51,11 @@ check() { # mode env expectations...
 }
 LIB="NPS5_LIBVPX=$VP/opt/libvpx/lib/libvpx.12.dylib"
 [ -f "$VP/opt/libvpx/lib/libvpx.12.dylib" ] || LIB="NPS5_LIBVPX=$VP/lib/libvpx.dylib"
-check off "NPS5_RY_VP9_HOST=0" init_rc=0 destroy_rc=0 frames=0 errors=0 fb_get=0 body_init=1 body_destroy=1 body_decode="$N" body_get_frame="$N"
+# the program opens the stream twice (probe: 1 packet, then all N): 2 inits, 2 destroys, N + 1 decodes
+check off "NPS5_RY_VP9_HOST=0" init_rc=0 destroy_rc=0 frames=0 errors=0 fb_get=0 body_init=2 body_destroy=2 body_decode="$((N + 1))" body_get_frame="$((N + 1))"
 # the control arm of an A/B: switch off with NPS5_RY_VP9_STATS=1 times the program's own decoder, output unchanged
-check offstats "NPS5_RY_VP9_HOST=0 NPS5_RY_VP9_STATS=1" init_rc=0 destroy_rc=0 frames=0 fb_get=0 body_init=1 body_destroy=1 body_decode="$N" body_get_frame="$N"
-grep -q "^\[vp9host\] guest dec .* destroy: .*, $N frames" "$d/stderr.offstats" && echo "guest timing: PASS" || { echo "guest timing: FAIL"; fail=1; }
+check offstats "NPS5_RY_VP9_HOST=0 NPS5_RY_VP9_STATS=1" init_rc=0 destroy_rc=0 frames=0 fb_get=0 body_init=2 body_destroy=2 body_decode="$((N + 1))" body_get_frame="$((N + 1))"
+[ "$(grep -c "^\[vp9host\] guest dec .* destroy: " "$d/stderr.offstats")" = 2 ] && grep -q "^\[vp9host\] guest dec .* destroy: .*, $N frames" "$d/stderr.offstats" && echo "guest timing: PASS" || { echo "guest timing: FAIL"; fail=1; }
 on=(init_rc=0 destroy_rc=0 frames="$(ref frames)" errors="$(ref errors)" fnv="$(ref fnv)" iter_bad=0 outside=0 fb_in_use=0 body_init=0 body_destroy=0 body_decode=0 body_get_frame=0)
 check on "NPS5_RY_VP9_HOST=1 $LIB" "${on[@]}"
 check on1 "NPS5_RY_VP9_HOST=1 NPS5_RY_VP9_THREADS=1 $LIB" "${on[@]}"
@@ -66,6 +67,9 @@ if [ "$(uname -m)" = arm64 ] && grep -q "VideoToolbox" "$d/out/build.ninja"; the
   check vt "NPS5_RY_VP9_HOST=vt $LIB" "${on[@]}"
   grep -q "decoder .*: VideoToolbox" "$d/stderr.vt" && echo "vt backend: PASS" || { echo "vt backend: FAIL (not used: $(grep -m1 'vp9host\] decoder' "$d/stderr.vt" | cut -c1-160))"; fail=1; }
 fi
+# probe + playback: two host decoders on the same ctx, each destroyed (the title's open sequence, ry_av1)
+[ "$(grep -c '^\[vp9host\] dec .* destroy: ' "$d/stderr.on")" = 2 ] && [ "$(grep -c '^\[vp9host\] dec .* destroy: ' "$d/stderr.vt")" = 2 ] \
+  && echo "probe + re-create: PASS" || { echo "probe + re-create: FAIL"; fail=1; }
 # own buffers (callbacks ignored): same picture, the program's callbacks never called
 check ownfb "NPS5_RY_VP9_HOST=1 NPS5_RY_VP9_OWNFB=1 $LIB" init_rc=0 frames="$(ref frames)" fnv="$(ref fnv)" fb_get=0 fb_rel=0 body_decode=0
 exit $fail
