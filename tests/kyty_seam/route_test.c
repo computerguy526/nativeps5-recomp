@@ -31,6 +31,7 @@
 #include "nps5_hostcall.h"
 #include "nps5_kyty.h"
 #include "nps5_kyty_watch.h"
+#include "../../pkg/runtime/modules/libSceAmpr/nps5_ampr_discard.h"
 #include "nps5_mem.h"
 #include "nps5_trophy_host.h"
 #include "recomp_runtime.h"
@@ -152,6 +153,36 @@ static void *anyps5_symbol(const Nps5KytyRoute *r) {
 }
 
 static const uint64_t REGS[6] = {G0 + 0x100000, 0x22, 0x33, G0 + 0x4000, 0x55, 0x66};
+
+// ABI 1.9 discard_memory (NPS5_AMPR_KYTY_DISCARD): the APR gate, and the seam call forwarded with guest addresses as
+// given; a 1.8 library (struct_size without the field) is never called.
+static const struct { uint64_t base, size; } k_discard[] = {{G0 + 0x10010, 0x3000}, {G0 + 0x20000, 0x800}, {G0 + 0x30000, 0}};
+static void test_discard(bool api19) {
+  // The switch: "1" only.
+  CHECK(nps5_ampr_discard_parse("1") && !nps5_ampr_discard_parse(NULL) && !nps5_ampr_discard_parse("") &&
+        !nps5_ampr_discard_parse("0") && !nps5_ampr_discard_parse("11") && !nps5_ampr_discard_parse("on"));
+  // A read hands its destination over only when on, in a Kyty runtime, with the file open, for a non-empty range.
+  CHECK(nps5_ampr_discard_wanted(1, 1, 1, 0x1000) && !nps5_ampr_discard_wanted(0, 1, 1, 0x1000) &&
+        !nps5_ampr_discard_wanted(1, 0, 1, 0x1000) && !nps5_ampr_discard_wanted(1, 1, 0, 0x1000) &&
+        !nps5_ampr_discard_wanted(1, 1, 1, 0));
+  const uint32_t before = count_stub(STUB_DISCARD);
+  CHECK(nps5_kyty_discard_for_overwrite(k_discard[0].base, k_discard[0].size) == (api19 ? 1 : 0));
+  CHECK(nps5_kyty_discard_for_overwrite(k_discard[1].base, k_discard[1].size) == 0); // the library acted on nothing
+  CHECK(nps5_kyty_discard_for_overwrite(k_discard[2].base, k_discard[2].size) == 0); // empty: never called
+  if (!api19) {
+    CHECK(count_stub(STUB_DISCARD) == before);
+    return;
+  }
+  CHECK(count_stub(STUB_DISCARD) == before + 2);
+  uint32_t seen = 0;
+  for (uint32_t i = 0; i < g_stub->ncalls; i++) {
+    const KytyStubCall *c = &g_stub->calls[i];
+    if (c->kind != STUB_DISCARD) continue;
+    CHECK(seen < 2 && c->a[0] == k_discard[seen].base && c->a[1] == k_discard[seen].size); // guest values, untouched
+    seen++;
+  }
+  CHECK(seen == 2);
+}
 
 // The default path: the switch is off.
 static void test_default(void) {
@@ -534,6 +565,8 @@ int main(int argc, char **argv) {
         } else {
             CHECK(g_stub->guest_ready_calls == 0 && g_ue5_stub_calls == 0);
         }
+    } else if (strcmp(mode, "discard") == 0 || strcmp(mode, "discard18") == 0) {
+        test_discard(strcmp(mode, "discard") == 0);
     } else if (strcmp(mode, "missing") == 0) {
         const uint64_t r16[6] = {16, 0, 0, 0, 0, 0};
         CHECK(call(shim_of("sceAgcCbNopGetSize"), r16, NULL, 0) == 64); // the others work

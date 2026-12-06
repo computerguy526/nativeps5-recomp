@@ -210,6 +210,18 @@ func TestKytySeam(t *testing.T) {
 	if out, err := run("kyty", kyty...); err != nil || !strings.Contains(out, "4 opt-in routes kept on AnyPS5") {
 		t.Fatalf("kyty, opt-in routes off: %v\n%s", err, out)
 	}
+	// ABI 1.9 discard_memory: forwarded by a 1.9 library, never called on a 1.8 one.
+	if out, err := run("discard", kyty...); err != nil || !strings.Contains(out, "ROUTE OK discard ") {
+		t.Fatalf("discard: %v\n%s", err, out)
+	} else {
+		t.Logf("%s", out)
+	}
+	if out, err := run("discard18", append(append([]string{}, kyty...), "KYTY_STUB_API18=1")...); err != nil ||
+		!strings.Contains(out, "ROUTE OK discard18 ") {
+		t.Fatalf("discard18: %v\n%s", err, out)
+	} else {
+		t.Logf("%s", out)
+	}
 	for _, mode := range []string{"kyty", "kyty-host"} {
 		env := append(append([]string{}, kyty...), "NPS5_KYTY_OPTIN_ROUTES=1")
 		if mode == "kyty-host" {

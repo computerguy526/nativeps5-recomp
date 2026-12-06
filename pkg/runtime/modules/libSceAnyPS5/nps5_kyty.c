@@ -603,6 +603,18 @@ static void write_begin(void *host, size_t len) { if (g_trim_on) alias_user_ente
 static void write_end(void *host, size_t len) { (void)host; (void)len; } // the pages stay open and are known written
 static void read_prepare(const void *host, size_t len) { if (g_trim_on) alias_user_enter(); nps5_kyty_watch_prepare(host, len, 0); if (g_trim_on) alias_user_leave(); }
 
+// ABI 1.9 discard_memory (NPS5_AMPR_KYTY_DISCARD, libSceAmpr/nps5_ampr_discard.h): the caller overwrites every byte of
+// the guest range [addr, addr + size) next. The library hands the whole tracker pages inside it to the CPU without
+// reading back what the GPU wrote there. 1 when it did; 0 when Kyty is not the back end, the library predates 1.9, or
+// nothing in the range was watched. The write itself still goes through the kernel-I/O prepare (nps5_kio.h).
+int nps5_kyty_discard_for_overwrite(uint64_t addr, uint64_t size) {
+    if (!g_api || size == 0 || g_api->struct_size < KYTY_GPU_API_SIZE_1_8 + sizeof(void *) || !g_api->discard_memory) return 0;
+    if (g_trim_on) alias_user_enter();
+    const int rc = g_api->discard_memory(addr, size);
+    if (g_trim_on) alias_user_leave();
+    return rc == 1;
+}
+
 // NPS5_KYTY_FAULT_LOG=<n> (diagnostic, default off): the first n handle_fault calls that take longer than 1 ms, with the
 // thread's call stack (who touches a GPU-owned page), and the first n instructions next to an access-watched page that
 // the emulator does not cover. Written from the signal handler with stdio: for diagnosis runs only.

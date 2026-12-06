@@ -44,5 +44,8 @@ bool nps5_kyty_active(void);
 // Launch thread, after the guest image, static TLS and preloaded modules and before the guest entry (ABI 1.8 guest_ready).
 // No-op when kyty is off or the library predates 1.8.
 void nps5_kyty_guest_ready(GuestContext *ctx);
+// ABI 1.9: hand the whole tracker pages of a range the caller overwrites next to the CPU without a GPU readback (see
+// nps5_kyty.c). 1 when the library did; 0 otherwise.
+int nps5_kyty_discard_for_overwrite(uint64_t addr, uint64_t size);
 
 #endif
