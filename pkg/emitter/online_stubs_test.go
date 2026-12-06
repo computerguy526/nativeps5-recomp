@@ -52,8 +52,8 @@ func expectedOnlineShim(r onlineImport) string {
 // Every import of the block resolves, by NID (how a retail PS5 dynsym names it, NID#lib#mod) and by name.
 func TestOnlineStubsBindByNameAndNID(t *testing.T) {
 	rows := loadOnlineFixture(t)
-	if len(rows) != 1123 {
-		t.Fatalf("fixture has %d imports, want 1123", len(rows))
+	if len(rows) != 1348 {
+		t.Fatalf("fixture has %d imports, want 1348", len(rows))
 	}
 	seen := map[string]bool{}
 	perLib := map[string]int{}
@@ -81,10 +81,10 @@ func TestOnlineStubsBindByNameAndNID(t *testing.T) {
 		}
 	}
 	for lib, n := range map[string]int{
-		"libSceNpCppWebApi": 998, "libSceNpUniversalDataSystem": 29, "libSceNpWebApi2": 23, "libSceHttp2": 18,
-		"libSceNpTrophy2": 9, "libSceNpEntitlementAccess": 6, "libSceAcm": 6, "libScePlayGoDialog": 5, "libSceGameUpdate": 5,
+		"libSceNpCppWebApi": 1214, "libSceNpUniversalDataSystem": 29, "libSceNpWebApi2": 23, "libSceHttp2": 22,
+		"libSceNpTrophy2": 9, "libSceNpEntitlementAccess": 7, "libSceAcm": 7, "libScePlayGoDialog": 5, "libSceGameUpdate": 5,
 		"libScePlayGo": 4, "libScePlayerInvitationDialog": 4, "libSceShare": 4, "libSceNpManager": 3,
-		"libSceNpGameIntent": 2, "libSceNpAuth": 2, "libSceWebBrowserDialog": 2, "libSceSystemService": 2, "libSceUserService": 1,
+		"libSceNpGameIntent": 5, "libSceNpAuth": 2, "libSceWebBrowserDialog": 2, "libSceSystemService": 2, "libSceUserService": 1,
 	} {
 		if perLib[lib] != n {
 			t.Errorf("%s: %d imports in fixture, want %d", lib, perLib[lib], n)

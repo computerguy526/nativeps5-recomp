@@ -27,6 +27,7 @@
 #include "nps5_diag.h"
 #include "nps5_trophy_host.h"
 #include <stdint.h>
+#include <stdlib.h>
 #include <string.h>
 
 #ifdef __cplusplus
@@ -45,6 +46,8 @@ enum {
   ON_ENTITLEMENT_ERROR_NOT_FOUND = (int32_t)0x817D0005u,  // np_entitlement_access_error.h
   ON_GAMEINTENT_ERROR_INTENT_NOT_FOUND = (int32_t)0x80553806u,  // AnyPS5 libSceNpGameIntent
   ON_GAMEINTENT_ERROR_VALUE_NOT_FOUND = (int32_t)0x80553807u,
+  ON_APPLAUNCHER_ERROR_NOT_INITIALIZED = (int32_t)0x80553a02u,  // AnyPS5 libSceNpGameIntent
+  ON_APPLAUNCHER_ERROR_INVALID_ARGUMENT = (int32_t)0x80553a04u,
   ON_PLAYGO_ERROR_NOT_SUPPORT_PLAYGO = (int32_t)0x80B2000Eu,    // playgo_types.h
   ON_ACM_ERROR_BAD_CONTEXT = (int32_t)0x81940002u,        // AnyPS5 libSceAcm
   ON_SYSTEMSERVICE_ERROR_UNAVAILABLE = (int32_t)0x80A10002u,    // AnyPS5 libSceSystemService
@@ -115,6 +118,15 @@ int nps5_trophy_forward(GuestContext *ctx, const char *name, const void **cache)
 
 // Inert token: a small positive id that is never a valid pointer or object. Monotonic, per process.
 uint32_t on_token(void);
+
+// Imports first bound in 2026-12 that a title running with NPS5_UNRESOLVED_RET0=1 was validated with
+// as unbound (answering 0): such a title keeps 0 unless NPS5_HLE2612=1 opts it in.
+static inline int on_legacy_ret0(void) {
+  const char *on = getenv("NPS5_HLE2612");
+  if (on && on[0] == '1') return 0;
+  const char *r0 = getenv("NPS5_UNRESOLVED_RET0");
+  return r0 && r0[0] == '1';
+}
 
 #ifdef __cplusplus
 }

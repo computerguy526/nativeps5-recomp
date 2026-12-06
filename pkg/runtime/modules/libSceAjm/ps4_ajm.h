@@ -110,6 +110,14 @@ typedef struct {
     uint16_t skipped_samples;
 } OrbisAjmSidebandGaplessDecode;
 
+// PS5 sceAjmBatchJobGetResampleInfo: follows the 8-byte result. held_samples = decoded frames
+// the resampler holds that no output has consumed yet.
+typedef struct {
+    float ratio;
+    int32_t held_samples;
+    uint32_t reserved[8];
+} OrbisAjmSidebandResampleInfo;
+
 typedef struct {
     uint32_t num_frames;
     uint32_t reserved;

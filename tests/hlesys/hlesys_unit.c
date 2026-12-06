@@ -16,6 +16,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/time.h>
 #include <sys/wait.h>
@@ -30,6 +31,7 @@ void nps5_log_compat(int s, int l, const char *tag, const char *fmt, ...) { (voi
 // no pad audio device, so the haptics take the rumble path.
 uint64_t nps5_kyty_queue_pad_audio(uint32_t freq, const float *lr, uint32_t frames) { (void)freq; (void)lr; (void)frames; return 0; }
 
+#include <sys/socket.h>
 #include <sys/stat.h>
 void nps5_fill_guest_stat(void *g, const struct stat *st) { memset(g, 0, 0x78); *(int64_t *)((char *)g + 72) = st->st_size; }
 uint64_t sceKernelGetProcessTimeCounter(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (uint64_t)t.tv_sec * 1000000000ull + t.tv_nsec; }
@@ -76,6 +78,16 @@ SHIM(psml_mfsr2_initialize);
 SHIM(psml_mfsr2_not_initialized);
 SHIM(sceKernelGetOperationMode);
 SHIM(_sceLibcInternalThreadAtexit);
+SHIM(_sceLibcInternalThreadDtors); SHIM(_sceLibcInternalForceTlsDestructor);
+SHIM(sceKernelSyncOnAddressWait8); SHIM(sceKernelSyncOnAddressWait16); SHIM(sceKernelSyncOnAddressWait32);
+SHIM(sceKernelSyncOnAddressWait64); SHIM(nps5_sync_on_address_wait); SHIM(nps5_sync_on_address_wake);
+SHIM(getargc); SHIM(sceKernelClockGetres); SHIM(sceCoredumpUnregisterCoredumpHandler); SHIM(inet_ntop);
+SHIM(sceNetSendmsg); SHIM(sceSystemGestureUpdateTouchRecognizer);
+SHIM(sceTextToSpeech2Initialize); SHIM(sceTextToSpeech2Open); SHIM(sceTextToSpeech2Speak);
+SHIM(sceTextToSpeech2Cancel); SHIM(sceTextToSpeech2Close); SHIM(sceTextToSpeech2GetSpeechStatus);
+SHIM(_ZN3sce4Json14InitParameter2C2Ev);
+SHIM(_ZN3sce4Json18InitParameterRtti216setAllocatorRttiEPNS0_14AllocParamRttiEPv);
+SHIM(_ZN3sce4Json14InitParameter225setSpecialFloatFormatTypeENS0_22SpecialFloatFormatTypeE);
 SHIM(scePadSetVibrationMode);
 SHIM(sceAudioPropagationSystemQueryMemory); SHIM(sceAudioPropagationSystemCreate); SHIM(sceAudioPropagationSourceCreate);
 SHIM(sceAudioPropagationSourceRender); SHIM(sceAudioPropagationSourceGetAudioPathCount);
@@ -1545,6 +1557,140 @@ static void test_umtx(void) {
     free(w);
 }
 
+// ---- PS5 system-library additions (2026-12) ----
+static uint64_t soa_word;
+static GuestContext soa_ctx;
+static void *soa_waiter(void *arg) {
+  (void)arg;
+  soa_ctx.rdi = soa_word; soa_ctx.rsi = 0xBEEF; soa_ctx.rdx = 0; // Wait16, no timeout
+  uint64_t rsp0 = soa_ctx.rsp;
+  shim_sceKernelSyncOnAddressWait16(&soa_ctx);
+  soa_ctx.rsp = rsp0;
+  return NULL;
+}
+
+static void test_ps5sys_additions(void) {
+  // sized sync-on-address waits: the comparand is as wide as the wait
+  soa_word = galloc(16);
+  uint64_t tmo = galloc(4);
+  *(uint64_t *)H(soa_word) = 0x1122334455667788ULL;
+  *(uint32_t *)H(tmo) = 1000; // 1 ms
+  reset_regs(); C->rdi = soa_word; C->rsi = 0x99; CALL(shim_sceKernelSyncOnAddressWait8);
+  CHECK((uint32_t)C->rax == 0x80020023u);                                 // byte 0x88 != 0x99: EAGAIN
+  reset_regs(); C->rdi = soa_word; C->rsi = 0xFFFFFF88; C->rdx = tmo; CALL(shim_sceKernelSyncOnAddressWait8);
+  CHECK((uint32_t)C->rax == 0x8002003cu);                                 // high bits ignored: waits, times out
+  reset_regs(); C->rdi = soa_word; C->rsi = 0x7788; C->rdx = tmo; CALL(shim_sceKernelSyncOnAddressWait16);
+  CHECK((uint32_t)C->rax == 0x8002003cu);
+  reset_regs(); C->rdi = soa_word; C->rsi = 0x55667788; C->rdx = tmo; CALL(shim_sceKernelSyncOnAddressWait32);
+  CHECK((uint32_t)C->rax == 0x8002003cu);
+  reset_regs(); C->rdi = soa_word; C->rsi = 0x55667788; CALL(shim_sceKernelSyncOnAddressWait64);
+  CHECK((uint32_t)C->rax == 0x80020023u);                                 // the full 64-bit word differs
+  reset_regs(); C->rdi = soa_word; C->rsi = 0x1122334455667788ULL; C->rdx = tmo; CALL(shim_sceKernelSyncOnAddressWait64);
+  CHECK((uint32_t)C->rax == 0x8002003cu);
+  reset_regs(); C->rdi = soa_word; C->rsi = 0x55667788; C->rdx = tmo; CALL(shim_nps5_sync_on_address_wait);
+  CHECK((uint32_t)C->rax == 0x8002003cu);                                 // the unsized wait is the 32-bit one
+  reset_regs(); C->rsi = 1; CALL(shim_sceKernelSyncOnAddressWait32); CHECK((uint32_t)C->rax == 0x8002000eu);
+  // a 16-bit waiter is released by a store + wake
+  *(uint16_t *)H(soa_word) = 0xBEEF;
+  soa_ctx = *C; soa_ctx.rsp = 0x7000;
+  pthread_t th; pthread_create(&th, NULL, soa_waiter, NULL);
+  usleep(20000);
+  *(uint16_t *)H(soa_word) = 0x1234;
+  reset_regs(); C->rdi = soa_word; C->rsi = 1; CALL(shim_nps5_sync_on_address_wake);
+  pthread_join(th, NULL);
+  CHECK(soa_ctx.rax == 0);
+
+  // getargc: the first word of the argument block
+  uint64_t args = galloc(32);
+  *(uint64_t *)H(args) = 3;
+  uint64_t saved_args = C->args_addr;
+  C->args_addr = args; reset_regs(); CALL(shim_getargc); CHECK(RAX32 == 3);
+  C->args_addr = 0; CALL(shim_getargc); CHECK(RAX32 == 0);
+  C->args_addr = saved_args;
+
+  // sceKernelClockGetres
+  uint64_t ts = galloc(16);
+  memset(H(ts), 0xFF, 16);
+  reset_regs(); C->rdi = 4; C->rsi = ts; CALL(shim_sceKernelClockGetres);
+  CHECK(RAX32 == 0 && *(int64_t *)H(ts) == 0 && *(int64_t *)H(ts + 8) > 0 && *(int64_t *)H(ts + 8) < 1000000000);
+  reset_regs(); C->rdi = 0; C->rsi = ts; CALL(shim_sceKernelClockGetres); CHECK(RAX32 == 0);
+  reset_regs(); C->rdi = 3; C->rsi = ts; CALL(shim_sceKernelClockGetres); CHECK((uint32_t)RAX32 == 0x80020016u);
+  reset_regs(); C->rdi = 16; C->rsi = ts; CALL(shim_sceKernelClockGetres); CHECK((uint32_t)RAX32 == 0x80020016u);
+  reset_regs(); C->rdi = 0; CALL(shim_sceKernelClockGetres); CHECK((uint32_t)RAX32 == 0x8002000eu);
+
+  // inet_ntop with the FreeBSD address families
+  uint64_t a4 = galloc(16), a6 = galloc(16), out = galloc(64);
+  H(a4)[0] = 192; H(a4)[1] = 168; H(a4)[2] = 0; H(a4)[3] = 7;
+  memset(H(a6), 0, 16); H(a6)[15] = 1;
+  reset_regs(); C->rdi = 2; C->rsi = a4; C->rdx = out; C->rcx = 64; CALL(shim_inet_ntop);
+  CHECK(C->rax == out && !strcmp((char *)H(out), "192.168.0.7"));
+  reset_regs(); C->rdi = 28; C->rsi = a6; C->rdx = out; C->rcx = 64; CALL(shim_inet_ntop);
+  CHECK(C->rax == out && !strcmp((char *)H(out), "::1"));
+  int *gerrno = (int *)H(C->fs_base + 0x100);
+  reset_regs(); C->rdi = 2; C->rsi = a4; C->rdx = out; C->rcx = 4; CALL(shim_inet_ntop);
+  CHECK(C->rax == 0 && *gerrno == ENOSPC);
+  reset_regs(); C->rdi = 30; C->rsi = a4; C->rdx = out; C->rcx = 64; CALL(shim_inet_ntop); // 30 is not a FreeBSD family
+  CHECK(C->rax == 0 && *gerrno == EAFNOSUPPORT);
+
+  // sceNetSendmsg gathers the iovecs into one datagram
+  int sv[2];
+  CHECK(socketpair(AF_UNIX, SOCK_DGRAM, 0, sv) == 0);
+  uint64_t msg = galloc(48), iov = galloc(32), b1 = gstr("hello "), b2 = gstr("world");
+  memset(H(msg), 0, 48);
+  *(uint64_t *)H(iov) = b1; *(uint64_t *)H(iov + 8) = 6; *(uint64_t *)H(iov + 16) = b2; *(uint64_t *)H(iov + 24) = 5;
+  *(uint64_t *)H(msg + 16) = iov; *(int32_t *)H(msg + 24) = 2;
+  reset_regs(); C->rdi = (uint64_t)sv[0]; C->rsi = msg; CALL(shim_sceNetSendmsg);
+  CHECK(C->rax == 11);
+  char rb[32] = {0};
+  CHECK(recv(sv[1], rb, sizeof rb, 0) == 11 && !strcmp(rb, "hello world"));
+  *(uint64_t *)H(msg + 32) = b1; *(uint32_t *)H(msg + 40) = 4; // control data: not supported
+  reset_regs(); C->rdi = (uint64_t)sv[0]; C->rsi = msg; CALL(shim_sceNetSendmsg);
+  CHECK(C->rax == (uint64_t)-1 && *gerrno == EOPNOTSUPP);
+  reset_regs(); C->rdi = (uint64_t)sv[0]; CALL(shim_sceNetSendmsg);
+  CHECK(C->rax == (uint64_t)-1 && *gerrno == EFAULT);
+  close(sv[0]); close(sv[1]);
+
+  // libc internal thread destructors, coredump unregister, system gesture
+  reset_regs(); CALL(shim__sceLibcInternalThreadDtors); CHECK(RAX32 == 0);
+  reset_regs(); CALL(shim__sceLibcInternalForceTlsDestructor); CHECK(RAX32 == 0);
+  reset_regs(); CALL(shim_sceCoredumpUnregisterCoredumpHandler); CHECK(RAX32 == 0);
+  reset_regs(); C->rsi = galloc(64); CALL(shim_sceSystemGestureUpdateTouchRecognizer); CHECK(RAX32 == 0);
+  reset_regs(); CALL(shim_sceSystemGestureUpdateTouchRecognizer); CHECK((uint32_t)RAX32 == 0x80890001u);
+
+  // TextToSpeech2 session
+  uint64_t prm = galloc(64), sp = galloc(64), st = galloc(4), txt = galloc(16);
+  memset(H(prm), 0, 64); memset(H(sp), 0, 64);
+  reset_regs(); C->rdi = prm; CALL(shim_sceTextToSpeech2Open); CHECK((uint32_t)RAX32 == 0x80020001u);   // before Initialize
+  reset_regs(); CALL(shim_sceTextToSpeech2Initialize); CHECK((uint32_t)RAX32 == 0x80020016u);           // NULL param
+  reset_regs(); C->rdi = prm; CALL(shim_sceTextToSpeech2Initialize); CHECK(RAX32 == 0);
+  reset_regs(); C->rdi = sp; CALL(shim_sceTextToSpeech2Speak); CHECK((uint32_t)RAX32 == 0x80020001u);   // not open
+  reset_regs(); C->rdi = prm; CALL(shim_sceTextToSpeech2Open); CHECK(RAX32 == 0);
+  reset_regs(); C->rdi = prm; CALL(shim_sceTextToSpeech2Open); CHECK((uint32_t)RAX32 == 0x80020010u);   // EBUSY
+  reset_regs(); C->rdi = sp; CALL(shim_sceTextToSpeech2Speak); CHECK((uint32_t)RAX32 == 0x80020016u);   // no text
+  *(uint64_t *)H(sp) = txt; *(uint32_t *)H(sp + 8) = 2;
+  reset_regs(); C->rdi = sp; CALL(shim_sceTextToSpeech2Speak); CHECK(RAX32 == 0);
+  *(int32_t *)H(st) = 5;
+  reset_regs(); C->rdi = st; CALL(shim_sceTextToSpeech2GetSpeechStatus); CHECK(RAX32 == 0 && *(int32_t *)H(st) == 0);
+  reset_regs(); CALL(shim_sceTextToSpeech2GetSpeechStatus); CHECK((uint32_t)RAX32 == 0x80020016u);
+  reset_regs(); CALL(shim_sceTextToSpeech2Cancel); CHECK(RAX32 == 0);
+  reset_regs(); CALL(shim_sceTextToSpeech2Close); CHECK(RAX32 == 0);
+  reset_regs(); CALL(shim_sceTextToSpeech2Close); CHECK((uint32_t)RAX32 == 0x80020001u);
+  reset_regs(); CALL(shim_sceTextToSpeech2Cancel); CHECK((uint32_t)RAX32 == 0x80020001u);
+
+  // Json InitParameter2 / InitParameterRtti2
+  uint64_t ip = galloc(0x30);
+  memset(H(ip), 0xAB, 0x30);
+  reset_regs(); C->rdi = ip; CALL(shim__ZN3sce4Json14InitParameter2C2Ev);
+  CHECK(C->rax == ip && H(ip)[0] == 0 && H(ip)[0x27] == 0 && H(ip)[0x28] == 0xAB);
+  reset_regs(); C->rdi = ip; C->rsi = 0x1111; C->rdx = 0x2222;
+  CALL(shim__ZN3sce4Json18InitParameterRtti216setAllocatorRttiEPNS0_14AllocParamRttiEPv);
+  CHECK(RAX32 == 0 && *(uint64_t *)H(ip) == 0x1111 && *(uint64_t *)H(ip + 8) == 0x2222);
+  reset_regs(); C->rdi = ip; C->rsi = 2;
+  CALL(shim__ZN3sce4Json14InitParameter225setSpecialFloatFormatTypeENS0_22SpecialFloatFormatTypeE);
+  CHECK(RAX32 == 0 && *(uint32_t *)H(ip + 0x18) == 2);
+  reset_regs(); CALL(shim__ZN3sce4Json14InitParameter2C2Ev); CHECK(C->rax == 0); // NULL this: no write
+}
+
 int main(void) {
   char tmp[] = "/tmp/hlesys_unit.XXXXXX";
   if (!mkdtemp(tmp)) return 2;
@@ -1597,6 +1743,7 @@ int main(void) {
       nps5_hlesys_umtx_gate_reset();
   }
   test_umtx();
+  test_ps5sys_additions();
 
   char cmd[700]; snprintf(cmd, sizeof cmd, "rm -rf %s", tmp); system(cmd);
   test_ampr_external_events();

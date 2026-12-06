@@ -171,3 +171,44 @@ func TestHlesysPsmlBaseNIDs(t *testing.T) {
 		}
 	}
 }
+
+// PS5 system-library additions (2026-12): each binds by name and by the NID derived from it (the
+// NIDs the imports carry: SJ3i0DXP8vg, SkEwpiu3tZg, 5ldnD16rYZw, JkdNCocpu1M, dFym5b41JLU, ...).
+func TestPS5SysAdditionsBound(t *testing.T) {
+	want := map[string]string{
+		"sceAjmBatchJobDecodeSplit":             "SJ3i0DXP8vg",
+		"sceAjmBatchJobSetGaplessDecode":        "SkEwpiu3tZg",
+		"sceAjmBatchJobSetResampleParametersEx": "5ldnD16rYZw",
+		"sceAjmBatchJobGetResampleInfo":         "JkdNCocpu1M",
+		"sceKernelSyncOnAddressWait8":           "dFym5b41JLU",
+		"sceKernelSyncOnAddressWait16":          "XgVs4jRehcY",
+		"sceKernelSyncOnAddressWait32":          "B2n8aDorSH4",
+		"sceKernelSyncOnAddressWait64":          "PZQhiiLXRFs",
+		"sceKernelClockGetres":                  "wRYVA5Zolso",
+		"sceCoredumpUnregisterCoredumpHandler":  "fFkhOgztiCA",
+		"getargc":                               "iKJMWrAumPE",
+		"inet_ntop":                             "5jRCs2axtr4",
+		"_sceLibcInternalThreadDtors":           "OQ-dzhlnM28",
+		"_sceLibcInternalForceTlsDestructor":    "tB59hFLH3SA",
+		"sceNetSendmsg":                         "2eKbgcboJso",
+		"sceTextToSpeech2Initialize":            "UOjiprYwVNw",
+		"sceTextToSpeech2Open":                  "X0HZNbSiqyg",
+		"sceTextToSpeech2Speak":                 "8ntsRd07EQA",
+		"sceTextToSpeech2Cancel":                "2jiIxUmcsGo",
+		"sceTextToSpeech2Close":                 "t4e879M-cSw",
+		"sceTextToSpeech2GetSpeechStatus":       "08JSg9p6bgQ",
+		"sceSystemGestureUpdateTouchRecognizer": "j4h82CQWENo",
+		"_ZN3sce4Json14InitParameter2C2Ev":      "GvGvswb0v34",
+		"_ZN3sce4Json18InitParameterRtti216setAllocatorRttiEPNS0_14AllocParamRttiEPv":           "W72B9ylU2JA",
+		"_ZN3sce4Json14InitParameter225setSpecialFloatFormatTypeENS0_22SpecialFloatFormatTypeE": "WVZBP4IyM+E",
+	}
+	for n, nid := range want {
+		if got := elfloader.CalculateNID(n); got != nid {
+			t.Errorf("NID of %s = %s, want %s", n, got, nid)
+		}
+		s, ok := LookupShim(nid + "#X#Y")
+		if !ok || s != "shim_"+n {
+			t.Errorf("%s: NID %s binds to %q (%v), want shim_%s", n, nid, s, ok, n)
+		}
+	}
+}

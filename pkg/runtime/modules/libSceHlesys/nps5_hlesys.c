@@ -10,10 +10,16 @@
 #include "nps5_thunk.h"
 #include "recomp_runtime.h"
 
+#include <arpa/inet.h>
+#include <errno.h>
+#include <netinet/in.h>
 #include <pthread.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include <sys/socket.h>
+#include <time.h>
 
 #define RET32(ctx, v) do { (ctx)->rax = (uint64_t)(int64_t)(int32_t)(v); SHIM_RETURN(); } while (0)
 
@@ -82,6 +88,191 @@ void shim_sceKernelGetOperationMode(GuestContext *ctx) {
 // destructor to the system. Accepted and not recorded: thread_local destructors do not run at guest thread exit.
 void shim__sceLibcInternalThreadAtexit(GuestContext *ctx) {
     hs_once("_sceLibcInternalThreadAtexit", "thread-exit destructors accepted, not run");
+    RET32(ctx, 0);
+}
+
+// _sceLibcInternalThreadDtors() (NID OQ-dzhlnM28) and _sceLibcInternalForceTlsDestructor() (NID tB59hFLH3SA):
+// run the calling thread's thread-exit destructors. None were recorded (ThreadAtexit above), so there is
+// nothing to run: 0, consistently with it.
+void shim__sceLibcInternalThreadDtors(GuestContext *ctx) {
+    hs_once("_sceLibcInternalThreadDtors", "no thread-exit destructors recorded, none run");
+    RET32(ctx, 0);
+}
+void shim__sceLibcInternalForceTlsDestructor(GuestContext *ctx) {
+    hs_once("_sceLibcInternalForceTlsDestructor", "no thread-exit destructors recorded, none run");
+    RET32(ctx, 0);
+}
+
+// ---- PS5 system-library additions (libkernel / libSceNet / libSceTextToSpeech2 / libSceSystemGesture) ----
+// Sources: AnyPS5 (GPL-2.0) and rps5e (GPL-2.0-only) for semantics and error codes, noted per entry.
+
+static inline void *hs_g2h(GuestContext *ctx, uint64_t g, uint64_t n) {
+    if (!g || !RECOMP_MEM_OK(ctx) || g >= ctx->mem_size || n > ctx->mem_size - g) return NULL;
+    return ctx->mem_base + g;
+}
+
+// int getargc(void): argc of the guest process: the first word of the argument block whose vector
+// getargv returns (recomp_runtime.c lays it out; 1 = the program name). AnyPS5 Process.cpp.
+void shim_getargc(GuestContext *ctx) {
+    const uint64_t *argc = (const uint64_t *)hs_g2h(ctx, ctx->args_addr, 8);
+    RET32(ctx, argc ? (int32_t)*argc : 0);
+}
+
+// int sceKernelClockGetres(SceKernelClockid id, SceKernelTimespec *res): the resolution of the host
+// clock shim_clock_gettime reads for that FreeBSD clock (MONOTONIC for 4 MONOTONIC / 5 UPTIME, REALTIME
+// for the other ids 0..15), so the two agree. SCE_KERNEL_ERROR_EFAULT for a NULL res,
+// SCE_KERNEL_ERROR_EINVAL for an id FreeBSD does not define (as AnyPS5 Time.cpp).
+void shim_sceKernelClockGetres(GuestContext *ctx) {
+    const int id = (int)ctx->rdi;
+    int64_t *res = (int64_t *)hs_g2h(ctx, ctx->rsi, 16);
+    if (!res) RET32(ctx, 0x8002000e);
+    if (id < 0 || id > 15 || id == 3 || id == 6) RET32(ctx, 0x80020016);
+    struct timespec ts;
+    if (clock_getres((id == 4 || id == 5) ? CLOCK_MONOTONIC : CLOCK_REALTIME, &ts) != 0) {
+        RET32(ctx, 0x80020000u | (uint32_t)errno);
+    }
+    res[0] = (int64_t)ts.tv_sec;
+    res[1] = (int64_t)ts.tv_nsec;
+    RET32(ctx, 0);
+}
+
+// int sceCoredumpUnregisterCoredumpHandler(void): sceCoredumpRegisterCoredumpHandler is accepted and
+// keeps nothing (libSceNoopStubs: no core dump is ever written on the host), so there is nothing to
+// forget: 0, consistently with the registration having succeeded.
+void shim_sceCoredumpUnregisterCoredumpHandler(GuestContext *ctx) { RET32(ctx, 0); }
+
+// const char *inet_ntop(int af, const void *src, char *dst, socklen_t size) (libkernel): the host's,
+// with the FreeBSD address family numbers (AF_INET 2, AF_INET6 28). NULL + errno on failure
+// (EAFNOSUPPORT, ENOSPC: same numbers on FreeBSD and macOS).
+void shim_inet_ntop(GuestContext *ctx) {
+    const int gaf = (int)ctx->rdi;
+    const int af = gaf == 2 ? AF_INET : gaf == 28 ? AF_INET6 : -1;
+    const socklen_t size = (socklen_t)ctx->rcx;
+    const void *src = hs_g2h(ctx, ctx->rsi, af == AF_INET6 ? 16 : 4);
+    char *dst = (char *)hs_g2h(ctx, ctx->rdx, size);
+    if (af < 0) { set_guest_errno(ctx, EAFNOSUPPORT); ctx->rax = 0; SHIM_RETURN(); }
+    if (!src || !dst) { set_guest_errno(ctx, EFAULT); ctx->rax = 0; SHIM_RETURN(); }
+    if (!inet_ntop(af, src, dst, size)) { set_guest_errno(ctx, errno); ctx->rax = 0; SHIM_RETURN(); }
+    ctx->rax = ctx->rdx;
+    SHIM_RETURN();
+}
+
+// ssize_t sceNetSendmsg(int s, const SceNetMsghdr *msg, int flags): the iovecs are gathered and sent
+// as one send / sendto to msg->name (as rps5e net_scenet.rs). Control data is not supported:
+// EOPNOTSUPP. FreeBSD msghdr: name @0, namelen @8, iov @16, iovlen @24, control @32, controllen @40;
+// iovec {base, len}. Errors as the other sceNet socket calls here: -1 + errno.
+void shim_sceNetSendmsg(GuestContext *ctx) {
+    const int s = (int)ctx->rdi;
+    const uint8_t *m = (const uint8_t *)hs_g2h(ctx, ctx->rsi, 48);
+    int err = 0;
+    ssize_t sent = -1;
+    uint8_t *buf = NULL;
+    if (!m) { err = EFAULT; goto out; }
+    uint64_t name, iov, control;
+    uint32_t namelen, controllen;
+    int32_t iovlen;
+    memcpy(&name, m, 8); memcpy(&namelen, m + 8, 4); memcpy(&iov, m + 16, 8); memcpy(&iovlen, m + 24, 4);
+    memcpy(&control, m + 32, 8); memcpy(&controllen, m + 40, 4);
+    if (control && controllen) { err = EOPNOTSUPP; goto out; }
+    if (iovlen < 0 || iovlen > 1024) { err = EMSGSIZE; goto out; }
+    const uint64_t *v = iovlen ? (const uint64_t *)hs_g2h(ctx, iov, (uint64_t)iovlen * 16) : NULL;
+    if (iovlen && !v) { err = EFAULT; goto out; }
+    size_t total = 0;
+    for (int32_t i = 0; i < iovlen; i++) {
+        if (v[2 * i + 1] > (uint64_t)0x7fffffff - total) { err = EINVAL; goto out; }
+        if (v[2 * i + 1] && !hs_g2h(ctx, v[2 * i], v[2 * i + 1])) { err = EFAULT; goto out; }
+        total += (size_t)v[2 * i + 1];
+    }
+    buf = (uint8_t *)malloc(total ? total : 1);
+    if (!buf) { err = ENOBUFS; goto out; }
+    size_t at = 0;
+    for (int32_t i = 0; i < iovlen; i++) {
+        if (v[2 * i + 1]) memcpy(buf + at, hs_g2h(ctx, v[2 * i], v[2 * i + 1]), (size_t)v[2 * i + 1]);
+        at += (size_t)v[2 * i + 1];
+    }
+    // MSG_OOB 0x1, MSG_DONTROUTE 0x4, MSG_EOR 0x8, MSG_DONTWAIT 0x80: the same bits on FreeBSD and macOS.
+    const int hflags = (int)ctx->rdx & 0x8d;
+    if (name) {
+        const struct sockaddr *sa = (const struct sockaddr *)hs_g2h(ctx, name, namelen);
+        if (!sa) { err = EFAULT; goto out; }
+        sent = sendto(s, buf, total, hflags, sa, (socklen_t)namelen);
+    } else {
+        sent = send(s, buf, total, hflags);
+    }
+    if (sent < 0) err = errno;
+out:
+    free(buf);
+    if (err) { set_guest_errno(ctx, err); ctx->rax = (uint64_t)-1; SHIM_RETURN(); }
+    ctx->rax = (uint64_t)sent;
+    SHIM_RETURN();
+}
+
+// int sceSystemGestureUpdateTouchRecognizer(handle, SceSystemGestureTouchRecognizer *recognizer, ...):
+// libSceSystemGesture (ps4_system_gesture.c) delivers no touch events, so a recognizer has nothing to
+// update: 0; a NULL recognizer is SCE_SYSTEM_GESTURE_ERROR_INVALID_ARGUMENT (0x80890001, rps5e).
+void shim_sceSystemGestureUpdateTouchRecognizer(GuestContext *ctx) {
+    RET32(ctx, ctx->rsi ? 0 : (int32_t)0x80890001);
+}
+
+// libSceTextToSpeech2: one session (rps5e text_to_speech2.rs). Initialize(param) then Open(param);
+// Speak(param {const char16_t *text @0; u32 length @8; ...}) is accepted and finishes at once (there
+// is no voice on the host), so GetSpeechStatus always reads 0 (idle). Errors: EINVAL (NULL param,
+// empty text), EPERM (Open before Initialize; Speak / Cancel / Close with no session), EBUSY (second
+// Open).
+enum { TTS_EPERM = (int32_t)0x80020001, TTS_EBUSY = (int32_t)0x80020010, TTS_EINVAL = (int32_t)0x80020016 };
+static pthread_mutex_t g_tts_mu = PTHREAD_MUTEX_INITIALIZER;
+static int g_tts_init, g_tts_open;
+void shim_sceTextToSpeech2Initialize(GuestContext *ctx) {
+    if (!ctx->rdi) RET32(ctx, TTS_EINVAL);
+    pthread_mutex_lock(&g_tts_mu);
+    g_tts_init = 1;
+    pthread_mutex_unlock(&g_tts_mu);
+    hs_once("sceTextToSpeech2Initialize", "text to speech: no voice on the host, speech finishes at once");
+    RET32(ctx, 0);
+}
+void shim_sceTextToSpeech2Open(GuestContext *ctx) {
+    int rc = 0;
+    pthread_mutex_lock(&g_tts_mu);
+    if (!g_tts_init) rc = TTS_EPERM;
+    else if (g_tts_open) rc = TTS_EBUSY;
+    else if (!ctx->rdi) rc = TTS_EINVAL;
+    else g_tts_open = 1;
+    pthread_mutex_unlock(&g_tts_mu);
+    RET32(ctx, rc);
+}
+void shim_sceTextToSpeech2Speak(GuestContext *ctx) {
+    const uint8_t *p = (const uint8_t *)hs_g2h(ctx, ctx->rdi, 16);
+    int rc = 0;
+    pthread_mutex_lock(&g_tts_mu);
+    if (!g_tts_open) {
+        rc = TTS_EPERM;
+    } else if (!p) {
+        rc = TTS_EINVAL;
+    } else {
+        uint64_t text; uint32_t len;
+        memcpy(&text, p, 8); memcpy(&len, p + 8, 4);
+        if (!text || !len) rc = TTS_EINVAL;
+    }
+    pthread_mutex_unlock(&g_tts_mu);
+    RET32(ctx, rc);
+}
+void shim_sceTextToSpeech2Cancel(GuestContext *ctx) {
+    pthread_mutex_lock(&g_tts_mu);
+    const int open = g_tts_open;
+    pthread_mutex_unlock(&g_tts_mu);
+    RET32(ctx, open ? 0 : TTS_EPERM);
+}
+void shim_sceTextToSpeech2Close(GuestContext *ctx) {
+    pthread_mutex_lock(&g_tts_mu);
+    const int open = g_tts_open;
+    g_tts_open = 0;
+    pthread_mutex_unlock(&g_tts_mu);
+    RET32(ctx, open ? 0 : TTS_EPERM);
+}
+void shim_sceTextToSpeech2GetSpeechStatus(GuestContext *ctx) {
+    int32_t *st = (int32_t *)hs_g2h(ctx, ctx->rdi, 4);
+    if (!st) RET32(ctx, TTS_EINVAL);
+    *st = 0;
     RET32(ctx, 0);
 }
 
