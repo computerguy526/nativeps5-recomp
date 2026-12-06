@@ -2,7 +2,8 @@
 // with libopus in the test: registration gating, decode through the PS4 BufferRa job path against
 // a reference libopus decode, stream / mframe / codec-info sidebands, multistream (mapping
 // families 1 and 255), gapless skip/total, partial input, not-enough-room and error paths; PS5
-// builder jobs (sceAjmBatchJobDecode / DecodeSplit) decode every packet of their input.
+// builder jobs (sceAjmBatchJobDecode / DecodeSplit) decode every packet of their input; S16
+// output of a stream beyond full scale equals the libopus integer decoder (soft clip).
 // Built and run by tools/ajm_opus_unit.sh. No guest code runs, no game data.
 #include "recomp_runtime.h"
 #include "nps5_diag.h"
@@ -373,6 +374,97 @@ static void test_ps5_whole_input(void) {
   destroy(inst);
 }
 
+// AnyPS5 #28208: S16 output of a loud stream (decoded float beyond full scale) is the libopus float
+// decode, soft clipped per packet with memory carried across packets and jobs, stored as
+// lrint(x * 32768) saturated (AnyPS5's oracle, exact). Against the libopus integer decoder it
+// differs only on exact .5 ties, by 1 (libopus rounds ties per platform; lrint = nearest even, as
+// x86 libopus). RESET and Initialize clear the memory; float output is not soft clipped.
+static void test_soft_clip(void) {
+  static uint8_t in[NFR * 1502];
+  static int16_t ref[NFR * FRAME * 2], refsc[NFR * FRAME * 2], outb[NFR * FRAME * 2];
+  static float ref_f[NFR * FRAME * 2], sc[NFR * FRAME * 2], outf[NFR * FRAME * 2];
+  const size_t n = encode_stereo(1.4f, OPUS_APPLICATION_RESTRICTED_LOWDELAY, in, ref, ref_f);
+  memcpy(sc, ref_f, sizeof(sc));
+  float mem[2] = { 0, 0 };
+  for (int p = 0; p < NFR; p++) opus_pcm_soft_clip(sc + p * FRAME * 2, FRAME, 2, mem);
+  int over = 0, hard_differs = 0, nontie = 0, lib_d = 0;
+  for (int i = 0; i < NFR * FRAME * 2; i++) {
+    if (fabsf(ref_f[i]) > 1.0f) over++;
+    float v = ref_f[i] > 1.0f ? 1.0f : (ref_f[i] < -1.0f ? -1.0f : ref_f[i]);
+    float x = v * 32768.0f;
+    if ((int16_t)lrintf(x > 32767.0f ? 32767.0f : x) != ref[i]) hard_differs++;
+    double y = (double)sc[i] * 32768.0;
+    long q = lrint(y);
+    refsc[i] = (int16_t)(q > 32767 ? 32767 : (q < -32768 ? -32768 : q));
+    if (refsc[i] != ref[i]) {
+      lib_d++;
+      if (abs(refsc[i] - ref[i]) != 1 || fabs(y - floor(y)) != 0.5) nontie++;
+    }
+  }
+  CHECK(over > 100);          // the decoded signal really exceeds full scale
+  CHECK(hard_differs > 100);  // and a hard clip would not give the libopus integer output
+  CHECK(nontie == 0);         // the oracle is the libopus integer decoder up to tie rounding
+  CHECK(lib_d < 64);
+
+  uint32_t ip[3]; params(ip, 2, 48000, 0);
+  uint32_t inst = create_instance(2u << 3);
+  CHECK(control(inst, (uint64_t)AJM_CONTROL_INITIALIZE << 13, ip, 12) == 0);
+  RunOut r = run(inst, in, n, (uint8_t *)outb, sizeof(outb), 0);
+  CHECK(r.result == 0 && r.nframes == NFR);
+  CHECK(maxdiff(outb, refsc, (size_t)NFR * FRAME * 2) == 0);
+  // the soft clip memory after the job is libopus' (nonzero: the stream ends inside a clipped
+  // half wave) ...
+  float m8[2] = { 0, 0 };
+  { float t[FRAME * 2]; for (int p = 0; p < NFR; p++) { memcpy(t, ref_f + p * FRAME * 2, sizeof(t)); opus_pcm_soft_clip(t, FRAME, 2, m8); } }
+  pthread_mutex_lock(&g_ajm_lock);
+  AjmInstance *ai = get_instance_locked(inst);
+  CHECK(ai && m8[0] != 0.0f && ai->opus_softclip_mem[0] == m8[0] && ai->opus_softclip_mem[1] == m8[1]);
+  pthread_mutex_unlock(&g_ajm_lock);
+  // ... and RESET clears it with the decoder (a fresh decoder starts at 0.0, which ends any
+  // carried-over curve at once, so only the state shows it); decoding again matches
+  CHECK(control(inst, (uint64_t)AJM_CONTROL_RESET << 13, NULL, 0) == 0);
+  pthread_mutex_lock(&g_ajm_lock);
+  CHECK(ai->opus_softclip_mem[0] == 0.0f && ai->opus_softclip_mem[1] == 0.0f);
+  pthread_mutex_unlock(&g_ajm_lock);
+  r = run(inst, in, n, (uint8_t *)outb, sizeof(outb), 0);
+  CHECK(maxdiff(outb, refsc, (size_t)NFR * FRAME * 2) == 0);
+  // Initialize (no RESET) clears it too
+  CHECK(control(inst, (uint64_t)AJM_CONTROL_INITIALIZE << 13, ip, 12) == 0);
+  pthread_mutex_lock(&g_ajm_lock);
+  CHECK(ai->opus_softclip_mem[0] == 0.0f && ai->opus_softclip_mem[1] == 0.0f);
+  pthread_mutex_unlock(&g_ajm_lock);
+  // the same stream in two jobs cut where the memory is nonzero (after the first packet that
+  // ends inside a clipped half wave): the memory carries over from one job to the next
+  int cutp = -1;
+  { float t[FRAME * 2], m[2] = { 0, 0 };
+    for (int p = 0; p < NFR - 1 && cutp < 0; p++) {
+      memcpy(t, ref_f + p * FRAME * 2, sizeof(t)); opus_pcm_soft_clip(t, FRAME, 2, m);
+      if (m[0] != 0.0f || m[1] != 0.0f) cutp = p + 1;
+    } }
+  CHECK(cutp > 0);
+  size_t cut = 0;
+  for (int p = 0; p < cutp; p++) cut += 2 + (size_t)g_pklen[p];
+  r = run(inst, in, cut, (uint8_t *)outb, sizeof(outb), 0);
+  CHECK(r.nframes == (uint32_t)cutp);
+  r = run(inst, in + cut, n - cut, (uint8_t *)outb + (size_t)cutp * FRAME * 4, sizeof(outb) - (size_t)cutp * FRAME * 4, 0);
+  CHECK(r.nframes == (uint32_t)(NFR - cutp));
+  CHECK(maxdiff(outb, refsc, (size_t)NFR * FRAME * 2) == 0);
+  destroy(inst);
+
+  // float output: the decoded samples, clamped to [-1, 1], no soft clip
+  inst = create_instance((2u << 3) | (AJM_FORMAT_FLOAT << 7));
+  CHECK(control(inst, (uint64_t)AJM_CONTROL_INITIALIZE << 13, ip, 12) == 0);
+  r = run(inst, in, n, (uint8_t *)outf, sizeof(outf), 0);
+  CHECK(r.result == 0 && r.written == NFR * FRAME * 8);
+  int fbad = 0;
+  for (int i = 0; i < NFR * FRAME * 2; i++) {
+    float v = ref_f[i] > 1.0f ? 1.0f : (ref_f[i] < -1.0f ? -1.0f : ref_f[i]);
+    if (outf[i] != v) fbad++;
+  }
+  CHECK(fbad == 0);
+  destroy(inst);
+}
+
 static void test_init_errors(void) {
   uint32_t ip[3];
   uint32_t inst = create_instance(2u << 3);
@@ -456,6 +548,7 @@ int main(void) {
   test_init_errors();
   test_stereo();
   test_ps5_whole_input();
+  test_soft_clip();
   test_multistream(1);
   test_multistream(255);
 

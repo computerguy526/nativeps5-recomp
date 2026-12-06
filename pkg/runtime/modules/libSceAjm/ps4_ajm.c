@@ -170,6 +170,7 @@ typedef struct {
     int opus_coupled;
     uint8_t opus_map[8];
     uint32_t opus_frames_last;
+    float opus_softclip_mem[8]; // S16 soft clip memory, one per output channel
 
     // Common PCM intermediate buffer (one decoded frame)
     uint8_t *pcm_buffer;

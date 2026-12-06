@@ -9,6 +9,10 @@
 // (family may be left out = 0); codec info is {u32 frames in the last packet}.
 // Mapping family 0: mono/stereo. Family 1: Vorbis channel order, 1..8 channels (RFC 7845). Family
 // 255: the stream layout is read from the first packet (self-delimited streams).
+// Signed 16-bit output is soft clipped per decoded packet (opus_pcm_soft_clip, memory per channel,
+// cleared by Initialize and Reset) and stored as x * 32768 saturated: what the libopus integer
+// decoder (opus_decode / opus_multistream_decode) returns. Float and S32 output are not soft
+// clipped. Hand port of AnyPS5 #28208; the console's own clipping curve is not measured.
 
 #include <dlfcn.h>
 
@@ -22,6 +26,7 @@ typedef struct {
     int (*decode_float)(void *dec, const unsigned char *data, int32_t len, float *pcm, int frame_size,
                         int decode_fec);
     void (*destroy)(void *dec);
+    void (*soft_clip)(float *pcm, int frame_size, int channels, float *softclip_mem); // optional
 } AjmOpusLib;
 
 static AjmOpusLib g_ajm_opus_lib;
@@ -51,6 +56,7 @@ static bool ajm_opus_lib_load(void) {
         *(void **)&l.create = dlsym(h, "opus_multistream_decoder_create");
         *(void **)&l.decode_float = dlsym(h, "opus_multistream_decode_float");
         *(void **)&l.destroy = dlsym(h, "opus_multistream_decoder_destroy");
+        *(void **)&l.soft_clip = dlsym(h, "opus_pcm_soft_clip"); // libopus >= 1.1; else S16 hard clips
     }
     if (!l.create || !l.decode_float || !l.destroy) {
         fprintf(stderr, "[AJM] NPS5_AJM_OPUS=1 but libopus could not be loaded (set NPS5_LIBOPUS=<path>)\n");
@@ -186,6 +192,7 @@ static int32_t ajm_opus_initialize(AjmInstance *inst, const uint8_t *p, size_t n
     inst->is_initialized = false;
     inst->total_samples = 0;
     inst->opus_frames_last = 0;
+    memset(inst->opus_softclip_mem, 0, sizeof(inst->opus_softclip_mem));
     if (n < 8) return ORBIS_AJM_RESULT_INVALID_PARAM | ORBIS_AJM_RESULT_FATAL;
     uint32_t w[3] = { 0, 0, 0 };
     memcpy(w, p, n >= 12 ? 12 : 8);
@@ -209,6 +216,7 @@ static int32_t ajm_opus_initialize(AjmInstance *inst, const uint8_t *p, size_t n
 // Reset (control RESET): decoder state back to fresh, layout kept.
 static void ajm_opus_reset(AjmInstance *inst) {
     inst->opus_frames_last = 0;
+    memset(inst->opus_softclip_mem, 0, sizeof(inst->opus_softclip_mem));
     if (inst->opus_dec) ajm_opus_open(inst, inst->opus_streams, inst->opus_coupled);
 }
 
@@ -217,9 +225,14 @@ static void ajm_opus_store(const float *src, size_t count, uint8_t *dst, OrbisAj
         float v = src[i];
         if (v > 1.0f) v = 1.0f;
         if (v < -1.0f) v = -1.0f;
-        if (fmt == AJM_FORMAT_FLOAT) ((float *)dst)[i] = v;
-        else if (fmt == AJM_FORMAT_S32) ((int32_t *)dst)[i] = (int32_t)lrintf(v * 2147483520.0f);
-        else ((int16_t *)dst)[i] = (int16_t)lrintf(v * 32767.0f);
+        if (fmt == AJM_FORMAT_FLOAT) {
+            ((float *)dst)[i] = v;
+        } else if (fmt == AJM_FORMAT_S32) {
+            ((int32_t *)dst)[i] = (int32_t)lrintf(v * 2147483520.0f);
+        } else { // libopus FLOAT2INT16: x * 32768, saturated to the int16 range
+            const float x = v * 32768.0f;
+            ((int16_t *)dst)[i] = (int16_t)lrintf(x > 32767.0f ? 32767.0f : x);
+        }
     }
 }
 
@@ -286,6 +299,12 @@ static int32_t opus_decode_run(AjmInstance *inst, uint8_t **pin, size_t *prem, A
             result |= ORBIS_AJM_RESULT_CODEC_ERROR | ORBIS_AJM_RESULT_INVALID_DATA;
             *internal_result = AJM_OPUS_INTERNAL_INVALID_PACKET;
             break;
+        }
+        // S16: soft clip the whole packet (before gapless trimming and resampling), as the libopus
+        // integer decoder does. The non-linearity is per channel, so the interleaved call with one
+        // memory cell per output channel equals libopus' per-stream call for every mapping.
+        if (inst->format == AJM_FORMAT_S16 && g_ajm_opus_lib.soft_clip) {
+            g_ajm_opus_lib.soft_clip(inst->opus_f, (int)samples, (int)ch, inst->opus_softclip_mem);
         }
         ajm_opus_store(inst->opus_f + (size_t)skip * ch, (size_t)write * ch, inst->pcm_buffer, inst->format);
         ajm_out_write(out, inst->pcm_buffer, (size_t)write * ch * ss);
