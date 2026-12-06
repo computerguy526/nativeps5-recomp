@@ -24,6 +24,7 @@
 #define MINIMP3_IMPLEMENTATION
 #include "minimp3.h"
 
+#define AJM_CODEC_LIMIT 32 // registered_codecs slots: ids below AJM_CODEC_MAX plus Opus (24)
 #define MAX_AJM_CONTEXTS 16
 #define MAX_AJM_INSTANCES 128
 #define MAX_AJM_BATCHES 256
@@ -158,6 +159,17 @@ typedef struct {
     uint32_t mp3_hz;
     uint32_t mp3_bitrate_kbps;
 
+    // Opus state (codec 24, NPS5_AJM_OPUS=1; see ps4_ajm_opus.inc.h)
+    void *opus_dec;
+    float *opus_f;
+    uint32_t opus_ch;
+    uint32_t opus_family;
+    bool opus_layout_pending;
+    int opus_streams;
+    int opus_coupled;
+    uint8_t opus_map[8];
+    uint32_t opus_frames_last;
+
     // Common PCM intermediate buffer (one decoded frame)
     uint8_t *pcm_buffer;
     size_t pcm_buffer_cap;
@@ -222,7 +234,7 @@ typedef struct AjmBatch {
 typedef struct {
     bool in_use;
     uint32_t id;
-    bool registered_codecs[AJM_CODEC_MAX + 1];
+    bool registered_codecs[AJM_CODEC_LIMIT];
 
     pthread_t worker_thread;
     pthread_mutex_t queue_mutex;
@@ -548,6 +560,14 @@ static bool at9_parse_riff(AjmInstance *inst, uint8_t **pin, size_t *prem) {
     return true;
 }
 
+static inline bool ajm_gapless_end(const AjmInstance *inst);
+#include "ps4_ajm_opus.inc.h"
+
+// Codec ids the module accepts: those below AJM_CODEC_MAX, plus Opus when NPS5_AJM_OPUS=1.
+static bool ajm_codec_ok(uint32_t codec) {
+    return codec < AJM_CODEC_MAX || (codec == AJM_CODEC_OPUS_DEC && ps4_ajm_opus_enabled());
+}
+
 static void ajm_instance_reset(AjmInstance *inst) {
     inst->total_samples = 0;
     memset(&inst->gapless, 0, sizeof(inst->gapless));
@@ -561,6 +581,8 @@ static void ajm_instance_reset(AjmInstance *inst) {
     } else if (inst->codec_type == AJM_CODEC_MP3_DEC) {
         mp3dec_init(&inst->mp3d);
         inst->mp3_inited = true;
+    } else if ((uint32_t)inst->codec_type == AJM_CODEC_OPUS_DEC) {
+        ajm_opus_reset(inst);
     }
 }
 
@@ -757,6 +779,7 @@ static int32_t mp3_decode(AjmInstance *inst, uint8_t **pin, size_t *prem, AjmOut
     } while (0)
 
 static uint32_t ajm_out_channels(const AjmInstance *inst) {
+    if ((uint32_t)inst->codec_type == AJM_CODEC_OPUS_DEC) return inst->opus_ch;
     return inst->codec_type == AJM_CODEC_AT9_DEC ? (uint32_t)inst->at9_info.channels : inst->mp3_channels;
 }
 
@@ -779,7 +802,8 @@ static int32_t ajm_rs_decode(AjmInstance *inst, AjmParsedJob *job, uint8_t **pin
     const float r1 = r0 + inst->rs_change * (float)room;
     const double rmax = r0 > r1 ? r0 : (r1 > 0.0f ? r1 : 0.0f);
     size_t want = (size_t)ceil((double)room * rmax) + 3;
-    size_t frame_min = inst->codec_type == AJM_CODEC_AT9_DEC ? (size_t)inst->at9_info.frameSamples : 1152;
+    size_t frame_min = inst->codec_type == AJM_CODEC_AT9_DEC ? (size_t)inst->at9_info.frameSamples
+                       : (uint32_t)inst->codec_type == AJM_CODEC_OPUS_DEC ? 5760 : 1152;
     if (frame_min == 0) frame_min = 1152;
     if (want < frame_min) want = frame_min;
     if (want > ((size_t)1 << 20)) want = (size_t)1 << 20;
@@ -797,6 +821,8 @@ static int32_t ajm_rs_decode(AjmInstance *inst, AjmParsedJob *job, uint8_t **pin
         result = at9_decode(inst, &tmp, pin, prem, &sout, run_flags, has_mframe, frames_out, internal_result);
     } else if (inst->codec_type == AJM_CODEC_MP3_DEC) {
         result = mp3_decode(inst, pin, prem, &sout, run_flags, has_mframe, frames_out);
+    } else if ((uint32_t)inst->codec_type == AJM_CODEC_OPUS_DEC) {
+        result = opus_decode_run(inst, pin, prem, &sout, run_flags, has_mframe, frames_out, internal_result);
     }
     ch = ajm_out_channels(inst);
     if (ch) {
@@ -957,6 +983,11 @@ static int32_t process_single_job(AjmParsedJob *job) {
                 mp3dec_init(&inst->mp3d);
                 inst->mp3_inited = true;
                 inst->is_initialized = true;
+            } else if ((uint32_t)inst->codec_type == AJM_CODEC_OPUS_DEC) {
+                size_t used = 0;
+                result_code |= ajm_opus_initialize(inst, in_cur, rem, &used);
+                in_cur += used;
+                rem = 0;
             }
             in_cur += rem < 8 ? rem : 8;
         }
@@ -1003,6 +1034,16 @@ static int32_t process_single_job(AjmParsedJob *job) {
                                       &frames, &internal_result);
         } else if (inst->codec_type == AJM_CODEC_MP3_DEC) {
             result_code |= mp3_decode(inst, &in_data, &in_rem, &out, dec_flags, mframe_like, &frames);
+        } else if ((uint32_t)inst->codec_type == AJM_CODEC_OPUS_DEC) {
+            if (!g_ajm_opus_logged_framing) { // title-gated: only runs with NPS5_AJM_OPUS=1
+                g_ajm_opus_logged_framing = true;
+                fprintf(stderr, "[AJM] opus first run: %zu input bytes in %u buffer(s), head %02x %02x %02x %02x %02x %02x, "
+                        "flags 0x%llx\n", run_in_size, job->num_inputs, run_in[0], run_in_size > 1 ? run_in[1] : 0,
+                        run_in_size > 2 ? run_in[2] : 0, run_in_size > 3 ? run_in[3] : 0,
+                        run_in_size > 4 ? run_in[4] : 0, run_in_size > 5 ? run_in[5] : 0, (unsigned long long)job->flags);
+            }
+            result_code |= opus_decode_run(inst, &in_data, &in_rem, &out, dec_flags, mframe_like, &frames,
+                                           &internal_result);
         }
 
         if (p_mframe) p_mframe->num_frames = frames;
@@ -1012,8 +1053,7 @@ static int32_t process_single_job(AjmParsedJob *job) {
             p_stream->output_written = (int32_t)written;
             p_stream->total_decoded_samples = inst->total_samples;
         }
-        const uint32_t out_ch = inst->codec_type == AJM_CODEC_AT9_DEC ? (uint32_t)inst->at9_info.channels
-                                                                       : inst->mp3_channels;
+        const uint32_t out_ch = ajm_out_channels(inst);
         frames_run = frames;
         if (out_ch > 0) samples_run = written / (out_ch * ajm_sample_size(inst->format));
     } else if (p_stream) {
@@ -1031,6 +1071,11 @@ static int32_t process_single_job(AjmParsedJob *job) {
             p_format->sample_encoding = inst->format;
             uint64_t denom = (uint64_t)ci->framesInSuperframe * (uint64_t)ci->frameSamples;
             p_format->bitrate = denom ? (uint32_t)(((uint64_t)ci->samplingRate * ci->superframeSize * 8) / denom) : 0;
+        } else if ((uint32_t)inst->codec_type == AJM_CODEC_OPUS_DEC && inst->is_initialized) {
+            p_format->num_channels = inst->opus_ch;
+            p_format->channel_mask = ajm_channel_mask(inst->opus_ch);
+            p_format->sample_freq = 48000;
+            p_format->sample_encoding = inst->format;
         } else if (inst->codec_type == AJM_CODEC_MP3_DEC) {
             p_format->num_channels = inst->mp3_channels;
             p_format->channel_mask = ajm_channel_mask(inst->mp3_channels);
@@ -1043,7 +1088,10 @@ static int32_t process_single_job(AjmParsedJob *job) {
         *p_gapless = inst->gapless.current;
     }
     if (p_codec_info) {
-        if (inst->codec_type == AJM_CODEC_AT9_DEC) {
+        if ((uint32_t)inst->codec_type == AJM_CODEC_OPUS_DEC) {
+            if (codec_info_room >= 4) memcpy(p_codec_info, &inst->opus_frames_last, 4);
+            else truncated = true;
+        } else if (inst->codec_type == AJM_CODEC_AT9_DEC) {
             if (codec_info_room >= sizeof(OrbisAjmSidebandDecAt9CodecInfo)) {
                 OrbisAjmSidebandDecAt9CodecInfo info;
                 info.super_frame_size = (uint32_t)inst->at9_info.superframeSize;
@@ -1201,7 +1249,7 @@ void shim_sceAjmModuleRegister(GuestContext *ctx) {
     uint32_t codec_type = (uint32_t)ctx->rsi;
     uint64_t reserved = ctx->rdx;
 
-    if (reserved != 0 || codec_type >= AJM_CODEC_MAX) {
+    if (reserved != 0 || !ajm_codec_ok(codec_type)) {
         ctx->rax = ORBIS_AJM_ERROR_INVALID_PARAMETER;
         SHIM_RETURN();
     }
@@ -1234,7 +1282,7 @@ void shim_sceAjmModuleUnregister(GuestContext *ctx) {
     uint32_t context_id = (uint32_t)ctx->rdi;
     uint32_t codec_type = (uint32_t)ctx->rsi;
 
-    if (codec_type >= AJM_CODEC_MAX) {
+    if (!ajm_codec_ok(codec_type)) {
         ctx->rax = ORBIS_AJM_ERROR_INVALID_PARAMETER;
         SHIM_RETURN();
     }
@@ -1259,7 +1307,7 @@ void shim_sceAjmInstanceCreate(GuestContext *ctx) {
     uint64_t flags = ctx->rdx;
     uint64_t out_instance_gaddr = ctx->rcx;
 
-    if (codec_type >= AJM_CODEC_MAX || out_instance_gaddr == 0) {
+    if (!ajm_codec_ok(codec_type) || out_instance_gaddr == 0) {
         ctx->rax = ORBIS_AJM_ERROR_INVALID_PARAMETER;
         SHIM_RETURN();
     }
@@ -1307,6 +1355,7 @@ void shim_sceAjmInstanceCreate(GuestContext *ctx) {
     inst->channels = (uint32_t)((flags >> 3) & 0xF);
     inst->flags = flags;
     inst->codec_flags = (uint32_t)((flags >> 32) & 0x0FFFFFFF);
+    inst->opus_ch = 0;
 
     if (inst->codec_type == AJM_CODEC_AT9_DEC) {
         inst->at9_handle = Atrac9GetHandle();
@@ -1350,6 +1399,9 @@ void shim_sceAjmInstanceDestroy(GuestContext *ctx) {
     }
     free(inst->rs_frames);
     inst->rs_frames = NULL;
+    ajm_opus_close(inst);
+    free(inst->opus_f);
+    inst->opus_f = NULL;
     inst->in_use = false;
     pthread_mutex_unlock(&g_ajm_lock);
 
@@ -2323,6 +2375,9 @@ void ps4_ajm_destroy(void) {
             }
             free(g_ajm_instances[i].rs_frames);
             g_ajm_instances[i].rs_frames = NULL;
+            ajm_opus_close(&g_ajm_instances[i]);
+            free(g_ajm_instances[i].opus_f);
+            g_ajm_instances[i].opus_f = NULL;
             g_ajm_instances[i].in_use = false;
         }
     }

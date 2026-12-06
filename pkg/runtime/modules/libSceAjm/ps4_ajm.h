@@ -59,6 +59,10 @@ typedef enum {
     AJM_CODEC_MAX = 23,
 } OrbisAjmCodecType;
 
+// Opus decoder (codec id 24): accepted only with NPS5_AJM_OPUS=1 (default off, see ps4_ajm_opus.inc.h).
+#define AJM_CODEC_OPUS_DEC 24
+bool ps4_ajm_opus_enabled(void);
+
 typedef enum {
     AJM_FORMAT_S16 = 0,
     AJM_FORMAT_S32 = 1,
