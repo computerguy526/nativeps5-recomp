@@ -101,9 +101,9 @@
         {
           "key": "upscaling",
           "title": "Upscaling",
-          "description": "Renders the 3D scene at 720p or 900p instead of 1080p and lets Apple MetalFX (spatial) scale it to the game's output size; menus and text stay sharp (the 01.007 setting of PPSA21564 on the 01.019 build: there the per-level sizes are tables, written before the game starts). 720p and 900p also set the level-0 light-tile grid and lock the dynamic resolution at level 0. Off is the game's own 1080p picture and upscaler. 720p with the game's own temporal upscale renders at 720p and keeps the game's jitter-resolving upscale pass (no MetalFX); MetalFX temporal (720p) feeds that jitter, depth and motion to MetalFX. The default is MetalFX 720p, as on 01.007.",
+          "description": "Renders the 3D scene at 720p or 900p instead of 1080p and lets Apple MetalFX (spatial) scale it to the game's output size; menus and text stay sharp (the 01.007 setting of PPSA21564 on the 01.019 build: there the per-level sizes are tables, written before the game starts). 720p and 900p also set the level-0 light-tile grid and lock the dynamic resolution at level 0. Off is the game's own 1080p picture and upscaler. 720p with the game's own temporal upscale (the default since v1.4.9) renders at 720p and keeps the game's jitter-resolving upscale pass (no MetalFX, no edge shimmer), followed by a light contrast-adaptive sharpen of the upscaled scene before the game's post-processing and HUD (KYTY_SHARPEN; --env KYTY_SHARPEN=0 turns the sharpen off); MetalFX temporal (720p) feeds that jitter, depth and motion to MetalFX. MetalFX spatial (720p, 900p) scales the raw jittered frame, so hard edges shimmer on 01.019.",
           "env": "NPS5_ASTRO_UPSCALING",
-          "default_option": "metalfx720",
+          "default_option": "gameres720",
           "render_sizes": ["1920x1080", "1600x900", "1280x720", "1280x720", "1280x720"],
           "options": [
             {
@@ -128,8 +128,9 @@
             },
             {
               "name": "gameres720",
-              "label": "720p, game's own temporal upscale (no MetalFX)",
+              "label": "720p, game's own temporal upscale + sharpen (no MetalFX)",
               "setenv": {
+                "KYTY_SHARPEN": "cas:0.8",
                 "NPS5_ASTRO_DYNRES": "fixed"
               }
             },

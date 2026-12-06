@@ -104,7 +104,7 @@ func TestShippedProfile0119Ports(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := map[string]string{"fast_lighting": "", "garlic_pool": "game", "havok_contact_guard": "", "gi_probes": "", "dynres": "game", "soft_cmdbuf_assert": "",
-		"upscaling": "metalfx720", "render_scale": "auto", // v1.4.6 defaults as on 01.007 (USER 2026-12-01)
+		"upscaling": "gameres720", "render_scale": "auto", // v1.4.9: the game's own temporal upscale + sharpen (USER 2026-12-06); render scale as on 01.007
 		"cheat_jump": "", "cheat_godmode": ""} // the opt-in cheats (off by default): the 01.007 cheats at their 01.019 sites
 	ours := map[string]bool{"upscaling": true, "render_scale": true, "cheat_jump": true, "cheat_godmode": true} // the 01.007 settings re-found on 01.019: not AstroHybrid sites
 	img := map[uint64][]byte{}

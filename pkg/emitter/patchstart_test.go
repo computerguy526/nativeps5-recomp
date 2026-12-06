@@ -199,8 +199,9 @@ int main(int argc, char **argv) {
 // The 01.019 profile (PPSA21567): the 01.007 Upscaling and Render scale settings on the 01.019 build. Its per-level sizes
 // are two tables {u32 width[5], u32 height[5], f32 width[5]} (01.007: constants in the two functions), so the size sites
 // are start-time data words; the selector and getter overrides are the 01.007 instructions at their 01.019 addresses.
-// The two selectable 01.019 upscaling options added for the edge-shimmer fix (default unchanged): gameres720 = 720p size tables and
-// no KYTY_METALFX (the game's own temporal resolve), metalfx720t = KYTY_METALFX=temporal. 01.007 (PPSA21564) keeps its three options.
+// The two 01.019 upscaling options added for the edge-shimmer fix: gameres720 = 720p size tables, no KYTY_METALFX (the game's own
+// temporal resolve) and the Kyty sharpen of that pass's output (KYTY_SHARPEN=cas:<strength>), the default since v1.4.9 (USER
+// 2026-12-06); metalfx720t = KYTY_METALFX=temporal. 01.007 (PPSA21564) keeps its three options and its metalfx720 default.
 func TestShippedProfile0119UpscalingGameResAndTemporal(t *testing.T) {
 	load := func(id string) *Patch {
 		p, err := LoadPatchProfile(filepath.Join("..", "..", "profiles", "patches", id+".json"))
@@ -217,14 +218,14 @@ func TestShippedProfile0119UpscalingGameResAndTemporal(t *testing.T) {
 	}
 	up := load("PPSA21567")
 	def, err := checkPatchOptions(up)
-	if err != nil || def != 2 || up.DefaultOption != "metalfx720" {
-		t.Fatalf("default option %q (%d) %v: must stay metalfx720", up.DefaultOption, def, err)
+	if err != nil || def != 3 || up.DefaultOption != "gameres720" {
+		t.Fatalf("default option %q (%d) %v: must be gameres720 (v1.4.9)", up.DefaultOption, def, err)
 	}
 	want := map[string]map[string]string{
 		"off":         {},
 		"metalfx900":  {"KYTY_METALFX": "spatial", "NPS5_ASTRO_DYNRES": "fixed"},
 		"metalfx720":  {"KYTY_METALFX": "spatial", "NPS5_ASTRO_DYNRES": "fixed"},
-		"gameres720":  {"NPS5_ASTRO_DYNRES": "fixed"},
+		"gameres720":  {"KYTY_SHARPEN": "cas:0.8", "NPS5_ASTRO_DYNRES": "fixed"},
 		"metalfx720t": {"KYTY_METALFX": "temporal", "NPS5_ASTRO_DYNRES": "fixed"},
 	}
 	if len(up.Options) != len(want) {
@@ -277,8 +278,8 @@ func TestShippedProfile0119MetalFX(t *testing.T) {
 		t.Error("upscaling must come before dynres (its options set NPS5_ASTRO_DYNRES)")
 	}
 	up, rs := &p.Builds[0].Patches[idx["upscaling"]-1], &p.Builds[0].Patches[idx["render_scale"]-1]
-	// v1.4.6 defaults as on 01.007 (USER decision 2026-12-01): upscaling metalfx720, render_scale auto
-	if def, err := checkPatchOptions(up); err != nil || def != 2 || len(up.Options) != 5 || up.Options[0].Name != "off" || up.Options[1].Name != "metalfx900" ||
+	// defaults: upscaling gameres720 since v1.4.9 (USER 2026-12-06; metalfx720 from v1.4.6 as on 01.007), render_scale auto
+	if def, err := checkPatchOptions(up); err != nil || def != 3 || len(up.Options) != 5 || up.Options[0].Name != "off" || up.Options[1].Name != "metalfx900" ||
 		up.Options[2].Name != "metalfx720" || up.Options[3].Name != "gameres720" || up.Options[4].Name != "metalfx720t" || up.Env != "NPS5_ASTRO_UPSCALING" || len(up.Options[0].Setenv) != 0 {
 		t.Errorf("upscaling options %+v %d %v", up.Options, def, err)
 	}
