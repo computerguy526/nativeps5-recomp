@@ -30,6 +30,13 @@ void nps5_log_compat(int s, int l, const char *tag, const char *fmt, ...) { (voi
 // AudioOut2 links the haptics port (nps5_haptics.c); its HD sink calls the Kyty seam (nps5_kyty.c, not linked here):
 // no pad audio device, so the haptics take the rumble path.
 uint64_t nps5_kyty_queue_pad_audio(uint32_t freq, const float *lr, uint32_t frames) { (void)freq; (void)lr; (void)frames; return 0; }
+// NPS5_AMPR_KYTY_DISCARD: the seam's discard call, recorded (the APR worker calls it before a read).
+static uint64_t g_discard_n, g_discard_dst[64], g_discard_size[64];
+int nps5_kyty_discard_for_overwrite(uint64_t addr, uint64_t size) {
+  if (g_discard_n < 64) { g_discard_dst[g_discard_n] = addr; g_discard_size[g_discard_n] = size; }
+  g_discard_n++;
+  return 1;
+}
 
 #include <sys/socket.h>
 #include <sys/stat.h>
@@ -681,6 +688,24 @@ static void test_apr(const char *tmp) {
   }
   printf("apr: reads, event, ordering ok\n");
   free(pat);
+}
+
+// NPS5_AMPR_KYTY_DISCARD=1 (read once per process: a child set up before any read): every read hands its exact
+// destination to the seam before the read, and the bytes still arrive. Returns the failure count.
+static int apr_discard_child(const char *tmp) {
+  setenv("NPS5_AMPR_KYTY_DISCARD", "1", 1);
+  const uint64_t b0 = bump;
+  test_apr(tmp);
+  // test_apr's reads: 3 recorded together, then 20 single 4 KiB reads into the second buffer
+  CHECK(g_discard_n == 23);
+  const uint64_t d0 = g_discard_dst[0], d1 = g_discard_dst[1];
+  CHECK(d0 > b0 && g_discard_size[0] == 65536 && g_discard_size[1] == 8192 && g_discard_size[2] == 4096);
+  CHECK(d1 > d0 && g_discard_dst[2] > d1);
+  int same = 1;
+  for (int i = 3; i < 23; i++) same &= g_discard_dst[i] == d1 && g_discard_size[i] == 4096;
+  CHECK(same);
+  printf("apr: discard before read ok (%llu calls)\n", (unsigned long long)g_discard_n);
+  return fails;
 }
 
 
@@ -1713,6 +1738,15 @@ int main(void) {
     check_wav(wav);
   }
 
+  // APR discard switch on, in a child before this process made any APR read (the switch is read once).
+  pid = fork();
+  if (pid == 0) { int rc = apr_discard_child(tmp); fflush(NULL); exit(rc); }
+  status = 0; waitpid(pid, &status, 0);
+  if (!WIFEXITED(status) || WEXITSTATUS(status) != 0) {
+    printf("FAIL apr discard child status %d (exit %d)\n", status, WIFEXITED(status) ? WEXITSTATUS(status) : -1);
+    fails++;
+  }
+
   test_userdata_roots(tmp);
   char appdir[700]; snprintf(appdir, sizeof appdir, "%s/app", tmp); mkdir(appdir, 0755); // the application root: the save/data roots below tmp must lie outside it (write gate)
   ps4_vfs_init(appdir);
@@ -1723,6 +1757,7 @@ int main(void) {
   test_savemem_write_through(tmp);
   test_savemem_safety(tmp);
   test_apr(tmp);
+  CHECK(g_discard_n == 0); // switch off (unset): the seam is never called
   test_apr_more(tmp);
   test_apr_hardening();
   test_astro_stubs();
