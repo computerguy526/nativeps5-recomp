@@ -984,6 +984,9 @@ static void test_astro_stubs(void) {
 static int audio_child(const char *wav) {
   setenv("NPS5_AUDIO_NULL", "1", 1);
   setenv("PS4_AUDIO_DUMP", wav, 1);
+  // NPS5_AO2_TRACE=1: every AudioOut2 call below goes through the trace wrappers (results, data and the single stack
+  // return the CALL macro asserts must be those of the untraced shims).
+  setenv("NPS5_AO2_TRACE", "1", 1);
   uint64_t cpar = galloc(64), qsz = galloc(8), hctx = galloc(8), hport = galloc(8), hport2 = galloc(8);
   reset_regs(); C->rdi = cpar; CALL(shim_sceAudioOut2ContextResetParam); if (RAX32) return 10;
   uint32_t *cp = (uint32_t *)H(cpar);
