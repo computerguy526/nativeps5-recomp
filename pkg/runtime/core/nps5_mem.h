@@ -202,6 +202,21 @@ void nps5_mem_map_begin(void);
 // merged, except thread stacks and guards, which stay distinct (each has its own guard page).
 void nps5_mem_map_add(uint64_t lo, uint64_t hi, const char *name, int kind);
 void nps5_mem_map_end(void);
+// NPS5_DMEM_FASTMAP=1 (nps5_vm.c): the writer republishes lazily, so readers (nps5_mem_classify, nps5_mem_dump_map)
+// first call this hook, which brings the snapshot up to date when it can do so without blocking or allocating (it
+// may run in the crash handler). NULL (the default): every change is published at once, nothing to do.
+void nps5_mem_map_set_flush(void (*fn)(void));
+// Entries the snapshot buffer holds without growing (0 before the first publish), entries published now; for the
+// flush hook, whether nps5_mem_map_add may allocate a larger buffer (default true); writer side, outside begin/end:
+// grow the buffer to hold n entries ahead of need (keeps what is published).
+size_t nps5_mem_map_capacity(void);
+size_t nps5_mem_map_size(void);
+void nps5_mem_map_allow_grow(bool allow);
+void nps5_mem_map_reserve(size_t n);
+// How many entries a publish of these mappings would make (same merge rule as nps5_mem_map_add; writes nothing).
+void nps5_mem_map_count_begin(void);
+void nps5_mem_map_count_add(uint64_t lo, uint64_t hi, const char *name, int kind);
+size_t nps5_mem_map_count_end(void);
 
 // Writes the arena map (reservation, fixed ranges, guest mappings) to fd. Used for
 // NPS5_DUMP_MAP=1 at exit and SIGUSR1.

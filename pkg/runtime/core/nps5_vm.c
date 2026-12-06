@@ -20,6 +20,7 @@
 #include "nps5_diag.h"
 #include "nps5_mem.h"
 #include "ps4_log.h"
+#include "nps5_ordidx.h"
 
 #include <errno.h>
 #include <pthread.h>
@@ -28,10 +29,102 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <time.h>
 
 GuestContext *g_nps5_vm_root; // the process context; set once by recomp_init_runtime
 
 void ps4_direct_mem_on_unmap(GuestContext *ctx, uint64_t addr, size_t size);
+
+// ---- Fast map bookkeeping (NPS5_DMEM_FASTMAP=1, recomp_runtime.h) ------------------------------
+// The extent list stays the truth in every mode. With the switch on, g_vx maps each extent's start address to
+// the extent (built from the list on first use, then kept in step by every change this file makes to the
+// list), and the walks below start at the extent it names and stop past the range they are about; their
+// bodies are unchanged. The list is sorted and its extents do not overlap (checked when the index is built),
+// so the extents a walk skips this way are exactly the ones its body would have skipped, and the ones it
+// visits come in the same order. Any index failure (no memory, a key already there, a list rebuilt outside
+// this file) drops the index for good: linear walks from then on, same results. Guarded by the indexed
+// process's vm_mutex.
+static int g_fastmap = -1;
+static Nps5Ox g_vx;
+static GuestContext *g_vx_owner; // the process whose list g_vx indexes; NULL: not built
+static GuestVMExtent *g_vx_head; // that list's head as this file last left it
+static bool g_vx_broken;
+
+bool recomp_vm_fastmap_enabled(void) {
+  int v = __atomic_load_n(&g_fastmap, __ATOMIC_ACQUIRE);
+  if (v < 0) {
+    const char *e = getenv("NPS5_DMEM_FASTMAP");
+    v = e && e[0] == '1' ? 1 : 0;
+    __atomic_store_n(&g_fastmap, v, __ATOMIC_RELEASE);
+  }
+  return v == 1;
+}
+
+static void vx_drop(const char *why) {
+  nps5_ox_clear(&g_vx);
+  g_vx_owner = NULL;
+  g_vx_head = NULL;
+  if (!g_vx_broken) fprintf(stderr, "[vmm] fastmap: extent index dropped (%s); linear walks from now on\n", why);
+  g_vx_broken = true;
+}
+
+static bool vx_build(GuestContext *proc) {
+  nps5_ox_clear(&g_vx);
+  g_vx_owner = NULL;
+  uint64_t prev_end = 0;
+  for (GuestVMExtent *e = proc->vm_extents; e; e = e->next) {
+    if (e->size == 0 || e->addr + e->size < e->addr || (e != proc->vm_extents && e->addr < prev_end) ||
+        (e->next && e->next->prev != e)) {
+      vx_drop("extent list not sorted, not disjoint or not linked both ways");
+      return false;
+    }
+    if (nps5_ox_insert(&g_vx, e->addr, 0, 0, e) != 0) {
+      vx_drop("no memory for the index");
+      return false;
+    }
+    prev_end = e->addr + e->size;
+  }
+  g_vx_owner = proc;
+  g_vx_head = proc->vm_extents;
+  return true;
+}
+
+// True when this call's walks may use the index (built here on first use). Caller holds vm_mutex.
+static bool vx_ready(GuestContext *proc) {
+  if (g_vx_broken || !recomp_vm_fastmap_enabled()) return false;
+  if (g_vx_owner == proc && g_vx_head == proc->vm_extents) return true;
+  return vx_build(proc);
+}
+
+// Index upkeep right after a list change; nothing while the index is not built for proc.
+static void vx_add(GuestContext *proc, GuestVMExtent *e) {
+  if (g_vx_owner == proc && nps5_ox_insert(&g_vx, e->addr, 0, 0, e) != 0) vx_drop("insert");
+}
+static void vx_del(GuestContext *proc, uint64_t addr) {
+  if (g_vx_owner == proc && !nps5_ox_erase(&g_vx, addr, 0)) vx_drop("erase");
+}
+static void vx_repoint(GuestContext *proc, uint64_t addr, GuestVMExtent *e) {
+  if (g_vx_owner != proc) return;
+  Nps5OxNode *n = nps5_ox_find(&g_vx, addr, 0);
+  if (n) n->val = e;
+  else vx_drop("repoint");
+}
+
+// The first extent that ends above x: the one containing x, else the next one. Index in use.
+static GuestVMExtent *vx_from(GuestContext *proc, uint64_t x) {
+  Nps5OxNode *n = nps5_ox_floor(&g_vx, x);
+  if (!n) return proc->vm_extents;
+  GuestVMExtent *e = (GuestVMExtent *)n->val;
+  return e->addr + e->size > x ? e : e->next;
+}
+
+// Where a walk over the extents that overlap [x, ...) starts: the list head, or with the index the first
+// extent that ends above x (every one before it ends at or below x). *fast: the walk may also stop at the
+// first extent that starts at or past the end of its range (sorted: no later one overlaps it).
+static GuestVMExtent *vm_walk_from(GuestContext *proc, uint64_t x, bool *fast) {
+  *fast = vx_ready(proc);
+  return *fast ? vx_from(proc, x) : proc->vm_extents;
+}
 
 // ---- Mapping notification hooks (recomp_runtime.h Nps5VmHooks) -------------------------------
 // Lock order: (direct-memory lock) -> vm_mutex -> g_hooks_lock (read). on_map and on_protect run
@@ -73,7 +166,8 @@ void recomp_vm_hooks_report_map(GuestContext *ctx, uint64_t addr, uint64_t size)
   if (!proc || !size) return;
   const uint64_t end = addr + size;
   pthread_mutex_lock(&proc->vm_mutex);
-  for (const GuestVMExtent *e = proc->vm_extents; e && e->addr < end; e = e->next)
+  bool fast;
+  for (const GuestVMExtent *e = vm_walk_from(proc, addr, &fast); e && e->addr < end; e = e->next)
     if (e->addr + e->size > addr && !e->is_free && !e->busy && e->kind != NPS5_EXT_RESERVED)
       vm_hook_map(e->addr, e->size, e->prot, e->kind, e->name);
   pthread_mutex_unlock(&proc->vm_mutex);
@@ -138,10 +232,15 @@ static GuestVMExtent *vm_carve(GuestContext *proc, GuestVMExtent *e, uint64_t ad
     prefix->size = addr - e->addr;
     prefix->next = e;
     if (e->prev) e->prev->next = prefix;
-    else proc->vm_extents = prefix;
+    else {
+      proc->vm_extents = prefix;
+      if (g_vx_owner == proc) g_vx_head = prefix;
+    }
     e->prev = prefix;
     e->addr = addr;
     e->size -= prefix->size;
+    vx_repoint(proc, prefix->addr, prefix); // the prefix took e's old start
+    vx_add(proc, e);
   }
   if (e->size > size) {
     GuestVMExtent *suffix = (GuestVMExtent *)calloc(1, sizeof(GuestVMExtent));
@@ -153,6 +252,7 @@ static GuestVMExtent *vm_carve(GuestContext *proc, GuestVMExtent *e, uint64_t ad
     if (e->next) e->next->prev = suffix;
     e->next = suffix;
     e->size = size;
+    vx_add(proc, suffix);
   }
   return e;
 }
@@ -186,19 +286,31 @@ static bool vm_pinned(const GuestVMExtent *e) {
 // Splits the extent (free or not) that strictly contains `at` into [addr, at) and [at, end); both
 // halves keep every attribute. Extents being replaced (busy) are left alone. Caller holds vm_mutex.
 // False only when memory for the second half is unavailable (nothing is changed then).
+static bool vm_split_at(GuestContext *proc, GuestVMExtent *e, uint64_t at) {
+  GuestVMExtent *tail = (GuestVMExtent *)calloc(1, sizeof(*tail));
+  if (!tail) return false;
+  *tail = *e;
+  tail->addr = at;
+  tail->size = e->addr + e->size - at;
+  tail->prev = e;
+  e->size = at - e->addr;
+  e->next = tail;
+  if (tail->next) tail->next->prev = tail;
+  vx_add(proc, tail);
+  return true;
+}
+
 static bool vm_split(GuestContext *proc, uint64_t at, bool include_free) {
+  if (vx_ready(proc)) {
+    // Extents do not overlap: only the one with the largest start <= at can strictly contain at.
+    Nps5OxNode *n = nps5_ox_floor(&g_vx, at);
+    GuestVMExtent *e = n ? (GuestVMExtent *)n->val : NULL;
+    if (!e || (e->is_free && !include_free) || e->busy || at <= e->addr || at >= e->addr + e->size) return true;
+    return vm_split_at(proc, e, at);
+  }
   for (GuestVMExtent *e = proc->vm_extents; e; e = e->next) {
     if ((e->is_free && !include_free) || e->busy || at <= e->addr || at >= e->addr + e->size) continue;
-    GuestVMExtent *tail = (GuestVMExtent *)calloc(1, sizeof(*tail));
-    if (!tail) return false;
-    *tail = *e;
-    tail->addr = at;
-    tail->size = e->addr + e->size - at;
-    tail->prev = e;
-    e->size = at - e->addr;
-    e->next = tail;
-    if (tail->next) tail->next->prev = tail;
-    return true;
+    return vm_split_at(proc, e, at);
   }
   return true; // no extent to split: the boundary already exists (or is in a hole)
 }
@@ -249,7 +361,8 @@ static uint64_t vm_alloc_zone(GuestContext *ctx, size_t size, size_t alignment, 
   GuestVMExtent *best = NULL;
   uint64_t addr = 0;
   for (int w = 0; w < nwin && !best; w++) {
-    for (GuestVMExtent *e = proc->vm_extents; e; e = e->next) {
+    bool fast; // the walk ends at the window's end either way
+    for (GuestVMExtent *e = vm_walk_from(proc, win[w][0], &fast); e; e = e->next) {
       if (!e->is_free || e->busy) continue;
       if (e->addr >= win[w][1]) break; // sorted: nothing further is inside the window
       if ((addr = vm_fit(e, win[w][0], win[w][1], aligned_size, alignment)) != 0) {
@@ -335,7 +448,9 @@ static uint64_t vm_place(GuestContext *proc, uint64_t start, uint64_t span, int 
 
   pthread_mutex_lock(&proc->vm_mutex);
   uint64_t covered = 0;
-  for (GuestVMExtent *e = proc->vm_extents; e; e = e->next) {
+  bool fast;
+  for (GuestVMExtent *e = vm_walk_from(proc, start, &fast); e; e = e->next) {
+    if (fast && e->addr >= end) break;
     if (e->addr >= end || e->addr + e->size <= start) continue;
     covered += (e->addr + e->size < end ? e->addr + e->size : end) - (e->addr > start ? e->addr : start);
     if (e->busy) goto fail;
@@ -351,12 +466,15 @@ static uint64_t vm_place(GuestContext *proc, uint64_t start, uint64_t span, int 
     goto fail;
   if (!vm_split(proc, start, true) || !vm_split(proc, end, true))
     goto fail;
-  for (GuestVMExtent *e = proc->vm_extents; e; e = e->next)
+  for (GuestVMExtent *e = vm_walk_from(proc, start, &fast); e; e = e->next) {
+    if (fast && e->addr >= end) break;
     if (e->addr >= start && e->addr + e->size <= end && !e->is_free && e->kind != NPS5_EXT_RESERVED) nold++;
+  }
   if (nold && !(old = (VmRange *)malloc(nold * sizeof(*old))))
     goto fail;
   GuestVMExtent *f = NULL;
-  for (GuestVMExtent *e = proc->vm_extents; e; e = e->next) {
+  for (GuestVMExtent *e = vm_walk_from(proc, start, &fast); e; e = e->next) {
+    if (fast && e->addr >= end) break;
     if (e->addr < start || e->addr + e->size > end) continue;
     if (!e->is_free && e->kind != NPS5_EXT_RESERVED) old[k++] = (VmRange){e->addr, e->size};
     if (!f) f = e;
@@ -365,6 +483,7 @@ static uint64_t vm_place(GuestContext *proc, uint64_t start, uint64_t span, int 
   for (GuestVMExtent *n = f->next; n && n->addr < end;) {
     f->next = n->next;
     if (n->next) n->next->prev = f;
+    vx_del(proc, n->addr);
     free(n);
     n = f->next;
   }
@@ -490,6 +609,7 @@ uint64_t recomp_vm_map_ex(GuestContext *ctx, uint64_t addr, size_t size, size_t 
     }
     if (got == (uint64_t)-1) {
       Nps5FaultInfo fi;
+      recomp_vm_snapshot_sync();
       nps5_mem_classify((uint64_t)(uintptr_t)g_nps5_arena.bias + addr, &fi);
       NPS5_LOG(NPS5_S_MEM, NPS5_L_WARN,
                "fixed guest mapping refused (%s): addr=0x%llx size=0x%zx flags=0x%x name=%s (address is: %s%s%s)",
@@ -526,12 +646,22 @@ bool recomp_vm_query(GuestContext *ctx, uint64_t addr, GuestVMExtent *out) {
   GuestContext *proc = ctx->process_ctx ? ctx->process_ctx : ctx;
   bool found = false;
   pthread_mutex_lock(&proc->vm_mutex);
-  for (const GuestVMExtent *curr = proc->vm_extents; curr; curr = curr->next) {
-    if (addr >= curr->addr && addr - curr->addr < curr->size) {
-      *out = *curr; // a copy: the node can be freed by another thread once the lock is dropped
+  if (vx_ready(proc)) {
+    Nps5OxNode *n = nps5_ox_floor(&g_vx, addr); // the only extent that can contain addr
+    const GuestVMExtent *curr = n ? (const GuestVMExtent *)n->val : NULL;
+    if (curr && addr >= curr->addr && addr - curr->addr < curr->size) {
+      *out = *curr;
       out->next = out->prev = NULL;
       found = true;
-      break;
+    }
+  } else {
+    for (const GuestVMExtent *curr = proc->vm_extents; curr; curr = curr->next) {
+      if (addr >= curr->addr && addr - curr->addr < curr->size) {
+        *out = *curr; // a copy: the node can be freed by another thread once the lock is dropped
+        out->next = out->prev = NULL;
+        found = true;
+        break;
+      }
     }
   }
   pthread_mutex_unlock(&proc->vm_mutex);
@@ -550,16 +680,90 @@ bool recomp_vm_query(GuestContext *ctx, uint64_t addr, GuestVMExtent *out) {
 // renamed, so a reader can keep a copy of the ranges and refresh it only when it changed.
 static _Atomic uint64_t g_vm_generation = 1;
 
+static void vm_snap_publish(const GuestContext *cur) {
+  nps5_mem_map_begin();
+  for (const GuestVMExtent *e = cur->vm_extents; e; e = e->next)
+    if (!e->is_free) nps5_mem_map_add(e->addr, e->addr + e->size, e->name, e->kind);
+  nps5_mem_map_end();
+}
+
+// Fast mode, writer side (may allocate): publish, then keep the buffer at least twice what it holds, so that the
+// reader-side flush (no allocation) has room for growth since.
+static void vm_snap_publish_grow(const GuestContext *cur);
+
+// Fast map mode: the snapshot is republished at most every g_snap_ns and whenever a reader asks
+// (nps5_mem_map_set_flush), not after every change (a full copy of the list on every map call was a fifth of
+// the call with ~55k extents). g_snap_dirty: a change is not published yet. Under the root's vm_mutex; the
+// flush hook reads the flag without it.
+static _Atomic bool g_snap_dirty;
+static bool g_snap_init;
+static uint64_t g_snap_last_ns, g_snap_ns;
+
+static uint64_t vm_now_ns(void) {
+  struct timespec ts;
+  clock_gettime(CLOCK_MONOTONIC, &ts);
+  return (uint64_t)ts.tv_sec * 1000000000ull + (uint64_t)ts.tv_nsec;
+}
+
+static void vm_snap_publish_grow(const GuestContext *cur) {
+  vm_snap_publish(cur);
+  const size_t n = nps5_mem_map_size();
+  if (n * 2 > nps5_mem_map_capacity()) nps5_mem_map_reserve(n * 2);
+  atomic_store_explicit(&g_snap_dirty, false, memory_order_release);
+  g_snap_last_ns = vm_now_ns();
+}
+
+// The reader-side hook. It may run in the crash handler, so it never blocks (when vm_mutex is held, also by
+// this thread, the last published snapshot stays) and never allocates (a snapshot that would not fit the
+// buffer stays as it is: the writer side grows it at its next publish).
+static void vm_snap_flush(void) {
+  GuestContext *cur = g_nps5_vm_root;
+  if (!cur || !atomic_load_explicit(&g_snap_dirty, memory_order_acquire)) return;
+  if (pthread_mutex_trylock(&cur->vm_mutex) != 0) return;
+  if (atomic_load_explicit(&g_snap_dirty, memory_order_relaxed)) {
+    nps5_mem_map_count_begin();
+    for (const GuestVMExtent *e = cur->vm_extents; e; e = e->next)
+      if (!e->is_free) nps5_mem_map_count_add(e->addr, e->addr + e->size, e->name, e->kind);
+    if (nps5_mem_map_count_end() <= nps5_mem_map_capacity()) {
+      nps5_mem_map_allow_grow(false);
+      vm_snap_publish(cur);
+      nps5_mem_map_allow_grow(true);
+      atomic_store_explicit(&g_snap_dirty, false, memory_order_relaxed);
+      g_snap_last_ns = vm_now_ns();
+    }
+  }
+  pthread_mutex_unlock(&cur->vm_mutex);
+}
+
+void recomp_vm_snapshot_sync(void) {
+  GuestContext *cur = g_nps5_vm_root;
+  if (!cur || !atomic_load_explicit(&g_snap_dirty, memory_order_acquire)) return;
+  pthread_mutex_lock(&cur->vm_mutex);
+  if (atomic_load_explicit(&g_snap_dirty, memory_order_relaxed)) vm_snap_publish_grow(cur);
+  pthread_mutex_unlock(&cur->vm_mutex);
+}
+
 // Also republishes the mapping snapshot the crash handler classifies fault addresses with
 // (nps5_mem_classify): the caller holds vm_mutex, so the list is stable while it is copied.
 void recomp_vm_note_change(void) {
   atomic_fetch_add_explicit(&g_vm_generation, 1, memory_order_release);
   GuestContext *cur = g_nps5_vm_root;
   if (!cur) return;
-  nps5_mem_map_begin();
-  for (const GuestVMExtent *e = cur->vm_extents; e; e = e->next)
-    if (!e->is_free) nps5_mem_map_add(e->addr, e->addr + e->size, e->name, e->kind);
-  nps5_mem_map_end();
+  if (recomp_vm_fastmap_enabled()) {
+    if (!g_snap_init) {
+      const char *ms = getenv("NPS5_DMEM_FASTMAP_SNAP_MS");
+      g_snap_ns = (ms && *ms ? strtoull(ms, NULL, 10) : 100) * 1000000ull;
+      g_snap_init = true;
+      nps5_mem_map_set_flush(vm_snap_flush);
+    }
+    if (g_snap_last_ns && vm_now_ns() - g_snap_last_ns < g_snap_ns) {
+      atomic_store_explicit(&g_snap_dirty, true, memory_order_release);
+      return;
+    }
+    vm_snap_publish_grow(cur);
+    return;
+  }
+  vm_snap_publish(cur);
 }
 
 uint64_t recomp_vm_generation(void) {
@@ -612,9 +816,14 @@ size_t recomp_vm_unmapped_ranges(GuestContext *ctx, uint64_t (*out)[2], size_t m
 // Merges free extents that touch, for the extents overlapping [start, end] plus one neighbour
 // on each side. Caller holds vm_mutex.
 static void vm_coalesce_free(GuestContext *proc, uint64_t start, uint64_t end) {
-  GuestVMExtent *e = proc->vm_extents;
-  while (e && e->addr + e->size < start)
-    e = e->next;
+  GuestVMExtent *e;
+  if (start > 0 && vx_ready(proc)) {
+    e = vx_from(proc, start - 1); // the first extent that ends at or above start
+  } else {
+    e = proc->vm_extents;
+    while (e && e->addr + e->size < start)
+      e = e->next;
+  }
   if (e && e->prev)
     e = e->prev;
   while (e && e->next && e->addr <= end) {
@@ -624,6 +833,7 @@ static void vm_coalesce_free(GuestContext *proc, uint64_t start, uint64_t end) {
       e->next = n->next;
       if (n->next)
         n->next->prev = e;
+      vx_del(proc, n->addr);
       free(n);
     } else {
       e = n;
@@ -658,7 +868,9 @@ int recomp_vm_free(GuestContext *ctx, uint64_t addr, size_t size) {
     return -1;
 
   pthread_mutex_lock(&proc->vm_mutex);
-  for (GuestVMExtent *e = proc->vm_extents; e; e = e->next) {
+  bool fast;
+  for (GuestVMExtent *e = vm_walk_from(proc, start, &fast); e; e = e->next) {
+    if (fast && e->addr >= end) break;
     if (e->addr < end && e->addr + e->size > start && vm_pinned(e)) {
       pthread_mutex_unlock(&proc->vm_mutex);
       errno = EINVAL;
@@ -670,9 +882,11 @@ int recomp_vm_free(GuestContext *ctx, uint64_t addr, size_t size) {
     return -1;
   }
   size_t n = 0;
-  for (GuestVMExtent *e = proc->vm_extents; e; e = e->next)
+  for (GuestVMExtent *e = vm_walk_from(proc, start, &fast); e; e = e->next) {
+    if (fast && e->addr >= end) break;
     if (!e->is_free && !e->busy && e->addr >= start && e->addr + e->size <= end)
       n++;
+  }
   if (n == 0) {
     pthread_mutex_unlock(&proc->vm_mutex);
     return 0;
@@ -690,7 +904,7 @@ int recomp_vm_free(GuestContext *ctx, uint64_t addr, size_t size) {
   // them to this call; a concurrent MAP_FIXED over them fails (ENOMEM) instead of racing the
   // release of the host pages (two calls used to collect the same extents and the slower one
   // freed the mapping a MAP_FIXED had created in the meantime).
-  for (GuestVMExtent *e = proc->vm_extents; e && k < n; e = e->next)
+  for (GuestVMExtent *e = vm_walk_from(proc, start, &fast); e && k < n; e = e->next)
     if (!e->is_free && !e->busy && e->addr >= start && e->addr + e->size <= end) {
       e->busy = true;
       mine[k++] = e;
@@ -743,9 +957,18 @@ int recomp_vm_protect(GuestContext *ctx, uint64_t addr, uint64_t size, int prot,
   pthread_mutex_lock(&proc->vm_mutex);
   bool covered = false;
   uint64_t first = UINT64_MAX;
-  for (const GuestVMExtent *e = proc->vm_extents; e; e = e->next) {
-    if (e->addr < first) first = e->addr;
-    if (!e->is_free && e->addr < end && e->addr + e->size > start) covered = true;
+  bool fast;
+  const GuestVMExtent *w0 = vm_walk_from(proc, start, &fast);
+  if (fast) {
+    // The list is sorted: its lowest start is the head's.
+    if (proc->vm_extents) first = proc->vm_extents->addr;
+    for (const GuestVMExtent *e = w0; e && e->addr < end; e = e->next)
+      if (!e->is_free && e->addr < end && e->addr + e->size > start) covered = true;
+  } else {
+    for (const GuestVMExtent *e = proc->vm_extents; e; e = e->next) {
+      if (e->addr < first) first = e->addr;
+      if (!e->is_free && e->addr < end && e->addr + e->size > start) covered = true;
+    }
   }
   if (!covered) {
     // The images and the system block sit below the extent list and have none. The guest may
@@ -761,7 +984,8 @@ int recomp_vm_protect(GuestContext *ctx, uint64_t addr, uint64_t size, int prot,
     pthread_mutex_unlock(&proc->vm_mutex);
     return ENOMEM;
   }
-  for (GuestVMExtent *e = proc->vm_extents; e; e = e->next) {
+  for (GuestVMExtent *e = vm_walk_from(proc, start, &fast); e; e = e->next) {
+    if (fast && e->addr >= end) break;
     if (e->is_free || e->busy || e->addr < start || e->addr + e->size > end) continue;
     e->prot = prot;
     if (mtype >= 0) e->mtype = mtype;
@@ -776,5 +1000,41 @@ int recomp_vm_protect(GuestContext *ctx, uint64_t addr, uint64_t size, int prot,
               e->size, strerror(errno));
   }
   pthread_mutex_unlock(&proc->vm_mutex); // no snapshot republish: protection is not part of it
+  return rc;
+}
+
+// ---- Fast map self check (tests) ------------------------------------------------------------------
+typedef struct VxCheck {
+  const GuestVMExtent *e;
+  size_t n;
+  int bad;
+} VxCheck;
+
+static bool vx_check_node(void *u, const Nps5OxNode *n) {
+  VxCheck *c = (VxCheck *)u;
+  if (!c->e || n->val != (const void *)c->e || n->k1 != c->e->addr || n->k2 != 0) c->bad++;
+  if (c->e) c->e = c->e->next;
+  c->n++;
+  return true;
+}
+
+int recomp_vm_fastmap_check(GuestContext *ctx) {
+  if (!ctx) return -1;
+  GuestContext *proc = ctx->process_ctx ? ctx->process_ctx : ctx;
+  int rc = -1;
+  pthread_mutex_lock(&proc->vm_mutex);
+  if (vx_ready(proc)) {
+    VxCheck c = {proc->vm_extents, 0, 0};
+    nps5_ox_walk(g_vx.root, vx_check_node, &c);
+    if (c.e || c.n != g_vx.n) c.bad++; // the list has extents the index does not
+    if (nps5_ox_verify_at(g_vx.root, NULL, NULL) < 0) c.bad++;
+    uint64_t prev_end = 0;
+    for (const GuestVMExtent *e = proc->vm_extents; e; e = e->next) {
+      if (e->size == 0 || (e != proc->vm_extents && e->addr < prev_end) || (e->next && e->next->prev != e)) c.bad++;
+      prev_end = e->addr + e->size;
+    }
+    rc = c.bad;
+  }
+  pthread_mutex_unlock(&proc->vm_mutex);
   return rc;
 }

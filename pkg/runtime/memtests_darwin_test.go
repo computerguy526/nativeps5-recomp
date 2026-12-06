@@ -177,6 +177,23 @@ func TestMemConcurrencyAdversarial(t *testing.T) {
 	}
 }
 
+// The VM and concurrency harnesses again with NPS5_DMEM_FASTMAP=1 (indexed extent and direct-mapping lookups):
+// same expectations, base mode.
+func TestMemVMAdversarialFastmap(t *testing.T) {
+	needHost(t)
+	root := memtestsRoot(t)
+	t.Setenv("NPS5_DMEM_FASTMAP", "1")
+	for _, prog := range []string{"vm_adv", "conc_adv"} {
+		t.Run(prog, func(t *testing.T) {
+			var extra []string
+			if prog == "conc_adv" {
+				extra = append(extra, "-DSECS=1")
+			}
+			reportCases(t, runHost(t, hostProgram(t, root, prog, "base", extra...), 4*time.Minute))
+		})
+	}
+}
+
 // Identity mode "compiles to no-ops" (ADR section 7): the generated sceKernelWrite thunk must not
 // contain the bias arithmetic, and the base one must.
 func TestMemIdentityThunkIsNoOp(t *testing.T) {

@@ -3,6 +3,7 @@
 #include "ps4_kernel_sys.h"
 #include "nps5_thunk.h"
 #include "nps5_libkernel_hle.h"
+#include "nps5_ordidx.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -37,10 +38,151 @@ typedef struct DirectMapping {
     uint64_t vaddr;
     uint64_t size;
     uint64_t phys;
+    uint64_t seq; // which dm_alias call made it (the pieces ps4_direct_mem_on_unmap leaves of one mapping share it)
     struct DirectMapping *next;
+    struct DirectMapping *prev;
 } DirectMapping;
 
 static DirectMapping *g_dmaps = NULL; // protected by g_direct_mutex
+static uint64_t g_dm_seq;             // protected by g_direct_mutex
+
+// ---- Fast map bookkeeping (NPS5_DMEM_FASTMAP=1, recomp_runtime.h) ---------------------------------------------
+// g_dmaps holds one entry per direct mapping (~55k in a Snowdrop title that maps 64 KiB pages), and every map
+// walked all of it twice (aliases, and the unmap of what a MAP_FIXED replaces) while holding g_direct_mutex. With
+// the switch on, two indexes sit beside the list: g_mv by guest address (key vaddr, node; hi = vaddr + size) and
+// g_mp by physical address (key phys, node; hi = phys + size), and a walk asks them for the entries that overlap
+// its range. The list stays the truth and keeps its order: dm_alias puts a new mapping at the head, and
+// ps4_direct_mem_on_unmap leaves the pieces of one mapping where it was, the low piece first (it trims a piece or
+// inserts the high remainder right after it). So the list is ordered by seq, newest first, then by vaddr (pieces of
+// one mapping never overlap), and dm_hits_collect sorts its matches that way: every hook call, unmap and release
+// happens in the linear walk's order. The order is checked when the indexes are built; anything unexpected (no
+// memory, an order that does not hold) drops them for good: linear walks from then on, same results.
+// The block list (g_direct_blocks) stays linear: it has one entry per allocation (~160).
+static Nps5Ox g_mv, g_mp;
+static bool g_dx_live, g_dx_broken;
+
+static void dx_drop(const char *why) {
+    nps5_ox_clear(&g_mv);
+    nps5_ox_clear(&g_mp);
+    g_dx_live = false;
+    if (!g_dx_broken)
+        fprintf(stderr, "[ps4-mem] fastmap: direct mapping index dropped (%s); linear walks from now on\n", why);
+    g_dx_broken = true;
+}
+
+static bool dm_list_before(const DirectMapping *a, const DirectMapping *b) {
+    return a->seq > b->seq || (a->seq == b->seq && a->vaddr < b->vaddr);
+}
+
+static void dx_index_map(DirectMapping *m) {
+    if (!g_dx_live) return;
+    if (nps5_ox_insert(&g_mv, m->vaddr, (uint64_t)(uintptr_t)m, m->vaddr + m->size, m) != 0 ||
+        nps5_ox_insert(&g_mp, m->phys, (uint64_t)(uintptr_t)m, m->phys + m->size, m) != 0)
+        dx_drop("insert");
+}
+
+static void dx_unindex_map(const DirectMapping *m) {
+    if (!g_dx_live) return;
+    if (!nps5_ox_erase(&g_mv, m->vaddr, (uint64_t)(uintptr_t)m) || !nps5_ox_erase(&g_mp, m->phys, (uint64_t)(uintptr_t)m))
+        dx_drop("erase");
+}
+
+// True when the indexes may be used (built here on first use). Caller holds g_direct_mutex.
+static bool dx_ready(void) {
+    if (g_dx_broken || !recomp_vm_fastmap_enabled()) return false;
+    if (g_dx_live) return true;
+    nps5_ox_clear(&g_mv);
+    nps5_ox_clear(&g_mp);
+    g_dx_live = true;
+    for (DirectMapping *m = g_dmaps; m && g_dx_live; m = m->next) {
+        if ((m->next && (m->next->prev != m || !dm_list_before(m, m->next))) || (m == g_dmaps && m->prev)) {
+            dx_drop("mapping list order");
+            return false;
+        }
+        dx_index_map(m);
+    }
+    return g_dx_live;
+}
+
+typedef struct DmHits {
+    DirectMapping **v;
+    size_t n, cap;
+    bool oom;
+    DirectMapping *small[16];
+} DmHits;
+
+static bool dm_hit(void *u, const Nps5OxNode *node) {
+    DmHits *h = (DmHits *)u;
+    if (h->n == h->cap) {
+        DirectMapping **nv = (DirectMapping **)malloc(h->cap * 2 * sizeof(*nv));
+        if (!nv) {
+            h->oom = true;
+            return false;
+        }
+        memcpy(nv, h->v, h->n * sizeof(*nv));
+        if (h->v != h->small) free(h->v);
+        h->v = nv;
+        h->cap *= 2;
+    }
+    h->v[h->n++] = (DirectMapping *)node->val;
+    return true;
+}
+
+static void dm_hits_free(DmHits *h) {
+    if (h->v != h->small) free(h->v);
+    h->v = h->small;
+}
+
+static int dm_list_cmp(const void *a, const void *b) {
+    const DirectMapping *x = *(DirectMapping *const *)a, *y = *(DirectMapping *const *)b;
+    return dm_list_before(x, y) ? -1 : dm_list_before(y, x) ? 1 : 0;
+}
+
+// The mappings an index holds that overlap [lo, hi), in list order. False (nothing to free) when the caller must
+// walk the list instead: indexes off, a range that wraps, or no memory for the result.
+static bool dm_hits_collect(Nps5Ox *t, uint64_t lo, uint64_t hi, DmHits *h) {
+    h->v = h->small;
+    h->n = 0;
+    h->cap = sizeof(h->small) / sizeof(h->small[0]);
+    h->oom = false;
+    if (hi <= lo || !dx_ready()) return false;
+    nps5_ox_overlaps(t->root, lo, hi, dm_hit, h);
+    if (h->oom) {
+        dm_hits_free(h);
+        return false;
+    }
+    if (h->n > 1) qsort(h->v, h->n, sizeof(*h->v), dm_list_cmp);
+    return true;
+}
+
+static void dm_unlink(DirectMapping *m) {
+    if (m->prev) m->prev->next = m->next;
+    else g_dmaps = m->next;
+    if (m->next) m->next->prev = m->prev;
+}
+
+// Tests: the indexes against the list (every entry in both, nothing else, tree shape, list order). Returns the number
+// of mismatches, -1 when the indexes are not in use.
+int ps4_direct_mem_fastmap_check(void) {
+    pthread_mutex_lock(&g_direct_mutex);
+    int bad = -1;
+    if (dx_ready()) {
+        bad = 0;
+        size_t n = 0;
+        for (DirectMapping *m = g_dmaps; m; m = m->next, n++) {
+            const Nps5OxNode *a = nps5_ox_find(&g_mv, m->vaddr, (uint64_t)(uintptr_t)m);
+            const Nps5OxNode *b = nps5_ox_find(&g_mp, m->phys, (uint64_t)(uintptr_t)m);
+            if (!a || a->val != m || a->hi != m->vaddr + m->size) bad++;
+            if (!b || b->val != m || b->hi != m->phys + m->size) bad++;
+            if (m->next && (m->next->prev != m || !dm_list_before(m, m->next))) bad++;
+        }
+        if (g_dmaps && g_dmaps->prev) bad++;
+        if (g_mv.n != n || g_mp.n != n) bad++;
+        if (nps5_ox_verify_at(g_mv.root, NULL, NULL) < 0 || nps5_ox_verify_at(g_mp.root, NULL, NULL) < 0) bad++;
+    }
+    pthread_mutex_unlock(&g_direct_mutex);
+    return bad;
+}
 // Set while this thread holds g_direct_mutex around a call into the VM allocator (map calls). A
 // MAP_FIXED replace unmaps what it replaces and reaches ps4_direct_mem_on_unmap on the same
 // thread; it must not take the (non-recursive) mutex again. Lock order is always
@@ -87,8 +229,12 @@ static int dm_alias(GuestContext *ctx, uint64_t vaddr, uint64_t phys, size_t len
         m->vaddr = vaddr;
         m->size = len;
         m->phys = phys;
+        m->seq = ++g_dm_seq;
+        m->prev = NULL;
         m->next = g_dmaps;
+        if (g_dmaps) g_dmaps->prev = m;
         g_dmaps = m;
+        dx_index_map(m);
     }
     if (ps4_gnm_guest_remapped) ps4_gnm_guest_remapped(vaddr, len);
     return 0;
@@ -100,15 +246,33 @@ static int dm_alias(GuestContext *ctx, uint64_t vaddr, uint64_t phys, size_t len
 
 // Reports every other mapping whose physical range overlaps [phys, phys+len) of the new mapping at vaddr. Caller holds
 // g_direct_mutex.
-static void dm_report_aliases(uint64_t vaddr, uint64_t phys, uint64_t len) {
-    for (const DirectMapping *m = g_dmaps; m; m = m->next) {
-        if (m->vaddr == vaddr && m->phys == phys) continue; // the new mapping itself
-        const uint64_t lo = m->phys > phys ? m->phys : phys;
-        const uint64_t hi = m->phys + m->size < phys + len ? m->phys + m->size : phys + len;
-        if (lo >= hi) continue;
-        recomp_vm_hooks_report_alias(vaddr + (lo - phys), m->vaddr + (lo - m->phys), hi - lo);
-    }
+static void dm_report_alias(const DirectMapping *m, uint64_t vaddr, uint64_t phys, uint64_t len) {
+    if (m->vaddr == vaddr && m->phys == phys) return; // the new mapping itself
+    const uint64_t lo = m->phys > phys ? m->phys : phys;
+    const uint64_t hi = m->phys + m->size < phys + len ? m->phys + m->size : phys + len;
+    if (lo >= hi) return;
+    recomp_vm_hooks_report_alias(vaddr + (lo - phys), m->vaddr + (lo - m->phys), hi - lo);
 }
+
+static void dm_report_aliases(uint64_t vaddr, uint64_t phys, uint64_t len) {
+    DmHits h;
+    if (dm_hits_collect(&g_mp, phys, phys + len, &h)) {
+        for (size_t i = 0; i < h.n; i++) dm_report_alias(h.v[i], vaddr, phys, len);
+        dm_hits_free(&h);
+        return;
+    }
+    for (const DirectMapping *m = g_dmaps; m; m = m->next) dm_report_alias(m, vaddr, phys, len);
+}
+
+// The guest range of the part of m that backs physical [plo, phi) (m overlaps it) goes to rng[k]; returns k + 1.
+static size_t dm_release_range(const DirectMapping *m, uint64_t plo, uint64_t phi, uint64_t (*rng)[2], size_t k) {
+    const uint64_t lo = m->phys > plo ? m->phys : plo, hi = m->phys + m->size < phi ? m->phys + m->size : phi;
+    rng[k][0] = m->vaddr + (lo - m->phys);
+    rng[k][1] = hi - lo;
+    return k + 1;
+}
+
+static DirectMapping *dm_detach(GuestContext *proc, DirectMapping *m, uint64_t addr, uint64_t end);
 
 // Called by recomp_vm_free (without vm_mutex held): detach guest [addr, addr+size) from
 // physical memory so the virtual range no longer aliases it.
@@ -118,53 +282,85 @@ void ps4_direct_mem_on_unmap(GuestContext *ctx, uint64_t addr, size_t size) {
     uint64_t end = addr + size;
     const bool held = t_direct_held;
     if (!held) pthread_mutex_lock(&g_direct_mutex);
-    DirectMapping **pp = &g_dmaps;
-    while (*pp) {
-        DirectMapping *m = *pp;
-        uint64_t mend = m->vaddr + m->size;
-        if (m->vaddr >= end || mend <= addr) { pp = &m->next; continue; }
-        uint64_t ostart = m->vaddr > addr ? m->vaddr : addr;
-        uint64_t oend = mend < end ? mend : end;
-        // Replace the overlap with fresh private zero pages.
-        // (mach_vm_map, not mmap(MAP_FIXED): the maximum protection stays read-write and the pages
-        // keep the arena's VM tag; review 1 n1)
-        mach_vm_address_t fix = (mach_vm_address_t)(uintptr_t)(proc->mem_base + ostart);
-        PS4_HITCH_TIMED(PS4_HITCH_VM, mach_vm_map(mach_task_self(), &fix, oend - ostart, 0,
-                                                  VM_FLAGS_FIXED | VM_FLAGS_OVERWRITE | VM_MAKE_TAG(240), MEMORY_OBJECT_NULL, 0,
-                                                  FALSE, VM_PROT_READ | VM_PROT_WRITE, VM_PROT_READ | VM_PROT_WRITE,
-                                                  VM_INHERIT_NONE));
-        if (ps4_gnm_guest_remapped) ps4_gnm_guest_remapped(ostart, oend - ostart);
-        if (ostart > m->vaddr && oend < mend) {
-            DirectMapping *tail = (DirectMapping *)calloc(1, sizeof(*tail));
-            if (tail) {
-                tail->vaddr = oend;
-                tail->size = mend - oend;
-                tail->phys = m->phys + (oend - m->vaddr);
-                tail->next = m->next;
-                m->next = tail;
-            }
-            m->size = ostart - m->vaddr;
-            pp = &m->next;
-        } else if (ostart > m->vaddr) {
-            m->size = ostart - m->vaddr;
-            pp = &m->next;
-        } else if (oend < mend) {
-            m->phys += oend - m->vaddr;
-            m->size = mend - oend;
-            m->vaddr = oend;
-            pp = &m->next;
-        } else {
-            *pp = m->next;
-            free(m);
+    DmHits h;
+    if (dm_hits_collect(&g_mv, addr, end, &h)) {
+        for (size_t i = 0; i < h.n; i++) dm_detach(proc, h.v[i], addr, end);
+        dm_hits_free(&h);
+    } else {
+        DirectMapping *m = g_dmaps;
+        while (m) {
+            if (m->vaddr >= end || m->vaddr + m->size <= addr) { m = m->next; continue; }
+            m = dm_detach(proc, m, addr, end);
         }
     }
     if (!held) pthread_mutex_unlock(&g_direct_mutex);
+}
+
+// Detaches the part of mapping m (which overlaps [addr, end)) inside the range from physical memory and trims or
+// splits m to what is left. Returns the entry the linear walk examines next. Caller holds g_direct_mutex.
+static DirectMapping *dm_detach(GuestContext *proc, DirectMapping *m, uint64_t addr, uint64_t end) {
+    uint64_t mend = m->vaddr + m->size;
+    uint64_t ostart = m->vaddr > addr ? m->vaddr : addr;
+    uint64_t oend = mend < end ? mend : end;
+    // Replace the overlap with fresh private zero pages.
+    // (mach_vm_map, not mmap(MAP_FIXED): the maximum protection stays read-write and the pages
+    // keep the arena's VM tag; review 1 n1)
+    mach_vm_address_t fix = (mach_vm_address_t)(uintptr_t)(proc->mem_base + ostart);
+    PS4_HITCH_TIMED(PS4_HITCH_VM, mach_vm_map(mach_task_self(), &fix, oend - ostart, 0,
+                                              VM_FLAGS_FIXED | VM_FLAGS_OVERWRITE | VM_MAKE_TAG(240), MEMORY_OBJECT_NULL, 0,
+                                              FALSE, VM_PROT_READ | VM_PROT_WRITE, VM_PROT_READ | VM_PROT_WRITE,
+                                              VM_INHERIT_NONE));
+    if (ps4_gnm_guest_remapped) ps4_gnm_guest_remapped(ostart, oend - ostart);
+    dx_unindex_map(m);
+    if (ostart > m->vaddr && oend < mend) {
+        DirectMapping *tail = (DirectMapping *)calloc(1, sizeof(*tail));
+        if (tail) {
+            tail->vaddr = oend;
+            tail->size = mend - oend;
+            tail->phys = m->phys + (oend - m->vaddr);
+            tail->seq = m->seq;
+            tail->next = m->next;
+            tail->prev = m;
+            if (m->next) m->next->prev = tail;
+            m->next = tail;
+        }
+        m->size = ostart - m->vaddr;
+        dx_index_map(m);
+        if (tail) dx_index_map(tail);
+        return m->next;
+    } else if (ostart > m->vaddr) {
+        m->size = ostart - m->vaddr;
+        dx_index_map(m);
+        return m->next;
+    } else if (oend < mend) {
+        m->phys += oend - m->vaddr;
+        m->size = mend - oend;
+        m->vaddr = oend;
+        dx_index_map(m);
+        return m->next;
+    }
+    DirectMapping *next = m->next;
+    dm_unlink(m);
+    free(m);
+    return next;
 }
 
 // Physical address backing guest address `addr`, if it is mapped direct memory.
 static bool dm_lookup(uint64_t addr, uint64_t *start, uint64_t *end, uint64_t *phys) {
     bool ok = false;
     pthread_mutex_lock(&g_direct_mutex);
+    DmHits h;
+    if (dm_hits_collect(&g_mv, addr, addr + 1, &h)) {
+        if (h.n) { // the first in list order, as the walk below finds it
+            *start = h.v[0]->vaddr;
+            *end = h.v[0]->vaddr + h.v[0]->size;
+            *phys = h.v[0]->phys;
+            ok = true;
+        }
+        dm_hits_free(&h);
+        pthread_mutex_unlock(&g_direct_mutex);
+        return ok;
+    }
     for (DirectMapping *m = g_dmaps; m; m = m->next) {
         if (addr >= m->vaddr && addr < m->vaddr + m->size) {
             *start = m->vaddr;
@@ -316,6 +512,9 @@ void ps4_direct_mem_destroy(void) {
     }
     g_direct_blocks = NULL;
     g_direct_inited = 0;
+    nps5_ox_clear(&g_mv);
+    nps5_ox_clear(&g_mp);
+    g_dx_live = false; // rebuilt from the list on next use
     pthread_mutex_unlock(&g_direct_mutex);
 }
 
@@ -517,24 +716,28 @@ int sceKernelReleaseDirectMemory(off_t physAddr, size_t length) {
             // the lock this call already holds.
             if (g_nps5_vm_root) {
                 const uint64_t plo = (uint64_t)curr->phys_offset, phi = plo + curr->size;
+                DmHits h;
+                const bool fast = dm_hits_collect(&g_mp, plo, phi, &h);
                 size_t n = 0;
-                for (DirectMapping *m = g_dmaps; m; m = m->next)
-                    if (m->phys < phi && m->phys + m->size > plo) n++;
+                if (fast) n = h.n;
+                else
+                    for (DirectMapping *m = g_dmaps; m; m = m->next)
+                        if (m->phys < phi && m->phys + m->size > plo) n++;
                 uint64_t (*rng)[2] = n ? malloc(n * sizeof(*rng)) : NULL;
                 size_t k = 0;
                 if (rng) {
-                    for (DirectMapping *m = g_dmaps; m && k < n; m = m->next) {
+                    // fast: the hits are exactly the overlapping entries, in list order
+                    for (size_t i = 0; fast && i < n; i++) k = dm_release_range(h.v[i], plo, phi, rng, k);
+                    for (DirectMapping *m = fast ? NULL : g_dmaps; m && k < n; m = m->next) {
                         if (m->phys >= phi || m->phys + m->size <= plo) continue;
-                        const uint64_t lo = m->phys > plo ? m->phys : plo, hi = m->phys + m->size < phi ? m->phys + m->size : phi;
-                        rng[k][0] = m->vaddr + (lo - m->phys);
-                        rng[k][1] = hi - lo;
-                        k++;
+                        k = dm_release_range(m, plo, phi, rng, k);
                     }
                     t_direct_held = true;
                     for (size_t i = 0; i < k; i++) recomp_vm_free(g_nps5_vm_root, rng[i][0], rng[i][1]);
                     t_direct_held = false;
                     free(rng);
                 }
+                if (fast) dm_hits_free(&h);
             }
             curr->is_free = 1;
             curr->mapped_guest_vaddr = 0;
