@@ -1,0 +1,40 @@
+reset rc=0x0 max_ports=8 depth=1 grains=256
+query rc=0x0 size=84492
+init rc=0x0
+user rc=0x0
+create rc=0x0
+port A 8ch float fmt=0x800 rc=0x0
+port B 2ch s16 fmt=0x201 rc=0x0
+port C 1ch float fmt=0x100 rc=0x0
+port bad 6ch float on main fmt=0x600 rc=0x8026800e
+port bad std-flag 2ch fmt=0x280 rc=0x80268001
+port 8ch std layout fmt=0x880 rc=0x0
+port vibration 2ch fmt=0x200 rc=0x0
+state rc=0x0 out=1 ch=8 vol=127
+attr vol8 rc=0x0
+attr vol12 rc=0x0
+qlevel quiet rc=0x0 level=1 free=3
+qlevel after-2-advances rc=0x0 level=1 free=3
+push1 rc=0x0
+push2 rc=0x0
+push3 rc=0x0
+qlevel after-3-pushes rc=0x0 level=4 free=0
+qlevel nonblocking-push-after-fill rc=0x80260507
+push4 rc=0x0
+qlevel after-push4 rc=0x0 level=4 free=0
+qlevel quiet-again rc=0x0 level=1 free=3
+content 24 grains rc-or=0x0
+starved advance rc=0x0 push rc=0x0
+port D 2ch float fmt=0x200 rc=0x0
+D first pcm rc=0x0
+D push0 rc=0x0
+D push1 rc=0x0
+D push2 rc=0x0
+destroy C rc=0x0 push rc=0x0
+destroy C again rc=0x80260503
+ctx destroy rc=0x0
+push after destroy rc=0x80260503
+advance after destroy rc=0x80260503
+qlevel-after-destroy rc=0x80260503
+user destroy rc=0x0
+capture port1 bytes=270380 fnv1a=8fe1825051834703

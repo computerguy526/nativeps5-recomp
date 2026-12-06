@@ -44,6 +44,8 @@
 //                           clock thread pulls and mixes 512 frames every
 //                           10.67 ms, so pacing, mixing, stats and
 //                           PS4_AUDIO_DUMP work without playing anything.
+//                           NPS5_AUDIO_NULL_SPEED=<k> (unit tests only) runs
+//                           that clock k times faster (1..64).
 //   PS4_AUDIO_PADSPK=<gain> a fixed gain for PADSPK (controller speaker) ports,
 //                           which are mixed into the main output (the host has
 //                           no controller speaker). Unset, each port is mixed
@@ -749,6 +751,9 @@ static OSStatus audio_render_cb(void *inRefCon, AudioUnitRenderActionFlags *ioAc
 // writes, so a killed run keeps everything up to a period or two before the kill.
 #define NULL_DEVICE_FRAMES 512
 static uint64_t g_null_start_us;
+// NPS5_AUDIO_NULL_SPEED=<k> (unit tests only, 1..64, default 1): the headless clock runs k times faster, so a test can
+// push thousands of grains through the real pacing paths in a few seconds. 1 = the device rate (numerically unchanged).
+static uint64_t g_null_speed = 1;
 static void *audio_null_device_main(void *arg) {
   (void)arg;
   static float buf[NULL_DEVICE_FRAMES * 2];
@@ -764,13 +769,13 @@ static void *audio_null_device_main(void *arg) {
     g_render_calls++;
     g_render_frames += NULL_DEVICE_FRAMES;
     g_last_render_us = get_time_micros();
-    uint64_t t0 = start + frames * 1000000ULL / AUDIO_RATE;
-    g_dev_end_us = t0 + NULL_DEVICE_FRAMES * 1000000ULL / AUDIO_RATE;
+    uint64_t t0 = start + frames * 1000000ULL / AUDIO_RATE / g_null_speed;
+    g_dev_end_us = t0 + NULL_DEVICE_FRAMES * 1000000ULL / AUDIO_RATE / g_null_speed;
     dump_write(buf, NULL_DEVICE_FRAMES, t0);
     pthread_cond_broadcast(&g_audio_cond);
     pthread_mutex_unlock(&g_audio_lock);
     frames += NULL_DEVICE_FRAMES;
-    uint64_t due = start + frames * 1000000ULL / AUDIO_RATE;
+    uint64_t due = start + frames * 1000000ULL / AUDIO_RATE / g_null_speed;
     uint64_t now = get_time_micros();
     if (due > now) {
       usleep((useconds_t)(due - now));
@@ -778,7 +783,7 @@ static void *audio_null_device_main(void *arg) {
       // The process was stalled for a long time: skip the missed periods
       // instead of consuming the backlog in a burst (a real device drops it
       // too). The dump gets their silence, so it stays on the clock.
-      uint64_t skip = (now - due) * AUDIO_RATE / 1000000ULL / NULL_DEVICE_FRAMES;
+      uint64_t skip = (now - due) * AUDIO_RATE * g_null_speed / 1000000ULL / NULL_DEVICE_FRAMES;
       pthread_mutex_lock(&g_audio_lock);
       for (uint64_t k = 0; k < skip; k++) {
         dump_write(silence, NULL_DEVICE_FRAMES, 0);
@@ -825,6 +830,9 @@ static void audio_host_start(AudioLogBuf *b) {
   if (!null_dev || !*null_dev) null_dev = getenv("PS4_AUDIO_NULL");
   if (null_dev && *null_dev && strcmp(null_dev, "0") != 0) {
     pthread_t t;
+    const char *spd = getenv("NPS5_AUDIO_NULL_SPEED");
+    long k = spd && *spd ? atol(spd) : 1;
+    g_null_speed = k < 1 ? 1 : (k > 64 ? 64 : (uint64_t)k);
     g_null_start_us = get_time_micros();
     if (pthread_create(&t, NULL, audio_null_device_main, NULL) == 0) {
       pthread_detach(t);
