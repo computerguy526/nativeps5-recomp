@@ -1,7 +1,8 @@
 // Host test of the libSceAjm Opus decoder (codec 24, NPS5_AJM_OPUS=1) on synthetic tones encoded
 // with libopus in the test: registration gating, decode through the PS4 BufferRa job path against
 // a reference libopus decode, stream / mframe / codec-info sidebands, multistream (mapping
-// families 1 and 255), gapless skip/total, partial input, not-enough-room and error paths.
+// families 1 and 255), gapless skip/total, partial input, not-enough-room and error paths; PS5
+// builder jobs (sceAjmBatchJobDecode / DecodeSplit) decode every packet of their input.
 // Built and run by tools/ajm_opus_unit.sh. No guest code runs, no game data.
 #include "recomp_runtime.h"
 #include "nps5_diag.h"
@@ -202,6 +203,176 @@ static void test_stereo(void) {
   regs0(); C->rdi = cid; C->rsi = inst; CALL(shim_sceAjmInstanceDestroy);
 }
 
+// ---- PS5 SceAjmBatchInfo builders (sceAjmBatchJobDecode / DecodeSplit) on Opus instances ----
+static uint64_t binfo, bbuf;
+static void b5_init(void) {
+  regs0(); C->rdi = bbuf; C->rsi = 8192; C->rdx = binfo; CALL(shim_sceAjmBatchInitialize);
+  CHECK((int32_t)C->rax == 0);
+}
+static void b5_run(void) {
+  regs0(); C->rdi = cid; C->rsi = binfo; C->rcx = perr; C->r8 = pbid; CALL(shim_sceAjmBatchStart);
+  CHECK((int32_t)C->rax == 0);
+  regs0(); C->rdi = cid; C->rsi = *(uint32_t *)H(pbid); C->rdx = 5000; C->rcx = perr;
+  CALL(shim_sceAjmBatchWait); CHECK((int32_t)C->rax == 0);
+}
+// Stereo S16 instance, initialized through sceAjmBatchJobInitialize.
+static uint32_t b5_opus_instance(void) {
+  uint32_t inst = create_instance(2u << 3);
+  uint64_t prm = galloc(16), res = galloc(16);
+  params((uint32_t *)H(prm), 2, 48000, 0);
+  b5_init();
+  regs0(); C->rdi = binfo; C->rsi = inst; C->rdx = prm; C->rcx = 12; C->r8 = res;
+  CALL(shim_sceAjmBatchJobInitialize); CHECK((int32_t)C->rax == 0);
+  b5_run();
+  CHECK(*(int32_t *)H(res) == 0);
+  return inst;
+}
+// Result + Stream sideband of a PS5 decode job (24 bytes; 16 without NPS5_AJM5_STRICT).
+static RunOut b5_sideband(uint64_t sb) {
+  RunOut r;
+  memset(&r, 0, sizeof(r));
+  const uint8_t *s = H(sb);
+  memcpy(&r.result, s, 4); memcpy(&r.internal, s + 4, 4);
+  memcpy(&r.consumed, s + 8, 4); memcpy(&r.written, s + 12, 4); memcpy(&r.total, s + 16, 8);
+  return r;
+}
+// One sceAjmBatchJobDecode of n bytes into outcap bytes (output filled with 0xAA first).
+static RunOut b5_decode(uint32_t inst, const uint8_t *in, size_t n, uint64_t ob, size_t outcap) {
+  uint64_t ib = galloc(n), sb = galloc(64);
+  memcpy(H(ib), in, n);
+  memset(H(ob), 0xAA, outcap + 64);
+  memset(H(sb), 0xCC, 64);
+  b5_init();
+  regs0(); C->rdi = binfo; C->rsi = inst; C->rdx = ib; C->rcx = n; C->r8 = ob; C->r9 = outcap; stk(0, sb);
+  CALL(shim_sceAjmBatchJobDecode); CHECK((int32_t)C->rax == 0);
+  b5_run();
+  return b5_sideband(sb);
+}
+static void destroy(uint32_t inst) { regs0(); C->rdi = cid; C->rsi = inst; CALL(shim_sceAjmInstanceDestroy); }
+
+// Encodes NFR stereo packets of tone(amp) into g_pk; reference int16 decode (libopus) into ref.
+static size_t encode_stereo(float amp, int app, uint8_t *in, int16_t *ref, float *ref_f) {
+  int err;
+  OpusEncoder *enc = opus_encoder_create(48000, 2, app, &err);
+  opus_encoder_ctl(enc, OPUS_SET_BITRATE(128000));
+  static float pcm[FRAME * 2];
+  for (int i = 0; i < NFR; i++) {
+    tone(pcm, 2, FRAME, i * FRAME);
+    for (int k = 0; k < FRAME * 2; k++) pcm[k] *= amp / 0.4f;
+    g_pklen[i] = opus_encode_float(enc, pcm, FRAME, g_pk[i], sizeof(g_pk[i]));
+    CHECK(g_pklen[i] > 0);
+  }
+  opus_encoder_destroy(enc);
+  OpusDecoder *dec = opus_decoder_create(48000, 2, &err);
+  for (int i = 0; i < NFR; i++) CHECK(opus_decode(dec, g_pk[i], g_pklen[i], ref + i * FRAME * 2, FRAME, 0) == FRAME);
+  opus_decoder_destroy(dec);
+  if (ref_f) {
+    dec = opus_decoder_create(48000, 2, &err);
+    for (int i = 0; i < NFR; i++)
+      CHECK(opus_decode_float(dec, g_pk[i], g_pklen[i], ref_f + i * FRAME * 2, FRAME, 0) == FRAME);
+    opus_decoder_destroy(dec);
+  }
+  return frame_input(in, NFR);
+}
+
+// AnyPS5 #28046: a PS5 run job decodes all of its packets (not one) while the output has room;
+// a resampling instance and a PS4 batch job without MULTIPLE_FRAMES still stop after one.
+static void test_ps5_whole_input(void) {
+  static uint8_t in[NFR * 1502];
+  static int16_t ref[NFR * FRAME * 2];
+  encode_stereo(0.4f, OPUS_APPLICATION_AUDIO, in, ref, NULL);
+  const size_t n4 = 4 * 2 + (size_t)(g_pklen[0] + g_pklen[1] + g_pklen[2] + g_pklen[3]);
+  const size_t pk_bytes = FRAME * 4; // one 20 ms stereo S16 packet
+  binfo = galloc(24); bbuf = galloc(8192);
+  uint64_t ob = galloc(NFR * pk_bytes + 64);
+  setenv("NPS5_AJM5_STRICT", "1", 1);
+
+  // four packets, room for eight: all four decoded, the Stream sideband counts all of them
+  uint32_t inst = b5_opus_instance();
+  RunOut r = b5_decode(inst, in, n4, ob, NFR * pk_bytes);
+  CHECK(r.result == 0);
+  CHECK(r.consumed == (int32_t)n4);
+  CHECK(r.written == (int32_t)(4 * pk_bytes));
+  CHECK(r.total == 4 * FRAME);
+  CHECK(maxdiff((const int16_t *)H(ob), ref, 4 * FRAME * 2) <= 1);
+  CHECK(H(ob)[4 * pk_bytes] == 0xAA);
+  PS4AjmInstanceStats st;
+  CHECK(ps4_ajm_instance_stats(cid, inst, &st) == 0 && st.frames_decoded == 4);
+  // the next job continues the stream: packets 4..7 after a fresh instance's 0..3
+  r = b5_decode(inst, in + n4, frame_input(in, NFR) - n4, ob, NFR * pk_bytes);
+  CHECK(r.result == 0 && r.written == (int32_t)(4 * pk_bytes) && r.total == 8 * FRAME);
+  CHECK(maxdiff((const int16_t *)H(ob), ref + 4 * FRAME * 2, 4 * FRAME * 2) <= 1);
+  destroy(inst);
+
+  // room for 2.5 packets: two decoded and consumed, no NOT_ENOUGH_ROOM (something was decoded)
+  inst = b5_opus_instance();
+  r = b5_decode(inst, in, n4, ob, 2 * pk_bytes + pk_bytes / 2);
+  CHECK(r.result == 0);
+  CHECK(r.consumed == (int32_t)(4 + g_pklen[0] + g_pklen[1]));
+  CHECK(r.written == (int32_t)(2 * pk_bytes) && r.total == 2 * FRAME);
+  // room for less than one packet: nothing decoded, NOT_ENOUGH_ROOM
+  r = b5_decode(inst, in, n4, ob, pk_bytes - 4);
+  CHECK(r.result == ORBIS_AJM_RESULT_NOT_ENOUGH_ROOM);
+  CHECK(r.consumed == 0 && r.written == 0);
+  destroy(inst);
+
+  // DecodeSplit: the four packets in two pieces cut inside packet 1, PCM over two outputs
+  inst = b5_opus_instance();
+  uint64_t ib = galloc(n4), o1 = galloc(1000 + 64), o2 = galloc(NFR * pk_bytes), sb = galloc(64);
+  uint64_t il = galloc(64), ol = galloc(64);
+  memcpy(H(ib), in, n4);
+  const uint64_t cut = 2 + (uint64_t)g_pklen[0] + 7;
+  uint64_t *ilp = (uint64_t *)H(il), *olp = (uint64_t *)H(ol);
+  ilp[0] = ib; ilp[1] = cut; ilp[2] = ib + cut; ilp[3] = n4 - cut;
+  olp[0] = o1; olp[1] = 1000; olp[2] = o2; olp[3] = NFR * pk_bytes;
+  memset(H(sb), 0xCC, 64);
+  b5_init();
+  regs0(); C->rdi = binfo; C->rsi = inst; C->rdx = il; C->rcx = 2; C->r8 = ol; C->r9 = 2; stk(0, sb);
+  CALL(shim_sceAjmBatchJobDecodeSplit); CHECK((int32_t)C->rax == 0);
+  b5_run();
+  r = b5_sideband(sb);
+  CHECK(r.result == 0 && r.consumed == (int32_t)n4 && r.written == (int32_t)(4 * pk_bytes));
+  static int16_t joined[4 * FRAME * 2];
+  memcpy(joined, H(o1), 1000);
+  memcpy((uint8_t *)joined + 1000, H(o2), 4 * pk_bytes - 1000);
+  CHECK(maxdiff(joined, ref, 4 * FRAME * 2) <= 1);
+  destroy(inst);
+
+  // a resampling instance keeps one packet per job
+  inst = b5_opus_instance();
+  b5_init();
+  uint64_t rres = galloc(16);
+  regs0(); C->rdi = binfo; C->rsi = inst; C->xmm[0].f32[0] = 2.0f; C->xmm[1].f32[0] = 0.0f; C->rcx = rres;
+  CALL(shim_sceAjmBatchJobSetResampleParametersEx); CHECK((int32_t)C->rax == 0);
+  b5_run();
+  r = b5_decode(inst, in, n4, ob, NFR * pk_bytes);
+  CHECK(r.result == 0);
+  CHECK(r.consumed == (int32_t)(2 + g_pklen[0]));
+  destroy(inst);
+
+  // without NPS5_AJM5_STRICT sceAjmBatchJobDecode keeps its validated behaviour: one packet
+  unsetenv("NPS5_AJM5_STRICT");
+  inst = create_instance(2u << 3);
+  uint32_t ip[3]; params(ip, 2, 48000, 0);
+  CHECK(control(inst, (uint64_t)AJM_CONTROL_INITIALIZE << 13, ip, 12) == 0);
+  r = b5_decode(inst, in, n4, ob, NFR * pk_bytes);
+  CHECK(r.result == 0);
+  CHECK(ps4_ajm_instance_stats(cid, inst, &st) == 0 && st.frames_decoded == 1);
+  CHECK(H(ob)[pk_bytes] == 0xAA);
+  // a PS4 batch job without MULTIPLE_FRAMES: one packet
+  uint64_t batch = galloc(1024), ib4 = galloc(n4), sb4 = galloc(64);
+  memcpy(H(ib4), in, n4);
+  memset(H(sb4), 0xAA, 64);
+  regs0(); C->rdi = batch; C->rsi = inst; C->rdx = (uint64_t)AJM_SIDEBAND_STREAM << 45; C->rcx = ib4; C->r8 = n4;
+  C->r9 = ob; stk(0, NFR * pk_bytes); stk(1, sb4); stk(2, 64); stk(3, 0);
+  CALL(shim_sceAjmBatchJobRunBufferRa);
+  uint64_t end = C->rax; CHECK(end > batch);
+  run_batch(batch, end);
+  r = b5_sideband(sb4);
+  CHECK(r.result == 0 && r.consumed == (int32_t)(2 + g_pklen[0]) && r.written == (int32_t)pk_bytes);
+  destroy(inst);
+}
+
 static void test_init_errors(void) {
   uint32_t ip[3];
   uint32_t inst = create_instance(2u << 3);
@@ -284,6 +455,7 @@ int main(void) {
 
   test_init_errors();
   test_stereo();
+  test_ps5_whole_input();
   test_multistream(1);
   test_multistream(255);
 

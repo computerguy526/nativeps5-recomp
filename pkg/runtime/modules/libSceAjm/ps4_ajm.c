@@ -35,7 +35,7 @@
 // bits are reserved (zero in every job a PS4 title builds), and the chunk records keep flag bits
 // 32..51, so a PS4 batch never reaches the paths these select.
 #define AJM5_PRIV_RESAMPLE_INFO (1ULL << 39) // write Result + SidebandResampleInfo
-#define AJM5_PRIV_ALL_FRAMES    (1ULL << 40) // ATRAC9: decode every whole frame that fits
+#define AJM5_PRIV_ALL_FRAMES    (1ULL << 40) // ATRAC9, Opus (not resampling): decode all that fits
 #define AJM5_PRIV_JOIN_INPUTS   (1ULL << 41) // several input buffers are one bitstream
 #define AJM5_PRIV_SET_GAPLESS   (1ULL << 42) // control input: SidebandGaplessDecode
 #define AJM5_PRIV_GAPLESS_RESET (1ULL << 43) // ... and restart the gapless counters
@@ -1023,6 +1023,15 @@ static int32_t process_single_job(AjmParsedJob *job) {
         uint32_t dec_flags = run_flags;
         bool mframe_like = p_mframe != NULL;
         if ((job->flags & AJM5_PRIV_ALL_FRAMES) && inst->codec_type == AJM_CODEC_AT9_DEC) {
+            dec_flags |= AJM_RUN_MULTIPLE_FRAMES;
+            mframe_like = true;
+        }
+        // A PS5 builder job on an Opus instance decodes its whole input, packet after packet, while
+        // the output has room for the next one; a caller may pass several packets and not resubmit
+        // the rest. A resampling instance keeps one packet per job, a PS4 batch job (no private
+        // flag) one packet unless it asks for MULTIPLE_FRAMES. Hand port of AnyPS5 #28046.
+        if ((job->flags & AJM5_PRIV_ALL_FRAMES) && (uint32_t)inst->codec_type == AJM_CODEC_OPUS_DEC &&
+            !ajm_rs_active(inst)) {
             dec_flags |= AJM_RUN_MULTIPLE_FRAMES;
             mframe_like = true;
         }
@@ -2136,8 +2145,8 @@ void shim_sceAjmStrError(GuestContext *ctx) {
 #define AJM5_MAX_INLINE 256
 
 // NPS5_AJM5_STRICT=1 (default off; title profile switch): sceAjmBatchJobDecode writes its whole
-// 24-byte Result + Stream sideband and decodes every ATRAC9 frame that fits, as the PS5 library
-// does (default: 16 bytes, one frame, the behaviour titles were validated with), and
+// 24-byte Result + Stream sideband and decodes every ATRAC9 frame / Opus packet that fits, as the
+// PS5 library does (default: 16 bytes, one frame, the behaviour titles were validated with), and
 // sceAjmBatchJobInitialize copies its codec parameters into the batch at build time.
 static bool ajm5_strict(void) {
     const char *v = getenv("NPS5_AJM5_STRICT");
