@@ -29,6 +29,9 @@ void *nps5_kyty_entry(unsigned index);
 // True for a route added after Kyty libraries without it were in use: when the library lacks the NID, the thunk keeps
 // AnyPS5's function (what it called before the route existed) instead of stopping the process at the first call.
 bool nps5_kyty_route_keeps_anyps5(const char *nid);
+// True for an opt-in route: bound to the library only with NPS5_KYTY_OPTIN_ROUTES=1 (set by a title's profile); without
+// it the thunk keeps AnyPS5's function, so titles that do not set the switch are unchanged.
+bool nps5_kyty_route_optin(const char *nid);
 // The guest context of the calling thread (inside a routed thunk).
 GuestContext *nps5_kyty_ctx(void);
 

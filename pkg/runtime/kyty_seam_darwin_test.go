@@ -130,9 +130,9 @@ X void Nps5KytyHostRequestExit(int code) { fake_host_state.exits++; fake_host_st
 
 // TestKytySeam builds the generated AnyPS5 thunks with the NPS5_GPU=kyty seam against a fake of the AnyPS5 libraries
 // and runs tests/kyty_seam/route_test.c with the stub kyty_gpu library (tests/kyty_seam/kyty_stub.c):
-//   - switch off (default): every one of the 84 routable thunks still calls its AnyPS5 function, with the same
+//   - switch off (default): every routable thunk still calls its AnyPS5 function, with the same
 //     marshalling; nothing is loaded, hooked or registered;
-//   - switch on: all 84 reach the library (guest-pointer and host-pointer modes), stack-passed and float arguments
+//   - switch on: all routes reach the library (the opt-in ones only with NPS5_KYTY_OPTIN_ROUTES=1; guest-pointer and host-pointer modes), stack-passed and float arguments
 //     and pointer results cross correctly, the other exports stay with AnyPS5; guest memory hand-off, alias views,
 //     16 KiB page watches through real faults, host callbacks;
 //   - a NID the library lacks stops the process only when the game calls it; a library of an older ABI is refused.
@@ -204,6 +204,21 @@ func TestKytySeam(t *testing.T) {
 		t.Fatalf("kyty: %v\n%s", err, out)
 	} else {
 		t.Logf("%s", out)
+	}
+	// Opt-in routes: kept on AnyPS5 (and said so) unless the title sets NPS5_KYTY_OPTIN_ROUTES=1; with it they reach the
+	// library like every other route, in both pointer modes.
+	if out, err := run("kyty", kyty...); err != nil || !strings.Contains(out, "4 opt-in routes kept on AnyPS5") {
+		t.Fatalf("kyty, opt-in routes off: %v\n%s", err, out)
+	}
+	for _, mode := range []string{"kyty", "kyty-host"} {
+		env := append(append([]string{}, kyty...), "NPS5_KYTY_OPTIN_ROUTES=1")
+		if mode == "kyty-host" {
+			env = append(env, "KYTY_STUB_POINTERS=host")
+		}
+		if out, err := run(mode, env...); err != nil || !strings.Contains(out, "ROUTE OK "+mode+" ") || !strings.Contains(out, "opt-in routes bound") ||
+			strings.Contains(out, "opt-in routes kept") {
+			t.Fatalf("%s, NPS5_KYTY_OPTIN_ROUTES=1: %v\n%s", mode, err, out)
+		}
 	}
 	if out, err := run("kyty", append(kyty, "NPS5_KYTY_TRACE=1")...); err != nil || !strings.Contains(out, "register 0x") {
 		t.Fatalf("kyty with trace: %v\n%s", err, out)

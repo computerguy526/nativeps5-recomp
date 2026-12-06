@@ -158,6 +158,23 @@ bool nps5_kyty_route_keeps_anyps5(const char *nid) {
     return false;
 }
 
+// Opt-in routes: exports the table did not have that a later title imports and calls under NPS5_GPU=kyty. They are
+// bound to the library only with NPS5_KYTY_OPTIN_ROUTES=1 (the title's profile sets it); without it the thunk keeps
+// AnyPS5's function, as before the route existed, so the titles already on this runtime see no change. Every shipped
+// kyty_gpu implements them.
+//   2026-12: sceAgcGetPacketSize, sceAgcJumpPatchSetTarget_0300, sceAgcUpdatePrimState,
+//            sceVideoOutLatencyControlWaitBeforeInput (AnyPS5's starts AnyPS5's own presentation device beside Kyty's)
+bool nps5_kyty_route_optin(const char *nid) {
+    static const char *const optin[] = {"Lkf86B98qPc", "Ikfdt-rIqCE", "Y3ymLfZ1384", "eb-gvTYQcoY"};
+    for (size_t i = 0; nid && i < sizeof optin / sizeof *optin; i++)
+        if (strcmp(nid, optin[i]) == 0) return true;
+    return false;
+}
+static bool optin_routes_on(void) {
+    const char *e = getenv("NPS5_KYTY_OPTIN_ROUTES");
+    return e && atoi(e) > 0;
+}
+
 // A route the library lacks whose thunk keeps AnyPS5's function (bound at load); says so.
 static bool keep_anyps5(const Nps5KytyRoute *r) {
     if (!nps5_kyty_route_keeps_anyps5(r->nid) || !*r->slot || *r->slot == r->raw) return false;
@@ -812,13 +829,19 @@ bool nps5_kyty_startup(GuestContext *ctx, void *gpu_image) {
 
   // Routes. A NID the library lacks is fatal only when the game calls it, except a route added after libraries that
   // lack it shipped (nps5_kyty_route_keeps_anyps5): that thunk keeps calling AnyPS5's function, as it did before the
-  // route existed.
+  // route existed. An opt-in route (nps5_kyty_route_optin) without NPS5_KYTY_OPTIN_ROUTES=1 is not looked up at all: its
+  // thunk keeps AnyPS5's function.
   g_entries = calloc(nps5_kyty_route_count ? nps5_kyty_route_count : 1, sizeof *g_entries);
   if (!g_entries) fatal("out of memory");
-  unsigned bound = 0, kept = 0;
+  unsigned bound = 0, kept = 0, optin_kept = 0;
   const bool host_pointers = g_api->pointer_mode == KYTY_GPU_POINTERS_HOST;
+  const bool optin = optin_routes_on();
   for (unsigned i = 0; i < nps5_kyty_route_count; i++) {
     const Nps5KytyRoute *r = &nps5_kyty_routes[i];
+    if (!optin && nps5_kyty_route_optin(r->nid)) {
+        optin_kept++;
+        continue;
+    }
     void *entry = g_api->nid_entry ? g_api->nid_entry(r->nid) : NULL;
     if (!entry) entry = dlsym(g_lib, r->nid);
     g_entries[i] = entry;
@@ -836,6 +859,8 @@ bool nps5_kyty_startup(GuestContext *ctx, void *gpu_image) {
        g_api->build ? g_api->build : "?", g_api->abi_version >> 16, g_api->abi_version & 0xffff, bound,
        nps5_kyty_route_count, kept ? " (others kept on AnyPS5)" : "", host_pointers ? "host" : "guest",
        (unsigned long long)g_info.guest_bias, g_info.host_page_size, g_want_alias ? "on" : "off");
+  if (optin_kept) KLOG("%u opt-in routes kept on AnyPS5 (NPS5_KYTY_OPTIN_ROUTES=1 binds them)", optin_kept);
+  else if (optin) KLOG("opt-in routes bound (NPS5_KYTY_OPTIN_ROUTES=1)");
 
   // Guest memory: the watch owner of the GPU-visible ranges is the library, through the runtime's one resolver chain
   // and one set of host access hooks. AnyPS5's registry and write watch are not installed by the caller.

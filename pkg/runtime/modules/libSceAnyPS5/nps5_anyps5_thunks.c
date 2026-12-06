@@ -244,7 +244,7 @@ void shim_aps5_sceAgcAcbJump(GuestContext *ctx) {
   uint8_t a1 = (uint8_t)ctx->rsi;
   void *a2 = (void *)NPS5_G2H(ctx, ctx->rdx);
   uint32_t a3 = (uint32_t)ctx->rcx;
-  void *r = aps5_rt_sceAgcAcbJump(a0, a1, a2, a3);
+  void * r = aps5_rt_sceAgcAcbJump(a0, a1, a2, a3);
   ctx->rax = NPS5_H2G(ctx, r);
   nps5_anyps5_leave(ctx, "sceAgcAcbJump");
   SHIM_RETURN();
@@ -478,7 +478,7 @@ void shim_aps5_sceAgcAcbWaitUntilSafeForRendering(GuestContext *ctx) {
   void *a0 = (void *)NPS5_G2H(ctx, ctx->rdi);
   uint32_t a1 = (uint32_t)ctx->rsi;
   uint32_t a2 = (uint32_t)ctx->rdx;
-  void *r = aps5_rt_sceAgcAcbWaitUntilSafeForRendering(a0, a1, a2);
+  void * r = aps5_rt_sceAgcAcbWaitUntilSafeForRendering(a0, a1, a2);
   ctx->rax = NPS5_H2G(ctx, r);
   nps5_anyps5_leave(ctx, "sceAgcAcbWaitUntilSafeForRendering");
   SHIM_RETURN();
@@ -654,7 +654,7 @@ void shim_aps5_sceAgcCbBranch(GuestContext *ctx) {
   uint8_t a9 = (uint8_t)NPS5_GUEST_STACK_ARG(ctx, 3);
   void *a10 = (void *)NPS5_G2H(ctx, NPS5_GUEST_STACK_ARG(ctx, 4));
   uint32_t a11 = (uint32_t)NPS5_GUEST_STACK_ARG(ctx, 5);
-  void *r = aps5_rt_sceAgcCbBranch(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11);
+  void * r = aps5_rt_sceAgcCbBranch(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11);
   ctx->rax = NPS5_H2G(ctx, r);
   nps5_anyps5_leave(ctx, "sceAgcCbBranch");
   SHIM_RETURN();
@@ -870,7 +870,7 @@ void shim_aps5_sceAgcCbSetUcRegistersDirect(GuestContext *ctx) {
   void *a0 = (void *)NPS5_G2H(ctx, ctx->rdi);
   void *a1 = (void *)NPS5_G2H(ctx, ctx->rsi);
   uint32_t a2 = (uint32_t)ctx->rdx;
-  void *r = aps5_rt_sceAgcCbSetUcRegistersDirect(a0, a1, a2);
+  void * r = aps5_rt_sceAgcCbSetUcRegistersDirect(a0, a1, a2);
   ctx->rax = NPS5_H2G(ctx, r);
   nps5_anyps5_leave(ctx, "sceAgcCbSetUcRegistersDirect");
   SHIM_RETURN();
@@ -1231,7 +1231,7 @@ void shim_aps5_sceAgcDcbDrawIndex(GuestContext *ctx) {
   uint32_t a1 = (uint32_t)ctx->rsi;
   void *a2 = (void *)NPS5_G2H(ctx, ctx->rdx);
   uint64_t a3 = (uint64_t)ctx->rcx;
-  void *r = aps5_rt_sceAgcDcbDrawIndex(a0, a1, a2, a3);
+  void * r = aps5_rt_sceAgcDcbDrawIndex(a0, a1, a2, a3);
   ctx->rax = NPS5_H2G(ctx, r);
   nps5_anyps5_leave(ctx, "sceAgcDcbDrawIndex");
   SHIM_RETURN();
@@ -1298,7 +1298,7 @@ void shim_aps5_sceAgcDcbDrawIndexIndirectMulti(GuestContext *ctx) {
   void *a4 = (void *)NPS5_G2H(ctx, ctx->r8);
   uint32_t a5 = (uint32_t)ctx->r9;
   uint64_t a6 = (uint64_t)NPS5_GUEST_STACK_ARG(ctx, 0);
-  void *r = aps5_rt_sceAgcDcbDrawIndexIndirectMulti(a0, a1, a2, a3, a4, a5, a6);
+  void * r = aps5_rt_sceAgcDcbDrawIndexIndirectMulti(a0, a1, a2, a3, a4, a5, a6);
   ctx->rax = NPS5_H2G(ctx, r);
   nps5_anyps5_leave(ctx, "sceAgcDcbDrawIndexIndirectMulti");
   SHIM_RETURN();
@@ -1365,7 +1365,7 @@ void shim_aps5_sceAgcDcbDrawIndirect(GuestContext *ctx) {
   void *a0 = (void *)NPS5_G2H(ctx, ctx->rdi);
   uint32_t a1 = (uint32_t)ctx->rsi;
   uint64_t a2 = (uint64_t)ctx->rdx;
-  void *r = aps5_rt_sceAgcDcbDrawIndirect(a0, a1, a2);
+  void * r = aps5_rt_sceAgcDcbDrawIndirect(a0, a1, a2);
   ctx->rax = NPS5_H2G(ctx, r);
   nps5_anyps5_leave(ctx, "sceAgcDcbDrawIndirect");
   SHIM_RETURN();
@@ -1481,7 +1481,7 @@ void shim_aps5_sceAgcDcbJump(GuestContext *ctx) {
   uint8_t a2 = (uint8_t)ctx->rdx;
   void *a3 = (void *)NPS5_G2H(ctx, ctx->rcx);
   uint32_t a4 = (uint32_t)ctx->r8;
-  void *r = aps5_rt_sceAgcDcbJump(a0, a1, a2, a3, a4);
+  void * r = aps5_rt_sceAgcDcbJump(a0, a1, a2, a3, a4);
   ctx->rax = NPS5_H2G(ctx, r);
   nps5_anyps5_leave(ctx, "sceAgcDcbJump");
   SHIM_RETURN();
@@ -1793,7 +1793,7 @@ void shim_aps5_sceAgcDcbSetIndexSize(GuestContext *ctx) {
   void *a0 = (void *)NPS5_G2H(ctx, ctx->rdi);
   uint8_t a1 = (uint8_t)ctx->rsi;
   uint8_t a2 = (uint8_t)ctx->rdx;
-  void *r = aps5_rt_sceAgcDcbSetIndexSize(a0, a1, a2);
+  void * r = aps5_rt_sceAgcDcbSetIndexSize(a0, a1, a2);
   ctx->rax = NPS5_H2G(ctx, r);
   nps5_anyps5_leave(ctx, "sceAgcDcbSetIndexSize");
   SHIM_RETURN();
@@ -1875,7 +1875,7 @@ void shim_aps5_sceAgcDcbSetPredication(GuestContext *ctx) {
   uint8_t a3 = (uint8_t)ctx->rcx;
   void *a4 = (void *)NPS5_G2H(ctx, ctx->r8);
   uint32_t a5 = (uint32_t)ctx->r9;
-  void *r = aps5_rt_sceAgcDcbSetPredication(a0, a1, a2, a3, a4, a5);
+  void * r = aps5_rt_sceAgcDcbSetPredication(a0, a1, a2, a3, a4, a5);
   ctx->rax = NPS5_H2G(ctx, r);
   nps5_anyps5_leave(ctx, "sceAgcDcbSetPredication");
   SHIM_RETURN();
@@ -3632,7 +3632,7 @@ void shim_aps5_sceAgcGetIsTrinityMode(GuestContext *ctx) {
 void shim_aps5_sceAgcGetPacketSize(GuestContext *ctx) {
   nps5_anyps5_enter(ctx, "sceAgcGetPacketSize");
   void *a0 = (void *)NPS5_G2H(ctx, ctx->rdi);
-  uint32_t r = sceAgcGetPacketSize(a0);
+  uint32_t r = aps5_rt_sceAgcGetPacketSize(a0);
   ctx->rax = (uint64_t)(int64_t)r;
   nps5_anyps5_leave(ctx, "sceAgcGetPacketSize");
   SHIM_RETURN();
@@ -3758,7 +3758,7 @@ void shim_aps5_sceAgcJumpPatchSetTarget_0300(GuestContext *ctx) {
   uint64_t a1 = (uint64_t)ctx->rsi;
   void *a2 = (void *)NPS5_G2H(ctx, ctx->rdx);
   uint32_t a3 = (uint32_t)ctx->rcx;
-  int r = sceAgcJumpPatchSetTarget_0300(a0, a1, a2, a3);
+  int r = aps5_rt_sceAgcJumpPatchSetTarget_0300(a0, a1, a2, a3);
   ctx->rax = (uint64_t)(int64_t)r;
   nps5_anyps5_leave(ctx, "sceAgcJumpPatchSetTarget_0300");
   SHIM_RETURN();
@@ -3973,7 +3973,7 @@ void shim_aps5_sceAgcSetNop(GuestContext *ctx) {
   nps5_anyps5_enter(ctx, "sceAgcSetNop");
   void *a0 = (void *)NPS5_G2H(ctx, ctx->rdi);
   uint32_t a1 = (uint32_t)ctx->rsi;
-  void *r = aps5_rt_sceAgcSetNop(a0, a1);
+  void * r = aps5_rt_sceAgcSetNop(a0, a1);
   ctx->rax = NPS5_H2G(ctx, r);
   nps5_anyps5_leave(ctx, "sceAgcSetNop");
   SHIM_RETURN();
@@ -4181,7 +4181,7 @@ void shim_aps5_sceAgcUpdatePrimState(GuestContext *ctx) {
   void *a0 = (void *)NPS5_G2H(ctx, ctx->rdi);
   void *a1 = (void *)NPS5_G2H(ctx, ctx->rsi);
   uint32_t a2 = (uint32_t)ctx->rdx;
-  int r = sceAgcUpdatePrimState(a0, a1, a2);
+  int r = aps5_rt_sceAgcUpdatePrimState(a0, a1, a2);
   ctx->rax = (uint64_t)(int64_t)r;
   nps5_anyps5_leave(ctx, "sceAgcUpdatePrimState");
   SHIM_RETURN();
@@ -16101,1041 +16101,947 @@ int nps5_anyps5_bind_exports(void *handle) {
 
 // ---- NPS5_GPU=kyty routes (pkg/thunkgen/kyty.go, nps5_kyty.c) ----
 static int kyty_raw_0(void *a0) {
-    GuestContext *ctx = nps5_kyty_ctx();
-    (void)a0;
-    return ((int (*)(void *))nps5_kyty_entry(0))((void *)(uintptr_t)ctx->rdi);
+  GuestContext *ctx = nps5_kyty_ctx();
+  (void)a0;
+  return ((int (*)(void *))nps5_kyty_entry(0))((void *)(uintptr_t)ctx->rdi);
 }
 void * (*aps5_rt_sceAgcDcbPushMarker)(void *, void *, uint32_t) = sceAgcDcbPushMarker;
-static void *kyty_raw_1(void *a0, void *a1, uint32_t a2) {
-    GuestContext *ctx = nps5_kyty_ctx();
-    (void)a0;
-    (void)a1;
-    void *r = ((void *(*)(void *, void *, uint32_t))nps5_kyty_entry(1))((void *)(uintptr_t)ctx->rdi,
-                                                                        (void *)(uintptr_t)ctx->rsi, a2);
-    return r ? (void *)(ctx->mem_base + (uintptr_t)r) : NULL;
+static void * kyty_raw_1(void *a0, void *a1, uint32_t a2) {
+  GuestContext *ctx = nps5_kyty_ctx();
+  (void)a0;
+  (void)a1;
+  void *r = ((void * (*)(void *, void *, uint32_t))nps5_kyty_entry(1))((void *)(uintptr_t)ctx->rdi, (void *)(uintptr_t)ctx->rsi, a2);
+  return r ? (void *)(ctx->mem_base + (uintptr_t)r) : NULL;
 }
 void * (*aps5_rt_sceAgcDcbSetShRegistersIndirect)(void *, void *, uint32_t) = sceAgcDcbSetShRegistersIndirect;
-static void *kyty_raw_2(void *a0, void *a1, uint32_t a2) {
-    GuestContext *ctx = nps5_kyty_ctx();
-    (void)a0;
-    (void)a1;
-    void *r = ((void *(*)(void *, void *, uint32_t))nps5_kyty_entry(2))((void *)(uintptr_t)ctx->rdi,
-                                                                        (void *)(uintptr_t)ctx->rsi, a2);
-    return r ? (void *)(ctx->mem_base + (uintptr_t)r) : NULL;
+static void * kyty_raw_2(void *a0, void *a1, uint32_t a2) {
+  GuestContext *ctx = nps5_kyty_ctx();
+  (void)a0;
+  (void)a1;
+  void *r = ((void * (*)(void *, void *, uint32_t))nps5_kyty_entry(2))((void *)(uintptr_t)ctx->rdi, (void *)(uintptr_t)ctx->rsi, a2);
+  return r ? (void *)(ctx->mem_base + (uintptr_t)r) : NULL;
 }
 void * (*aps5_rt_sceAgcDcbSetIndexSize_0600)(void *, uint8_t, uint8_t, uint8_t) = sceAgcDcbSetIndexSize_0600;
-static void *kyty_raw_3(void *a0, uint8_t a1, uint8_t a2, uint8_t a3) {
-    GuestContext *ctx = nps5_kyty_ctx();
-    (void)a0;
-    void *r =
-        ((void *(*)(void *, uint8_t, uint8_t, uint8_t))nps5_kyty_entry(3))((void *)(uintptr_t)ctx->rdi, a1, a2, a3);
-    return r ? (void *)(ctx->mem_base + (uintptr_t)r) : NULL;
+static void * kyty_raw_3(void *a0, uint8_t a1, uint8_t a2, uint8_t a3) {
+  GuestContext *ctx = nps5_kyty_ctx();
+  (void)a0;
+  void *r = ((void * (*)(void *, uint8_t, uint8_t, uint8_t))nps5_kyty_entry(3))((void *)(uintptr_t)ctx->rdi, a1, a2, a3);
+  return r ? (void *)(ctx->mem_base + (uintptr_t)r) : NULL;
 }
-static int kyty_raw_4(int64_t a0, int a1) { return ((int (*)(int64_t, int))nps5_kyty_entry(4))(a0, a1); }
+static int kyty_raw_4(int64_t a0, int a1) {
+  return ((int (*)(int64_t, int))nps5_kyty_entry(4))(a0, a1);
+}
 void * (*aps5_rt_sceAgcAcbDmaData)(void *, uint8_t, uint8_t, uint64_t, uint8_t, uint8_t, uint64_t, uint32_t, uint8_t, uint8_t) = sceAgcAcbDmaData;
-static void *kyty_raw_5(void *a0, uint8_t a1, uint8_t a2, uint64_t a3, uint8_t a4, uint8_t a5, uint64_t a6, uint32_t a7,
-                        uint8_t a8, uint8_t a9) {
-    GuestContext *ctx = nps5_kyty_ctx();
-    (void)a0;
-    void *r = ((void *(*)(void *, uint8_t, uint8_t, uint64_t, uint8_t, uint8_t, uint64_t, uint32_t, uint8_t,
-                          uint8_t))nps5_kyty_entry(5))((void *)(uintptr_t)ctx->rdi, a1, a2, a3, a4, a5, a6, a7, a8, a9);
-    return r ? (void *)(ctx->mem_base + (uintptr_t)r) : NULL;
+static void * kyty_raw_5(void *a0, uint8_t a1, uint8_t a2, uint64_t a3, uint8_t a4, uint8_t a5, uint64_t a6, uint32_t a7, uint8_t a8, uint8_t a9) {
+  GuestContext *ctx = nps5_kyty_ctx();
+  (void)a0;
+  void *r = ((void * (*)(void *, uint8_t, uint8_t, uint64_t, uint8_t, uint8_t, uint64_t, uint32_t, uint8_t, uint8_t))nps5_kyty_entry(5))((void *)(uintptr_t)ctx->rdi, a1, a2, a3, a4, a5, a6, a7, a8, a9);
+  return r ? (void *)(ctx->mem_base + (uintptr_t)r) : NULL;
 }
-void *(*aps5_rt_sceAgcCbSetUcRegistersDirect)(void *, void *, uint32_t) = sceAgcCbSetUcRegistersDirect;
-static void *kyty_raw_6(void *a0, void *a1, uint32_t a2) {
-    GuestContext *ctx = nps5_kyty_ctx();
-    (void)a0;
-    (void)a1;
-    void *r = ((void *(*)(void *, void *, uint32_t))nps5_kyty_entry(6))((void *)(uintptr_t)ctx->rdi,
-                                                                        (void *)(uintptr_t)ctx->rsi, a2);
-    return r ? (void *)(ctx->mem_base + (uintptr_t)r) : NULL;
+void * (*aps5_rt_sceAgcCbSetUcRegistersDirect)(void *, void *, uint32_t) = sceAgcCbSetUcRegistersDirect;
+static void * kyty_raw_6(void *a0, void *a1, uint32_t a2) {
+  GuestContext *ctx = nps5_kyty_ctx();
+  (void)a0;
+  (void)a1;
+  void *r = ((void * (*)(void *, void *, uint32_t))nps5_kyty_entry(6))((void *)(uintptr_t)ctx->rdi, (void *)(uintptr_t)ctx->rsi, a2);
+  return r ? (void *)(ctx->mem_base + (uintptr_t)r) : NULL;
 }
 int (*aps5_rt_sceAgcQueueEndOfPipeActionPatchAddress)(void *, void *) = sceAgcQueueEndOfPipeActionPatchAddress;
 static int kyty_raw_7(void *a0, void *a1) {
-    GuestContext *ctx = nps5_kyty_ctx();
-    (void)a0;
-    (void)a1;
-    return ((int (*)(void *, void *))nps5_kyty_entry(7))((void *)(uintptr_t)ctx->rdi, (void *)(uintptr_t)ctx->rsi);
+  GuestContext *ctx = nps5_kyty_ctx();
+  (void)a0;
+  (void)a1;
+  return ((int (*)(void *, void *))nps5_kyty_entry(7))((void *)(uintptr_t)ctx->rdi, (void *)(uintptr_t)ctx->rsi);
 }
 static int kyty_raw_8(int a0, void *a1) {
-    GuestContext *ctx = nps5_kyty_ctx();
-    (void)a1;
-    return ((int (*)(int, void *))nps5_kyty_entry(8))(a0, (void *)(uintptr_t)ctx->rsi);
+  GuestContext *ctx = nps5_kyty_ctx();
+  (void)a1;
+  return ((int (*)(int, void *))nps5_kyty_entry(8))(a0, (void *)(uintptr_t)ctx->rsi);
 }
-void *(*aps5_rt_sceAgcDcbDrawIndirect)(void *, uint32_t, uint64_t) = sceAgcDcbDrawIndirect;
-static void *kyty_raw_9(void *a0, uint32_t a1, uint64_t a2) {
-    GuestContext *ctx = nps5_kyty_ctx();
-    (void)a0;
-    void *r = ((void *(*)(void *, uint32_t, uint64_t))nps5_kyty_entry(9))((void *)(uintptr_t)ctx->rdi, a1, a2);
-    return r ? (void *)(ctx->mem_base + (uintptr_t)r) : NULL;
+void * (*aps5_rt_sceAgcDcbDrawIndirect)(void *, uint32_t, uint64_t) = sceAgcDcbDrawIndirect;
+static void * kyty_raw_9(void *a0, uint32_t a1, uint64_t a2) {
+  GuestContext *ctx = nps5_kyty_ctx();
+  (void)a0;
+  void *r = ((void * (*)(void *, uint32_t, uint64_t))nps5_kyty_entry(9))((void *)(uintptr_t)ctx->rdi, a1, a2);
+  return r ? (void *)(ctx->mem_base + (uintptr_t)r) : NULL;
 }
 void * (*aps5_rt_sceAgcDcbCopyData)(void *, uint8_t, uint8_t, uint64_t, uint8_t, uint8_t, uint64_t, uint8_t, uint8_t) = sceAgcDcbCopyData;
-static void *kyty_raw_10(void *a0, uint8_t a1, uint8_t a2, uint64_t a3, uint8_t a4, uint8_t a5, uint64_t a6, uint8_t a7,
-                         uint8_t a8) {
-    GuestContext *ctx = nps5_kyty_ctx();
-    (void)a0;
-    void *r = ((void *(*)(void *, uint8_t, uint8_t, uint64_t, uint8_t, uint8_t, uint64_t, uint8_t,
-                          uint8_t))nps5_kyty_entry(10))((void *)(uintptr_t)ctx->rdi, a1, a2, a3, a4, a5, a6, a7, a8);
-    return r ? (void *)(ctx->mem_base + (uintptr_t)r) : NULL;
+static void * kyty_raw_10(void *a0, uint8_t a1, uint8_t a2, uint64_t a3, uint8_t a4, uint8_t a5, uint64_t a6, uint8_t a7, uint8_t a8) {
+  GuestContext *ctx = nps5_kyty_ctx();
+  (void)a0;
+  void *r = ((void * (*)(void *, uint8_t, uint8_t, uint64_t, uint8_t, uint8_t, uint64_t, uint8_t, uint8_t))nps5_kyty_entry(10))((void *)(uintptr_t)ctx->rdi, a1, a2, a3, a4, a5, a6, a7, a8);
+  return r ? (void *)(ctx->mem_base + (uintptr_t)r) : NULL;
 }
 int (*aps5_rt_sceAgcInit_0090)(void *, uint32_t) = sceAgcInit_0090;
 static int kyty_raw_11(void *a0, uint32_t a1) {
-    GuestContext *ctx = nps5_kyty_ctx();
-    (void)a0;
-    return ((int (*)(void *, uint32_t))nps5_kyty_entry(11))((void *)(uintptr_t)ctx->rdi, a1);
+  GuestContext *ctx = nps5_kyty_ctx();
+  (void)a0;
+  return ((int (*)(void *, uint32_t))nps5_kyty_entry(11))((void *)(uintptr_t)ctx->rdi, a1);
 }
 void * (*aps5_rt_sceAgcGetRegisterDefaults2)(uint32_t) = sceAgcGetRegisterDefaults2;
-static void *kyty_raw_12(uint32_t a0) {
-    GuestContext *ctx = nps5_kyty_ctx();
-    void *r = ((void *(*)(uint32_t))nps5_kyty_entry(12))(a0);
-    return r ? (void *)(ctx->mem_base + (uintptr_t)r) : NULL;
+static void * kyty_raw_12(uint32_t a0) {
+  GuestContext *ctx = nps5_kyty_ctx();
+  void *r = ((void * (*)(uint32_t))nps5_kyty_entry(12))(a0);
+  return r ? (void *)(ctx->mem_base + (uintptr_t)r) : NULL;
 }
 int (*aps5_rt_sceAgcWaitRegMemPatchAddress)(void *, void *) = sceAgcWaitRegMemPatchAddress;
 static int kyty_raw_13(void *a0, void *a1) {
-    GuestContext *ctx = nps5_kyty_ctx();
-    (void)a0;
-    (void)a1;
-    return ((int (*)(void *, void *))nps5_kyty_entry(13))((void *)(uintptr_t)ctx->rdi, (void *)(uintptr_t)ctx->rsi);
+  GuestContext *ctx = nps5_kyty_ctx();
+  (void)a0;
+  (void)a1;
+  return ((int (*)(void *, void *))nps5_kyty_entry(13))((void *)(uintptr_t)ctx->rdi, (void *)(uintptr_t)ctx->rsi);
 }
 void * (*aps5_rt_sceAgcDcbAcquireMem)(void *, uint8_t, uint32_t, uint32_t, void *, uint64_t, uint32_t) = sceAgcDcbAcquireMem;
-static void *kyty_raw_14(void *a0, uint8_t a1, uint32_t a2, uint32_t a3, void *a4, uint64_t a5, uint32_t a6) {
-    GuestContext *ctx = nps5_kyty_ctx();
-    (void)a0;
-    (void)a4;
-    void *r = ((void *(*)(void *, uint8_t, uint32_t, uint32_t, void *, uint64_t, uint32_t))nps5_kyty_entry(14))(
-        (void *)(uintptr_t)ctx->rdi, a1, a2, a3, (void *)(uintptr_t)ctx->r8, a5, a6);
-    return r ? (void *)(ctx->mem_base + (uintptr_t)r) : NULL;
+static void * kyty_raw_14(void *a0, uint8_t a1, uint32_t a2, uint32_t a3, void *a4, uint64_t a5, uint32_t a6) {
+  GuestContext *ctx = nps5_kyty_ctx();
+  (void)a0;
+  (void)a4;
+  void *r = ((void * (*)(void *, uint8_t, uint32_t, uint32_t, void *, uint64_t, uint32_t))nps5_kyty_entry(14))((void *)(uintptr_t)ctx->rdi, a1, a2, a3, (void *)(uintptr_t)ctx->r8, a5, a6);
+  return r ? (void *)(ctx->mem_base + (uintptr_t)r) : NULL;
 }
 static int kyty_raw_15(int a0, uint64_t a1, uint64_t a2) {
-    return ((int (*)(int, uint64_t, uint64_t))nps5_kyty_entry(15))(a0, a1, a2);
+  return ((int (*)(int, uint64_t, uint64_t))nps5_kyty_entry(15))(a0, a1, a2);
 }
 int (*aps5_rt_sceAgcSetUcRegIndirectPatchSetAddress)(void *, void *) = sceAgcSetUcRegIndirectPatchSetAddress;
 static int kyty_raw_16(void *a0, void *a1) {
-    GuestContext *ctx = nps5_kyty_ctx();
-    (void)a0;
-    (void)a1;
-    return ((int (*)(void *, void *))nps5_kyty_entry(16))((void *)(uintptr_t)ctx->rdi, (void *)(uintptr_t)ctx->rsi);
+  GuestContext *ctx = nps5_kyty_ctx();
+  (void)a0;
+  (void)a1;
+  return ((int (*)(void *, void *))nps5_kyty_entry(16))((void *)(uintptr_t)ctx->rdi, (void *)(uintptr_t)ctx->rsi);
 }
 void * (*aps5_rt_sceAgcAcbPopMarker)(void *) = sceAgcAcbPopMarker;
-static void *kyty_raw_17(void *a0) {
-    GuestContext *ctx = nps5_kyty_ctx();
-    (void)a0;
-    void *r = ((void *(*)(void *))nps5_kyty_entry(17))((void *)(uintptr_t)ctx->rdi);
-    return r ? (void *)(ctx->mem_base + (uintptr_t)r) : NULL;
+static void * kyty_raw_17(void *a0) {
+  GuestContext *ctx = nps5_kyty_ctx();
+  (void)a0;
+  void *r = ((void * (*)(void *))nps5_kyty_entry(17))((void *)(uintptr_t)ctx->rdi);
+  return r ? (void *)(ctx->mem_base + (uintptr_t)r) : NULL;
 }
-int (*aps5_rt_sceAgcBranchPatchSetThenTarget_0300)(void *, uint8_t, void *,
-                                                   uint32_t) = sceAgcBranchPatchSetThenTarget_0300;
+int (*aps5_rt_sceAgcBranchPatchSetThenTarget_0300)(void *, uint8_t, void *, uint32_t) = sceAgcBranchPatchSetThenTarget_0300;
 static int kyty_raw_18(void *a0, uint8_t a1, void *a2, uint32_t a3) {
-    GuestContext *ctx = nps5_kyty_ctx();
-    (void)a0;
-    (void)a2;
-    return ((int (*)(void *, uint8_t, void *, uint32_t))nps5_kyty_entry(18))((void *)(uintptr_t)ctx->rdi, a1,
-                                                                             (void *)(uintptr_t)ctx->rdx, a3);
+  GuestContext *ctx = nps5_kyty_ctx();
+  (void)a0;
+  (void)a2;
+  return ((int (*)(void *, uint8_t, void *, uint32_t))nps5_kyty_entry(18))((void *)(uintptr_t)ctx->rdi, a1, (void *)(uintptr_t)ctx->rdx, a3);
 }
 void * (*aps5_rt_sceAgcDcbSetIndexCount)(void *, uint32_t) = sceAgcDcbSetIndexCount;
-static void *kyty_raw_19(void *a0, uint32_t a1) {
-    GuestContext *ctx = nps5_kyty_ctx();
-    (void)a0;
-    void *r = ((void *(*)(void *, uint32_t))nps5_kyty_entry(19))((void *)(uintptr_t)ctx->rdi, a1);
-    return r ? (void *)(ctx->mem_base + (uintptr_t)r) : NULL;
+static void * kyty_raw_19(void *a0, uint32_t a1) {
+  GuestContext *ctx = nps5_kyty_ctx();
+  (void)a0;
+  void *r = ((void * (*)(void *, uint32_t))nps5_kyty_entry(19))((void *)(uintptr_t)ctx->rdi, a1);
+  return r ? (void *)(ctx->mem_base + (uintptr_t)r) : NULL;
 }
 uint32_t (*aps5_rt_sceAgcCbDispatchGetSize)(void) = sceAgcCbDispatchGetSize;
-static uint32_t kyty_raw_20(void) { return ((uint32_t (*)(void))nps5_kyty_entry(20))(); }
+static uint32_t kyty_raw_20(void) {
+  return ((uint32_t (*)(void))nps5_kyty_entry(20))();
+}
 int (*aps5_rt_sceAgcDriverAgrSubmitDcb)(void *) = sceAgcDriverAgrSubmitDcb;
 static int kyty_raw_21(void *a0) {
-    GuestContext *ctx = nps5_kyty_ctx();
-    (void)a0;
-    return ((int (*)(void *))nps5_kyty_entry(21))((void *)(uintptr_t)ctx->rdi);
+  GuestContext *ctx = nps5_kyty_ctx();
+  (void)a0;
+  return ((int (*)(void *))nps5_kyty_entry(21))((void *)(uintptr_t)ctx->rdi);
 }
 void * (*aps5_rt_sceAgcDcbDrawIndexOffset)(void *, uint32_t, uint32_t, uint64_t) = sceAgcDcbDrawIndexOffset;
-static void *kyty_raw_22(void *a0, uint32_t a1, uint32_t a2, uint64_t a3) {
-    GuestContext *ctx = nps5_kyty_ctx();
-    (void)a0;
-    void *r =
-        ((void *(*)(void *, uint32_t, uint32_t, uint64_t))nps5_kyty_entry(22))((void *)(uintptr_t)ctx->rdi, a1, a2, a3);
-    return r ? (void *)(ctx->mem_base + (uintptr_t)r) : NULL;
+static void * kyty_raw_22(void *a0, uint32_t a1, uint32_t a2, uint64_t a3) {
+  GuestContext *ctx = nps5_kyty_ctx();
+  (void)a0;
+  void *r = ((void * (*)(void *, uint32_t, uint32_t, uint64_t))nps5_kyty_entry(22))((void *)(uintptr_t)ctx->rdi, a1, a2, a3);
+  return r ? (void *)(ctx->mem_base + (uintptr_t)r) : NULL;
 }
 int (*aps5_rt_sceAgcGetIsTrinityMode)(void *) = sceAgcGetIsTrinityMode;
 static int kyty_raw_23(void *a0) {
-    GuestContext *ctx = nps5_kyty_ctx();
-    (void)a0;
-    return ((int (*)(void *))nps5_kyty_entry(23))((void *)(uintptr_t)ctx->rdi);
+  GuestContext *ctx = nps5_kyty_ctx();
+  (void)a0;
+  return ((int (*)(void *))nps5_kyty_entry(23))((void *)(uintptr_t)ctx->rdi);
 }
-static int kyty_raw_24(int a0, int a1) { return ((int (*)(int, int))nps5_kyty_entry(24))(a0, a1); }
+static int kyty_raw_24(int a0, int a1) {
+  return ((int (*)(int, int))nps5_kyty_entry(24))(a0, a1);
+}
 void * (*aps5_rt_sceAgcDcbDispatchIndirect)(void *, uint32_t, uint32_t) = sceAgcDcbDispatchIndirect;
-static void *kyty_raw_25(void *a0, uint32_t a1, uint32_t a2) {
-    GuestContext *ctx = nps5_kyty_ctx();
-    (void)a0;
-    void *r = ((void *(*)(void *, uint32_t, uint32_t))nps5_kyty_entry(25))((void *)(uintptr_t)ctx->rdi, a1, a2);
-    return r ? (void *)(ctx->mem_base + (uintptr_t)r) : NULL;
+static void * kyty_raw_25(void *a0, uint32_t a1, uint32_t a2) {
+  GuestContext *ctx = nps5_kyty_ctx();
+  (void)a0;
+  void *r = ((void * (*)(void *, uint32_t, uint32_t))nps5_kyty_entry(25))((void *)(uintptr_t)ctx->rdi, a1, a2);
+  return r ? (void *)(ctx->mem_base + (uintptr_t)r) : NULL;
 }
 int (*aps5_rt_sceAgcCreatePrimState)(void *, void *, void *, void *, uint32_t) = sceAgcCreatePrimState;
 static int kyty_raw_26(void *a0, void *a1, void *a2, void *a3, uint32_t a4) {
-    GuestContext *ctx = nps5_kyty_ctx();
-    (void)a0;
-    (void)a1;
-    (void)a2;
-    (void)a3;
-    return ((int (*)(void *, void *, void *, void *, uint32_t))nps5_kyty_entry(26))(
-        (void *)(uintptr_t)ctx->rdi, (void *)(uintptr_t)ctx->rsi, (void *)(uintptr_t)ctx->rdx,
-        (void *)(uintptr_t)ctx->rcx, a4);
+  GuestContext *ctx = nps5_kyty_ctx();
+  (void)a0;
+  (void)a1;
+  (void)a2;
+  (void)a3;
+  return ((int (*)(void *, void *, void *, void *, uint32_t))nps5_kyty_entry(26))((void *)(uintptr_t)ctx->rdi, (void *)(uintptr_t)ctx->rsi, (void *)(uintptr_t)ctx->rdx, (void *)(uintptr_t)ctx->rcx, a4);
 }
 int (*aps5_rt_sceAgcDriverDeleteEqEvent)(int64_t, int) = sceAgcDriverDeleteEqEvent;
-static int kyty_raw_27(int64_t a0, int a1) { return ((int (*)(int64_t, int))nps5_kyty_entry(27))(a0, a1); }
+static int kyty_raw_27(int64_t a0, int a1) {
+  return ((int (*)(int64_t, int))nps5_kyty_entry(27))(a0, a1);
+}
 static int kyty_raw_28(void *a0, float a1, uint32_t a2) {
-    GuestContext *ctx = nps5_kyty_ctx();
-    (void)a0;
-    return ((int (*)(void *, float, uint32_t))nps5_kyty_entry(28))((void *)(uintptr_t)ctx->rdi, a1, a2);
+  GuestContext *ctx = nps5_kyty_ctx();
+  (void)a0;
+  return ((int (*)(void *, float, uint32_t))nps5_kyty_entry(28))((void *)(uintptr_t)ctx->rdi, a1, a2);
 }
 void * (*aps5_rt_sceAgcAcbRewind)(void *, uint32_t) = sceAgcAcbRewind;
-static void *kyty_raw_29(void *a0, uint32_t a1) {
-    GuestContext *ctx = nps5_kyty_ctx();
-    (void)a0;
-    void *r = ((void *(*)(void *, uint32_t))nps5_kyty_entry(29))((void *)(uintptr_t)ctx->rdi, a1);
-    return r ? (void *)(ctx->mem_base + (uintptr_t)r) : NULL;
+static void * kyty_raw_29(void *a0, uint32_t a1) {
+  GuestContext *ctx = nps5_kyty_ctx();
+  (void)a0;
+  void *r = ((void * (*)(void *, uint32_t))nps5_kyty_entry(29))((void *)(uintptr_t)ctx->rdi, a1);
+  return r ? (void *)(ctx->mem_base + (uintptr_t)r) : NULL;
 }
 uint32_t (*aps5_rt_sceAgcDcbSetCxRegistersIndirectGetSize)(uint32_t) = sceAgcDcbSetCxRegistersIndirectGetSize;
-static uint32_t kyty_raw_30(uint32_t a0) { return ((uint32_t (*)(uint32_t))nps5_kyty_entry(30))(a0); }
-void *(*aps5_rt_sceAgcDcbSetIndexSize)(void *, uint8_t, uint8_t) = sceAgcDcbSetIndexSize;
-static void *kyty_raw_31(void *a0, uint8_t a1, uint8_t a2) {
-    GuestContext *ctx = nps5_kyty_ctx();
-    (void)a0;
-    void *r = ((void *(*)(void *, uint8_t, uint8_t))nps5_kyty_entry(31))((void *)(uintptr_t)ctx->rdi, a1, a2);
-    return r ? (void *)(ctx->mem_base + (uintptr_t)r) : NULL;
+static uint32_t kyty_raw_30(uint32_t a0) {
+  return ((uint32_t (*)(uint32_t))nps5_kyty_entry(30))(a0);
 }
-void *(*aps5_rt_sceAgcAcbWaitUntilSafeForRendering)(void *, uint32_t, uint32_t) = sceAgcAcbWaitUntilSafeForRendering;
-static void *kyty_raw_32(void *a0, uint32_t a1, uint32_t a2) {
-    GuestContext *ctx = nps5_kyty_ctx();
-    (void)a0;
-    void *r = ((void *(*)(void *, uint32_t, uint32_t))nps5_kyty_entry(32))((void *)(uintptr_t)ctx->rdi, a1, a2);
-    return r ? (void *)(ctx->mem_base + (uintptr_t)r) : NULL;
+void * (*aps5_rt_sceAgcDcbSetIndexSize)(void *, uint8_t, uint8_t) = sceAgcDcbSetIndexSize;
+static void * kyty_raw_31(void *a0, uint8_t a1, uint8_t a2) {
+  GuestContext *ctx = nps5_kyty_ctx();
+  (void)a0;
+  void *r = ((void * (*)(void *, uint8_t, uint8_t))nps5_kyty_entry(31))((void *)(uintptr_t)ctx->rdi, a1, a2);
+  return r ? (void *)(ctx->mem_base + (uintptr_t)r) : NULL;
+}
+void * (*aps5_rt_sceAgcAcbWaitUntilSafeForRendering)(void *, uint32_t, uint32_t) = sceAgcAcbWaitUntilSafeForRendering;
+static void * kyty_raw_32(void *a0, uint32_t a1, uint32_t a2) {
+  GuestContext *ctx = nps5_kyty_ctx();
+  (void)a0;
+  void *r = ((void * (*)(void *, uint32_t, uint32_t))nps5_kyty_entry(32))((void *)(uintptr_t)ctx->rdi, a1, a2);
+  return r ? (void *)(ctx->mem_base + (uintptr_t)r) : NULL;
 }
 void * (*aps5_rt_sceAgcDcbPopMarker)(void *) = sceAgcDcbPopMarker;
-static void *kyty_raw_33(void *a0) {
-    GuestContext *ctx = nps5_kyty_ctx();
-    (void)a0;
-    void *r = ((void *(*)(void *))nps5_kyty_entry(33))((void *)(uintptr_t)ctx->rdi);
-    return r ? (void *)(ctx->mem_base + (uintptr_t)r) : NULL;
+static void * kyty_raw_33(void *a0) {
+  GuestContext *ctx = nps5_kyty_ctx();
+  (void)a0;
+  void *r = ((void * (*)(void *))nps5_kyty_entry(33))((void *)(uintptr_t)ctx->rdi);
+  return r ? (void *)(ctx->mem_base + (uintptr_t)r) : NULL;
 }
 int (*aps5_rt_sceAgcCreateInterpolantMapping_0100)(void *, void *, void *) = sceAgcCreateInterpolantMapping_0100;
 static int kyty_raw_34(void *a0, void *a1, void *a2) {
-    GuestContext *ctx = nps5_kyty_ctx();
-    (void)a0;
-    (void)a1;
-    (void)a2;
-    return ((int (*)(void *, void *, void *))nps5_kyty_entry(34))(
-        (void *)(uintptr_t)ctx->rdi, (void *)(uintptr_t)ctx->rsi, (void *)(uintptr_t)ctx->rdx);
+  GuestContext *ctx = nps5_kyty_ctx();
+  (void)a0;
+  (void)a1;
+  (void)a2;
+  return ((int (*)(void *, void *, void *))nps5_kyty_entry(34))((void *)(uintptr_t)ctx->rdi, (void *)(uintptr_t)ctx->rsi, (void *)(uintptr_t)ctx->rdx);
 }
 static int kyty_raw_35(int64_t a0, int a1, void *a2) {
-    GuestContext *ctx = nps5_kyty_ctx();
-    (void)a2;
-    return ((int (*)(int64_t, int, void *))nps5_kyty_entry(35))(a0, a1, (void *)(uintptr_t)ctx->rdx);
+  GuestContext *ctx = nps5_kyty_ctx();
+  (void)a2;
+  return ((int (*)(int64_t, int, void *))nps5_kyty_entry(35))(a0, a1, (void *)(uintptr_t)ctx->rdx);
 }
 static int kyty_raw_36(int a0, int a1, void *a2, void *a3) {
-    GuestContext *ctx = nps5_kyty_ctx();
-    (void)a2;
-    (void)a3;
-    return ((int (*)(int, int, void *, void *))nps5_kyty_entry(36))(a0, a1, (void *)(uintptr_t)ctx->rdx,
-                                                                    (void *)(uintptr_t)ctx->rcx);
+  GuestContext *ctx = nps5_kyty_ctx();
+  (void)a2;
+  (void)a3;
+  return ((int (*)(int, int, void *, void *))nps5_kyty_entry(36))(a0, a1, (void *)(uintptr_t)ctx->rdx, (void *)(uintptr_t)ctx->rcx);
+}
+int (*aps5_rt_sceAgcJumpPatchSetTarget_0300)(void *, uint64_t, void *, uint32_t) = sceAgcJumpPatchSetTarget_0300;
+static int kyty_raw_37(void *a0, uint64_t a1, void *a2, uint32_t a3) {
+  GuestContext *ctx = nps5_kyty_ctx();
+  (void)a0;
+  (void)a2;
+  return ((int (*)(void *, uint64_t, void *, uint32_t))nps5_kyty_entry(37))((void *)(uintptr_t)ctx->rdi, a1, (void *)(uintptr_t)ctx->rdx, a3);
 }
 int (*aps5_rt_sceAgcDmaDataPatchSetDstAddressOrOffset)(void *, uint64_t) = sceAgcDmaDataPatchSetDstAddressOrOffset;
-static int kyty_raw_37(void *a0, uint64_t a1) {
-    GuestContext *ctx = nps5_kyty_ctx();
-    (void)a0;
-    return ((int (*)(void *, uint64_t))nps5_kyty_entry(37))((void *)(uintptr_t)ctx->rdi, a1);
+static int kyty_raw_38(void *a0, uint64_t a1) {
+  GuestContext *ctx = nps5_kyty_ctx();
+  (void)a0;
+  return ((int (*)(void *, uint64_t))nps5_kyty_entry(38))((void *)(uintptr_t)ctx->rdi, a1);
 }
 void * (*aps5_rt_sceAgcAcbResetQueue)(void *, uint32_t, uint32_t) = sceAgcAcbResetQueue;
-static void *kyty_raw_38(void *a0, uint32_t a1, uint32_t a2) {
-    GuestContext *ctx = nps5_kyty_ctx();
-    (void)a0;
-    void *r = ((void *(*)(void *, uint32_t, uint32_t))nps5_kyty_entry(38))((void *)(uintptr_t)ctx->rdi, a1, a2);
-    return r ? (void *)(ctx->mem_base + (uintptr_t)r) : NULL;
+static void * kyty_raw_39(void *a0, uint32_t a1, uint32_t a2) {
+  GuestContext *ctx = nps5_kyty_ctx();
+  (void)a0;
+  void *r = ((void * (*)(void *, uint32_t, uint32_t))nps5_kyty_entry(39))((void *)(uintptr_t)ctx->rdi, a1, a2);
+  return r ? (void *)(ctx->mem_base + (uintptr_t)r) : NULL;
 }
-void *(*aps5_rt_sceAgcSetNop)(void *, uint32_t) = sceAgcSetNop;
-static void *kyty_raw_39(void *a0, uint32_t a1) {
-    GuestContext *ctx = nps5_kyty_ctx();
-    (void)a0;
-    void *r = ((void *(*)(void *, uint32_t))nps5_kyty_entry(39))((void *)(uintptr_t)ctx->rdi, a1);
-    return r ? (void *)(ctx->mem_base + (uintptr_t)r) : NULL;
+void * (*aps5_rt_sceAgcSetNop)(void *, uint32_t) = sceAgcSetNop;
+static void * kyty_raw_40(void *a0, uint32_t a1) {
+  GuestContext *ctx = nps5_kyty_ctx();
+  (void)a0;
+  void *r = ((void * (*)(void *, uint32_t))nps5_kyty_entry(40))((void *)(uintptr_t)ctx->rdi, a1);
+  return r ? (void *)(ctx->mem_base + (uintptr_t)r) : NULL;
 }
 void * (*aps5_rt_sceAgcAcbAcquireMem)(void *, uint32_t, void *, uint64_t, uint32_t) = sceAgcAcbAcquireMem;
-static void *kyty_raw_40(void *a0, uint32_t a1, void *a2, uint64_t a3, uint32_t a4) {
-    GuestContext *ctx = nps5_kyty_ctx();
-    (void)a0;
-    (void)a2;
-    void *r = ((void *(*)(void *, uint32_t, void *, uint64_t, uint32_t))nps5_kyty_entry(40))(
-        (void *)(uintptr_t)ctx->rdi, a1, (void *)(uintptr_t)ctx->rdx, a3, a4);
-    return r ? (void *)(ctx->mem_base + (uintptr_t)r) : NULL;
+static void * kyty_raw_41(void *a0, uint32_t a1, void *a2, uint64_t a3, uint32_t a4) {
+  GuestContext *ctx = nps5_kyty_ctx();
+  (void)a0;
+  (void)a2;
+  void *r = ((void * (*)(void *, uint32_t, void *, uint64_t, uint32_t))nps5_kyty_entry(41))((void *)(uintptr_t)ctx->rdi, a1, (void *)(uintptr_t)ctx->rdx, a3, a4);
+  return r ? (void *)(ctx->mem_base + (uintptr_t)r) : NULL;
+}
+uint32_t (*aps5_rt_sceAgcGetPacketSize)(void *) = sceAgcGetPacketSize;
+static uint32_t kyty_raw_42(void *a0) {
+  GuestContext *ctx = nps5_kyty_ctx();
+  (void)a0;
+  return ((uint32_t (*)(void *))nps5_kyty_entry(42))((void *)(uintptr_t)ctx->rdi);
 }
 void * (*aps5_rt_sceAgcCbNop_nid_postfix)(void *, uint32_t) = sceAgcCbNop_nid_postfix;
-static void *kyty_raw_41(void *a0, uint32_t a1) {
-    GuestContext *ctx = nps5_kyty_ctx();
-    (void)a0;
-    void *r = ((void *(*)(void *, uint32_t))nps5_kyty_entry(41))((void *)(uintptr_t)ctx->rdi, a1);
-    return r ? (void *)(ctx->mem_base + (uintptr_t)r) : NULL;
+static void * kyty_raw_43(void *a0, uint32_t a1) {
+  GuestContext *ctx = nps5_kyty_ctx();
+  (void)a0;
+  void *r = ((void * (*)(void *, uint32_t))nps5_kyty_entry(43))((void *)(uintptr_t)ctx->rdi, a1);
+  return r ? (void *)(ctx->mem_base + (uintptr_t)r) : NULL;
 }
 int (*aps5_rt_sceAgcDriverSetHsOffchipParam)(uint16_t, uint16_t) = sceAgcDriverSetHsOffchipParam;
-static int kyty_raw_42(uint16_t a0, uint16_t a1) { return ((int (*)(uint16_t, uint16_t))nps5_kyty_entry(42))(a0, a1); }
-static int kyty_raw_43(int a0, int a1, int a2) { return ((int (*)(int, int, int))nps5_kyty_entry(43))(a0, a1, a2); }
+static int kyty_raw_44(uint16_t a0, uint16_t a1) {
+  return ((int (*)(uint16_t, uint16_t))nps5_kyty_entry(44))(a0, a1);
+}
+static int kyty_raw_45(int a0, int a1, int a2) {
+  return ((int (*)(int, int, int))nps5_kyty_entry(45))(a0, a1, a2);
+}
 void * (*aps5_rt_sceAgcDcbWaitUntilSafeForRendering)(void *, uint32_t, uint32_t) = sceAgcDcbWaitUntilSafeForRendering;
-static void *kyty_raw_44(void *a0, uint32_t a1, uint32_t a2) {
-    GuestContext *ctx = nps5_kyty_ctx();
-    (void)a0;
-    void *r = ((void *(*)(void *, uint32_t, uint32_t))nps5_kyty_entry(44))((void *)(uintptr_t)ctx->rdi, a1, a2);
-    return r ? (void *)(ctx->mem_base + (uintptr_t)r) : NULL;
+static void * kyty_raw_46(void *a0, uint32_t a1, uint32_t a2) {
+  GuestContext *ctx = nps5_kyty_ctx();
+  (void)a0;
+  void *r = ((void * (*)(void *, uint32_t, uint32_t))nps5_kyty_entry(46))((void *)(uintptr_t)ctx->rdi, a1, a2);
+  return r ? (void *)(ctx->mem_base + (uintptr_t)r) : NULL;
 }
-static int kyty_raw_45(int a0, int a1) { return ((int (*)(int, int))nps5_kyty_entry(45))(a0, a1); }
-static int kyty_raw_46(int a0, uint64_t a1, void *a2, void *a3, uint64_t a4) {
-    GuestContext *ctx = nps5_kyty_ctx();
-    (void)a2;
-    (void)a3;
-    return ((int (*)(int, uint64_t, void *, void *, uint64_t))nps5_kyty_entry(46))(a0, a1, (void *)(uintptr_t)ctx->rdx,
-                                                                                   (void *)(uintptr_t)ctx->rcx, a4);
+static int kyty_raw_47(int a0, int a1) {
+  return ((int (*)(int, int))nps5_kyty_entry(47))(a0, a1);
 }
-static void kyty_raw_47(void *a0, uint64_t a1, uint32_t a2, uint32_t a3, uint32_t a4, uint64_t a5, uint32_t a6,
-                        uint64_t a7) {
-    GuestContext *ctx = nps5_kyty_ctx();
-    (void)a0;
-    ((void (*)(void *, uint64_t, uint32_t, uint32_t, uint32_t, uint64_t, uint32_t, uint64_t))nps5_kyty_entry(47))(
-        (void *)(uintptr_t)ctx->rdi, a1, a2, a3, a4, a5, a6, a7);
+static int kyty_raw_48(int a0, uint64_t a1, void *a2, void *a3, uint64_t a4) {
+  GuestContext *ctx = nps5_kyty_ctx();
+  (void)a2;
+  (void)a3;
+  return ((int (*)(int, uint64_t, void *, void *, uint64_t))nps5_kyty_entry(48))(a0, a1, (void *)(uintptr_t)ctx->rdx, (void *)(uintptr_t)ctx->rcx, a4);
+}
+static void kyty_raw_49(void *a0, uint64_t a1, uint32_t a2, uint32_t a3, uint32_t a4, uint64_t a5, uint32_t a6, uint64_t a7) {
+  GuestContext *ctx = nps5_kyty_ctx();
+  (void)a0;
+  ((void (*)(void *, uint64_t, uint32_t, uint32_t, uint32_t, uint64_t, uint32_t, uint64_t))nps5_kyty_entry(49))((void *)(uintptr_t)ctx->rdi, a1, a2, a3, a4, a5, a6, a7);
 }
 int (*aps5_rt_sceAgcSetShRegIndirectPatchSetAddress)(void *, void *) = sceAgcSetShRegIndirectPatchSetAddress;
-static int kyty_raw_48(void *a0, void *a1) {
-    GuestContext *ctx = nps5_kyty_ctx();
-    (void)a0;
-    (void)a1;
-    return ((int (*)(void *, void *))nps5_kyty_entry(48))((void *)(uintptr_t)ctx->rdi, (void *)(uintptr_t)ctx->rsi);
+static int kyty_raw_50(void *a0, void *a1) {
+  GuestContext *ctx = nps5_kyty_ctx();
+  (void)a0;
+  (void)a1;
+  return ((int (*)(void *, void *))nps5_kyty_entry(50))((void *)(uintptr_t)ctx->rdi, (void *)(uintptr_t)ctx->rsi);
 }
 void * (*aps5_rt_sceAgcDcbSetBaseIndirectArgs)(void *, uint32_t, void *) = sceAgcDcbSetBaseIndirectArgs;
-static void *kyty_raw_49(void *a0, uint32_t a1, void *a2) {
-    GuestContext *ctx = nps5_kyty_ctx();
-    (void)a0;
-    (void)a2;
-    void *r = ((void *(*)(void *, uint32_t, void *))nps5_kyty_entry(49))((void *)(uintptr_t)ctx->rdi, a1,
-                                                                         (void *)(uintptr_t)ctx->rdx);
-    return r ? (void *)(ctx->mem_base + (uintptr_t)r) : NULL;
+static void * kyty_raw_51(void *a0, uint32_t a1, void *a2) {
+  GuestContext *ctx = nps5_kyty_ctx();
+  (void)a0;
+  (void)a2;
+  void *r = ((void * (*)(void *, uint32_t, void *))nps5_kyty_entry(51))((void *)(uintptr_t)ctx->rdi, a1, (void *)(uintptr_t)ctx->rdx);
+  return r ? (void *)(ctx->mem_base + (uintptr_t)r) : NULL;
 }
-static int kyty_raw_50(int a0, void *a1) {
-    GuestContext *ctx = nps5_kyty_ctx();
-    (void)a1;
-    return ((int (*)(int, void *))nps5_kyty_entry(50))(a0, (void *)(uintptr_t)ctx->rsi);
+static int kyty_raw_52(int a0, void *a1) {
+  GuestContext *ctx = nps5_kyty_ctx();
+  (void)a1;
+  return ((int (*)(int, void *))nps5_kyty_entry(52))(a0, (void *)(uintptr_t)ctx->rsi);
 }
-static int kyty_raw_51(int a0) { return ((int (*)(int))nps5_kyty_entry(51))(a0); }
+static int kyty_raw_53(int a0) {
+  return ((int (*)(int))nps5_kyty_entry(53))(a0);
+}
 int (*aps5_rt_sceAgcDebugRaiseException)(uint32_t) = sceAgcDebugRaiseException;
-static int kyty_raw_52(uint32_t a0) { return ((int (*)(uint32_t))nps5_kyty_entry(52))(a0); }
+static int kyty_raw_54(uint32_t a0) {
+  return ((int (*)(uint32_t))nps5_kyty_entry(54))(a0);
+}
 void * (*aps5_rt_sceAgcDcbResetQueue)(void *, uint32_t, uint32_t) = sceAgcDcbResetQueue;
-static void *kyty_raw_53(void *a0, uint32_t a1, uint32_t a2) {
-    GuestContext *ctx = nps5_kyty_ctx();
-    (void)a0;
-    void *r = ((void *(*)(void *, uint32_t, uint32_t))nps5_kyty_entry(53))((void *)(uintptr_t)ctx->rdi, a1, a2);
-    return r ? (void *)(ctx->mem_base + (uintptr_t)r) : NULL;
+static void * kyty_raw_55(void *a0, uint32_t a1, uint32_t a2) {
+  GuestContext *ctx = nps5_kyty_ctx();
+  (void)a0;
+  void *r = ((void * (*)(void *, uint32_t, uint32_t))nps5_kyty_entry(55))((void *)(uintptr_t)ctx->rdi, a1, a2);
+  return r ? (void *)(ctx->mem_base + (uintptr_t)r) : NULL;
 }
-static int kyty_raw_54(void *a0) {
-    GuestContext *ctx = nps5_kyty_ctx();
-    (void)a0;
-    return ((int (*)(void *))nps5_kyty_entry(54))((void *)(uintptr_t)ctx->rdi);
+static int kyty_raw_56(void *a0) {
+  GuestContext *ctx = nps5_kyty_ctx();
+  (void)a0;
+  return ((int (*)(void *))nps5_kyty_entry(56))((void *)(uintptr_t)ctx->rdi);
 }
-static int kyty_raw_55(int a0, int a1, int a2, int64_t a3) {
-    return ((int (*)(int, int, int, int64_t))nps5_kyty_entry(55))(a0, a1, a2, a3);
+static int kyty_raw_57(int a0, int a1, int a2, int64_t a3) {
+  return ((int (*)(int, int, int, int64_t))nps5_kyty_entry(57))(a0, a1, a2, a3);
 }
 uint32_t (*aps5_rt_sceAgcDcbSetUcRegistersIndirectGetSize)(uint32_t) = sceAgcDcbSetUcRegistersIndirectGetSize;
-static uint32_t kyty_raw_56(uint32_t a0) { return ((uint32_t (*)(uint32_t))nps5_kyty_entry(56))(a0); }
+static uint32_t kyty_raw_58(uint32_t a0) {
+  return ((uint32_t (*)(uint32_t))nps5_kyty_entry(58))(a0);
+}
 void * (*aps5_rt_sceAgcCbSetShRegistersDirect)(void *, void *, uint32_t) = sceAgcCbSetShRegistersDirect;
-static void *kyty_raw_57(void *a0, void *a1, uint32_t a2) {
-    GuestContext *ctx = nps5_kyty_ctx();
-    (void)a0;
-    (void)a1;
-    void *r = ((void *(*)(void *, void *, uint32_t))nps5_kyty_entry(57))((void *)(uintptr_t)ctx->rdi,
-                                                                         (void *)(uintptr_t)ctx->rsi, a2);
-    return r ? (void *)(ctx->mem_base + (uintptr_t)r) : NULL;
+static void * kyty_raw_59(void *a0, void *a1, uint32_t a2) {
+  GuestContext *ctx = nps5_kyty_ctx();
+  (void)a0;
+  (void)a1;
+  void *r = ((void * (*)(void *, void *, uint32_t))nps5_kyty_entry(59))((void *)(uintptr_t)ctx->rdi, (void *)(uintptr_t)ctx->rsi, a2);
+  return r ? (void *)(ctx->mem_base + (uintptr_t)r) : NULL;
 }
 int (*aps5_rt_sceAgcDriverSubmitDcb)(void *) = sceAgcDriverSubmitDcb;
-static int kyty_raw_58(void *a0) {
-    GuestContext *ctx = nps5_kyty_ctx();
-    (void)a0;
-    return ((int (*)(void *))nps5_kyty_entry(58))((void *)(uintptr_t)ctx->rdi);
+static int kyty_raw_60(void *a0) {
+  GuestContext *ctx = nps5_kyty_ctx();
+  (void)a0;
+  return ((int (*)(void *))nps5_kyty_entry(60))((void *)(uintptr_t)ctx->rdi);
 }
-static int kyty_raw_59(int a0, int a1, int a2, void *a3) {
-    GuestContext *ctx = nps5_kyty_ctx();
-    (void)a3;
-    return ((int (*)(int, int, int, void *))nps5_kyty_entry(59))(a0, a1, a2, (void *)(uintptr_t)ctx->rcx);
+static int kyty_raw_61(int a0, int a1, int a2, void *a3) {
+  GuestContext *ctx = nps5_kyty_ctx();
+  (void)a3;
+  return ((int (*)(int, int, int, void *))nps5_kyty_entry(61))(a0, a1, a2, (void *)(uintptr_t)ctx->rcx);
 }
 int (*aps5_rt_sceAgcGetDataPacketPayloadAddress_0090)(void *, void *, int) = sceAgcGetDataPacketPayloadAddress_0090;
-static int kyty_raw_60(void *a0, void *a1, int a2) {
-    GuestContext *ctx = nps5_kyty_ctx();
-    (void)a0;
-    (void)a1;
-    return ((int (*)(void *, void *, int))nps5_kyty_entry(60))((void *)(uintptr_t)ctx->rdi, (void *)(uintptr_t)ctx->rsi,
-                                                               a2);
+static int kyty_raw_62(void *a0, void *a1, int a2) {
+  GuestContext *ctx = nps5_kyty_ctx();
+  (void)a0;
+  (void)a1;
+  return ((int (*)(void *, void *, int))nps5_kyty_entry(62))((void *)(uintptr_t)ctx->rdi, (void *)(uintptr_t)ctx->rsi, a2);
 }
 void * (*aps5_rt_sceAgcDcbWaitRegMem)(void *, uint8_t, uint8_t, uint8_t, uint8_t, void *, uint64_t, uint64_t, uint32_t) = sceAgcDcbWaitRegMem;
-static void *kyty_raw_61(void *a0, uint8_t a1, uint8_t a2, uint8_t a3, uint8_t a4, void *a5, uint64_t a6, uint64_t a7,
-                         uint32_t a8) {
-    GuestContext *ctx = nps5_kyty_ctx();
-    (void)a0;
-    (void)a5;
-    void *r =
-        ((void *(*)(void *, uint8_t, uint8_t, uint8_t, uint8_t, void *, uint64_t, uint64_t, uint32_t))nps5_kyty_entry(
-            61))((void *)(uintptr_t)ctx->rdi, a1, a2, a3, a4, (void *)(uintptr_t)ctx->r9, a6, a7, a8);
-    return r ? (void *)(ctx->mem_base + (uintptr_t)r) : NULL;
+static void * kyty_raw_63(void *a0, uint8_t a1, uint8_t a2, uint8_t a3, uint8_t a4, void *a5, uint64_t a6, uint64_t a7, uint32_t a8) {
+  GuestContext *ctx = nps5_kyty_ctx();
+  (void)a0;
+  (void)a5;
+  void *r = ((void * (*)(void *, uint8_t, uint8_t, uint8_t, uint8_t, void *, uint64_t, uint64_t, uint32_t))nps5_kyty_entry(63))((void *)(uintptr_t)ctx->rdi, a1, a2, a3, a4, (void *)(uintptr_t)ctx->r9, a6, a7, a8);
+  return r ? (void *)(ctx->mem_base + (uintptr_t)r) : NULL;
 }
 int (*aps5_rt_sceAgcDriverRegisterResource)(void *, uint32_t, uint64_t, size_t, void *, uint32_t, uint64_t) = sceAgcDriverRegisterResource;
-static int kyty_raw_62(void *a0, uint32_t a1, uint64_t a2, size_t a3, void *a4, uint32_t a5, uint64_t a6) {
-    GuestContext *ctx = nps5_kyty_ctx();
-    (void)a0;
-    (void)a4;
-    return ((int (*)(void *, uint32_t, uint64_t, size_t, void *, uint32_t, uint64_t))nps5_kyty_entry(62))(
-        (void *)(uintptr_t)ctx->rdi, a1, a2, a3, (void *)(uintptr_t)ctx->r8, a5, a6);
+static int kyty_raw_64(void *a0, uint32_t a1, uint64_t a2, size_t a3, void *a4, uint32_t a5, uint64_t a6) {
+  GuestContext *ctx = nps5_kyty_ctx();
+  (void)a0;
+  (void)a4;
+  return ((int (*)(void *, uint32_t, uint64_t, size_t, void *, uint32_t, uint64_t))nps5_kyty_entry(64))((void *)(uintptr_t)ctx->rdi, a1, a2, a3, (void *)(uintptr_t)ctx->r8, a5, a6);
 }
 void * (*aps5_rt_sceAgcDcbDmaData)(void *, uint8_t, uint8_t, uint8_t, uint64_t, uint8_t, uint8_t, uint64_t, uint32_t, uint8_t, uint8_t, uint8_t) = sceAgcDcbDmaData;
-static void *kyty_raw_63(void *a0, uint8_t a1, uint8_t a2, uint8_t a3, uint64_t a4, uint8_t a5, uint8_t a6, uint64_t a7,
-                         uint32_t a8, uint8_t a9, uint8_t a10, uint8_t a11) {
-    GuestContext *ctx = nps5_kyty_ctx();
-    (void)a0;
-    void *r = ((void *(*)(void *, uint8_t, uint8_t, uint8_t, uint64_t, uint8_t, uint8_t, uint64_t, uint32_t, uint8_t,
-                          uint8_t, uint8_t))nps5_kyty_entry(63))((void *)(uintptr_t)ctx->rdi, a1, a2, a3, a4, a5, a6,
-                                                                 a7, a8, a9, a10, a11);
-    return r ? (void *)(ctx->mem_base + (uintptr_t)r) : NULL;
+static void * kyty_raw_65(void *a0, uint8_t a1, uint8_t a2, uint8_t a3, uint64_t a4, uint8_t a5, uint8_t a6, uint64_t a7, uint32_t a8, uint8_t a9, uint8_t a10, uint8_t a11) {
+  GuestContext *ctx = nps5_kyty_ctx();
+  (void)a0;
+  void *r = ((void * (*)(void *, uint8_t, uint8_t, uint8_t, uint64_t, uint8_t, uint8_t, uint64_t, uint32_t, uint8_t, uint8_t, uint8_t))nps5_kyty_entry(65))((void *)(uintptr_t)ctx->rdi, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11);
+  return r ? (void *)(ctx->mem_base + (uintptr_t)r) : NULL;
 }
 int (*aps5_rt_sceAgcDriverRegisterOwner)(void *, void *) = sceAgcDriverRegisterOwner;
-static int kyty_raw_64(void *a0, void *a1) {
-    GuestContext *ctx = nps5_kyty_ctx();
-    (void)a0;
-    (void)a1;
-    return ((int (*)(void *, void *))nps5_kyty_entry(64))((void *)(uintptr_t)ctx->rdi, (void *)(uintptr_t)ctx->rsi);
+static int kyty_raw_66(void *a0, void *a1) {
+  GuestContext *ctx = nps5_kyty_ctx();
+  (void)a0;
+  (void)a1;
+  return ((int (*)(void *, void *))nps5_kyty_entry(66))((void *)(uintptr_t)ctx->rdi, (void *)(uintptr_t)ctx->rsi);
 }
 int (*aps5_rt_sceAgcDriverSetTFRing)(uint64_t, uint32_t) = sceAgcDriverSetTFRing;
-static int kyty_raw_65(uint64_t a0, uint32_t a1) { return ((int (*)(uint64_t, uint32_t))nps5_kyty_entry(65))(a0, a1); }
-static int kyty_raw_66(int64_t a0, int a1, void *a2) {
-    GuestContext *ctx = nps5_kyty_ctx();
-    (void)a2;
-    return ((int (*)(int64_t, int, void *))nps5_kyty_entry(66))(a0, a1, (void *)(uintptr_t)ctx->rdx);
+static int kyty_raw_67(uint64_t a0, uint32_t a1) {
+  return ((int (*)(uint64_t, uint32_t))nps5_kyty_entry(67))(a0, a1);
+}
+static int kyty_raw_68(int64_t a0, int a1, void *a2) {
+  GuestContext *ctx = nps5_kyty_ctx();
+  (void)a2;
+  return ((int (*)(int64_t, int, void *))nps5_kyty_entry(68))(a0, a1, (void *)(uintptr_t)ctx->rdx);
+}
+int (*aps5_rt_sceAgcUpdatePrimState)(void *, void *, uint32_t) = sceAgcUpdatePrimState;
+static int kyty_raw_69(void *a0, void *a1, uint32_t a2) {
+  GuestContext *ctx = nps5_kyty_ctx();
+  (void)a0;
+  (void)a1;
+  return ((int (*)(void *, void *, uint32_t))nps5_kyty_entry(69))((void *)(uintptr_t)ctx->rdi, (void *)(uintptr_t)ctx->rsi, a2);
 }
 void * (*aps5_rt_sceAgcDcbSetFlip)(void *, uint32_t, int32_t, uint32_t, int64_t) = sceAgcDcbSetFlip;
-static void *kyty_raw_67(void *a0, uint32_t a1, int32_t a2, uint32_t a3, int64_t a4) {
-    GuestContext *ctx = nps5_kyty_ctx();
-    (void)a0;
-    void *r = ((void *(*)(void *, uint32_t, int32_t, uint32_t, int64_t))nps5_kyty_entry(67))(
-        (void *)(uintptr_t)ctx->rdi, a1, a2, a3, a4);
-    return r ? (void *)(ctx->mem_base + (uintptr_t)r) : NULL;
+static void * kyty_raw_70(void *a0, uint32_t a1, int32_t a2, uint32_t a3, int64_t a4) {
+  GuestContext *ctx = nps5_kyty_ctx();
+  (void)a0;
+  void *r = ((void * (*)(void *, uint32_t, int32_t, uint32_t, int64_t))nps5_kyty_entry(70))((void *)(uintptr_t)ctx->rdi, a1, a2, a3, a4);
+  return r ? (void *)(ctx->mem_base + (uintptr_t)r) : NULL;
 }
 void * (*aps5_rt_sceAgcDcbDrawIndexAuto)(void *, uint32_t, uint64_t) = sceAgcDcbDrawIndexAuto;
-static void *kyty_raw_68(void *a0, uint32_t a1, uint64_t a2) {
-    GuestContext *ctx = nps5_kyty_ctx();
-    (void)a0;
-    void *r = ((void *(*)(void *, uint32_t, uint64_t))nps5_kyty_entry(68))((void *)(uintptr_t)ctx->rdi, a1, a2);
-    return r ? (void *)(ctx->mem_base + (uintptr_t)r) : NULL;
+static void * kyty_raw_71(void *a0, uint32_t a1, uint64_t a2) {
+  GuestContext *ctx = nps5_kyty_ctx();
+  (void)a0;
+  void *r = ((void * (*)(void *, uint32_t, uint64_t))nps5_kyty_entry(71))((void *)(uintptr_t)ctx->rdi, a1, a2);
+  return r ? (void *)(ctx->mem_base + (uintptr_t)r) : NULL;
 }
 void * (*aps5_rt_sceAgcDcbSetCxRegistersIndirect)(void *, void *, uint32_t) = sceAgcDcbSetCxRegistersIndirect;
-static void *kyty_raw_69(void *a0, void *a1, uint32_t a2) {
-    GuestContext *ctx = nps5_kyty_ctx();
-    (void)a0;
-    (void)a1;
-    void *r = ((void *(*)(void *, void *, uint32_t))nps5_kyty_entry(69))((void *)(uintptr_t)ctx->rdi,
-                                                                         (void *)(uintptr_t)ctx->rsi, a2);
-    return r ? (void *)(ctx->mem_base + (uintptr_t)r) : NULL;
+static void * kyty_raw_72(void *a0, void *a1, uint32_t a2) {
+  GuestContext *ctx = nps5_kyty_ctx();
+  (void)a0;
+  (void)a1;
+  void *r = ((void * (*)(void *, void *, uint32_t))nps5_kyty_entry(72))((void *)(uintptr_t)ctx->rdi, (void *)(uintptr_t)ctx->rsi, a2);
+  return r ? (void *)(ctx->mem_base + (uintptr_t)r) : NULL;
 }
 uint32_t (*aps5_rt_sceAgcDriverGetEqContextId)(void *) = sceAgcDriverGetEqContextId;
-static uint32_t kyty_raw_70(void *a0) {
-    GuestContext *ctx = nps5_kyty_ctx();
-    (void)a0;
-    return ((uint32_t (*)(void *))nps5_kyty_entry(70))((void *)(uintptr_t)ctx->rdi);
+static uint32_t kyty_raw_73(void *a0) {
+  GuestContext *ctx = nps5_kyty_ctx();
+  (void)a0;
+  return ((uint32_t (*)(void *))nps5_kyty_entry(73))((void *)(uintptr_t)ctx->rdi);
 }
 void * (*aps5_rt_sceAgcDcbEventWrite)(void *, uint8_t, void *) = sceAgcDcbEventWrite;
-static void *kyty_raw_71(void *a0, uint8_t a1, void *a2) {
-    GuestContext *ctx = nps5_kyty_ctx();
-    (void)a0;
-    (void)a2;
-    void *r = ((void *(*)(void *, uint8_t, void *))nps5_kyty_entry(71))((void *)(uintptr_t)ctx->rdi, a1,
-                                                                        (void *)(uintptr_t)ctx->rdx);
-    return r ? (void *)(ctx->mem_base + (uintptr_t)r) : NULL;
+static void * kyty_raw_74(void *a0, uint8_t a1, void *a2) {
+  GuestContext *ctx = nps5_kyty_ctx();
+  (void)a0;
+  (void)a2;
+  void *r = ((void * (*)(void *, uint8_t, void *))nps5_kyty_entry(74))((void *)(uintptr_t)ctx->rdi, a1, (void *)(uintptr_t)ctx->rdx);
+  return r ? (void *)(ctx->mem_base + (uintptr_t)r) : NULL;
 }
-void *(*aps5_rt_sceAgcDcbSetPredication)(void *, uint8_t, uint8_t, uint8_t, void *, uint32_t) = sceAgcDcbSetPredication;
-static void *kyty_raw_72(void *a0, uint8_t a1, uint8_t a2, uint8_t a3, void *a4, uint32_t a5) {
-    GuestContext *ctx = nps5_kyty_ctx();
-    (void)a0;
-    (void)a4;
-    void *r = ((void *(*)(void *, uint8_t, uint8_t, uint8_t, void *, uint32_t))nps5_kyty_entry(72))(
-        (void *)(uintptr_t)ctx->rdi, a1, a2, a3, (void *)(uintptr_t)ctx->r8, a5);
-    return r ? (void *)(ctx->mem_base + (uintptr_t)r) : NULL;
+void * (*aps5_rt_sceAgcDcbSetPredication)(void *, uint8_t, uint8_t, uint8_t, void *, uint32_t) = sceAgcDcbSetPredication;
+static void * kyty_raw_75(void *a0, uint8_t a1, uint8_t a2, uint8_t a3, void *a4, uint32_t a5) {
+  GuestContext *ctx = nps5_kyty_ctx();
+  (void)a0;
+  (void)a4;
+  void *r = ((void * (*)(void *, uint8_t, uint8_t, uint8_t, void *, uint32_t))nps5_kyty_entry(75))((void *)(uintptr_t)ctx->rdi, a1, a2, a3, (void *)(uintptr_t)ctx->r8, a5);
+  return r ? (void *)(ctx->mem_base + (uintptr_t)r) : NULL;
 }
 uint32_t (*aps5_rt_sceAgcCbSetShRegisterRangeDirectGetSize)(uint32_t) = sceAgcCbSetShRegisterRangeDirectGetSize;
-static uint32_t kyty_raw_73(uint32_t a0) { return ((uint32_t (*)(uint32_t))nps5_kyty_entry(73))(a0); }
-void * (*aps5_rt_sceAgcAcbEventWrite)(void *, uint8_t, void *) = sceAgcAcbEventWrite;
-static void *kyty_raw_74(void *a0, uint8_t a1, void *a2) {
-    GuestContext *ctx = nps5_kyty_ctx();
-    (void)a0;
-    (void)a2;
-    void *r = ((void *(*)(void *, uint8_t, void *))nps5_kyty_entry(74))((void *)(uintptr_t)ctx->rdi, a1,
-                                                                        (void *)(uintptr_t)ctx->rdx);
-    return r ? (void *)(ctx->mem_base + (uintptr_t)r) : NULL;
+static uint32_t kyty_raw_76(uint32_t a0) {
+  return ((uint32_t (*)(uint32_t))nps5_kyty_entry(76))(a0);
 }
-int (*aps5_rt_sceAgcDmaDataPatchSetSrcAddressOrOffsetOrImmediate)(void *, uint64_t) =
-    sceAgcDmaDataPatchSetSrcAddressOrOffsetOrImmediate;
-static int kyty_raw_75(void *a0, uint64_t a1) {
-    GuestContext *ctx = nps5_kyty_ctx();
-    (void)a0;
-    return ((int (*)(void *, uint64_t))nps5_kyty_entry(75))((void *)(uintptr_t)ctx->rdi, a1);
+void * (*aps5_rt_sceAgcAcbEventWrite)(void *, uint8_t, void *) = sceAgcAcbEventWrite;
+static void * kyty_raw_77(void *a0, uint8_t a1, void *a2) {
+  GuestContext *ctx = nps5_kyty_ctx();
+  (void)a0;
+  (void)a2;
+  void *r = ((void * (*)(void *, uint8_t, void *))nps5_kyty_entry(77))((void *)(uintptr_t)ctx->rdi, a1, (void *)(uintptr_t)ctx->rdx);
+  return r ? (void *)(ctx->mem_base + (uintptr_t)r) : NULL;
+}
+int (*aps5_rt_sceAgcDmaDataPatchSetSrcAddressOrOffsetOrImmediate)(void *, uint64_t) = sceAgcDmaDataPatchSetSrcAddressOrOffsetOrImmediate;
+static int kyty_raw_78(void *a0, uint64_t a1) {
+  GuestContext *ctx = nps5_kyty_ctx();
+  (void)a0;
+  return ((int (*)(void *, uint64_t))nps5_kyty_entry(78))((void *)(uintptr_t)ctx->rdi, a1);
 }
 void * (*aps5_rt_sceAgcAcbPushMarker)(void *, void *, uint32_t) = sceAgcAcbPushMarker;
-static void *kyty_raw_76(void *a0, void *a1, uint32_t a2) {
-    GuestContext *ctx = nps5_kyty_ctx();
-    (void)a0;
-    (void)a1;
-    void *r = ((void *(*)(void *, void *, uint32_t))nps5_kyty_entry(76))((void *)(uintptr_t)ctx->rdi,
-                                                                         (void *)(uintptr_t)ctx->rsi, a2);
-    return r ? (void *)(ctx->mem_base + (uintptr_t)r) : NULL;
+static void * kyty_raw_79(void *a0, void *a1, uint32_t a2) {
+  GuestContext *ctx = nps5_kyty_ctx();
+  (void)a0;
+  (void)a1;
+  void *r = ((void * (*)(void *, void *, uint32_t))nps5_kyty_entry(79))((void *)(uintptr_t)ctx->rdi, (void *)(uintptr_t)ctx->rsi, a2);
+  return r ? (void *)(ctx->mem_base + (uintptr_t)r) : NULL;
 }
 uint32_t (*aps5_rt_sceAgcDcbDrawIndirectGetSize)(void) = sceAgcDcbDrawIndirectGetSize;
-static uint32_t kyty_raw_77(void) { return ((uint32_t (*)(void))nps5_kyty_entry(77))(); }
+static uint32_t kyty_raw_80(void) {
+  return ((uint32_t (*)(void))nps5_kyty_entry(80))();
+}
 int (*aps5_rt_sceAgcSetCxRegIndirectPatchAddRegisters)(void *, uint32_t) = sceAgcSetCxRegIndirectPatchAddRegisters;
-static int kyty_raw_78(void *a0, uint32_t a1) {
-    GuestContext *ctx = nps5_kyty_ctx();
-    (void)a0;
-    return ((int (*)(void *, uint32_t))nps5_kyty_entry(78))((void *)(uintptr_t)ctx->rdi, a1);
+static int kyty_raw_81(void *a0, uint32_t a1) {
+  GuestContext *ctx = nps5_kyty_ctx();
+  (void)a0;
+  return ((int (*)(void *, uint32_t))nps5_kyty_entry(81))((void *)(uintptr_t)ctx->rdi, a1);
 }
 int (*aps5_rt_sceAgcCreateInterpolantMapping_10000)(void *, void *, void *) = sceAgcCreateInterpolantMapping_10000;
-static int kyty_raw_79(void *a0, void *a1, void *a2) {
-    GuestContext *ctx = nps5_kyty_ctx();
-    (void)a0;
-    (void)a1;
-    (void)a2;
-    return ((int (*)(void *, void *, void *))nps5_kyty_entry(79))(
-        (void *)(uintptr_t)ctx->rdi, (void *)(uintptr_t)ctx->rsi, (void *)(uintptr_t)ctx->rdx);
+static int kyty_raw_82(void *a0, void *a1, void *a2) {
+  GuestContext *ctx = nps5_kyty_ctx();
+  (void)a0;
+  (void)a1;
+  (void)a2;
+  return ((int (*)(void *, void *, void *))nps5_kyty_entry(82))((void *)(uintptr_t)ctx->rdi, (void *)(uintptr_t)ctx->rsi, (void *)(uintptr_t)ctx->rdx);
 }
 int (*aps5_rt_sceAgcGetFusedShaderSize_0080)(void *, void *, void *) = sceAgcGetFusedShaderSize_0080;
-static int kyty_raw_80(void *a0, void *a1, void *a2) {
-    GuestContext *ctx = nps5_kyty_ctx();
-    (void)a0;
-    (void)a1;
-    (void)a2;
-    return ((int (*)(void *, void *, void *))nps5_kyty_entry(80))(
-        (void *)(uintptr_t)ctx->rdi, (void *)(uintptr_t)ctx->rsi, (void *)(uintptr_t)ctx->rdx);
+static int kyty_raw_83(void *a0, void *a1, void *a2) {
+  GuestContext *ctx = nps5_kyty_ctx();
+  (void)a0;
+  (void)a1;
+  (void)a2;
+  return ((int (*)(void *, void *, void *))nps5_kyty_entry(83))((void *)(uintptr_t)ctx->rdi, (void *)(uintptr_t)ctx->rsi, (void *)(uintptr_t)ctx->rdx);
 }
-void *(*aps5_rt_sceAgcAcbJump)(void *, uint8_t, void *, uint32_t) = sceAgcAcbJump;
-static void *kyty_raw_81(void *a0, uint8_t a1, void *a2, uint32_t a3) {
-    GuestContext *ctx = nps5_kyty_ctx();
-    (void)a0;
-    (void)a2;
-    void *r = ((void *(*)(void *, uint8_t, void *, uint32_t))nps5_kyty_entry(81))((void *)(uintptr_t)ctx->rdi, a1,
-                                                                                  (void *)(uintptr_t)ctx->rdx, a3);
-    return r ? (void *)(ctx->mem_base + (uintptr_t)r) : NULL;
+void * (*aps5_rt_sceAgcAcbJump)(void *, uint8_t, void *, uint32_t) = sceAgcAcbJump;
+static void * kyty_raw_84(void *a0, uint8_t a1, void *a2, uint32_t a3) {
+  GuestContext *ctx = nps5_kyty_ctx();
+  (void)a0;
+  (void)a2;
+  void *r = ((void * (*)(void *, uint8_t, void *, uint32_t))nps5_kyty_entry(84))((void *)(uintptr_t)ctx->rdi, a1, (void *)(uintptr_t)ctx->rdx, a3);
+  return r ? (void *)(ctx->mem_base + (uintptr_t)r) : NULL;
 }
 void * (*aps5_rt_sceAgcAcbWriteData)(void *, uint8_t, uint8_t, uint64_t, void *, uint32_t, uint8_t, uint8_t) = sceAgcAcbWriteData;
-static void *kyty_raw_82(void *a0, uint8_t a1, uint8_t a2, uint64_t a3, void *a4, uint32_t a5, uint8_t a6, uint8_t a7) {
-    GuestContext *ctx = nps5_kyty_ctx();
-    (void)a0;
-    (void)a4;
-    void *r = ((void *(*)(void *, uint8_t, uint8_t, uint64_t, void *, uint32_t, uint8_t, uint8_t))nps5_kyty_entry(82))(
-        (void *)(uintptr_t)ctx->rdi, a1, a2, a3, (void *)(uintptr_t)ctx->r8, a5, a6, a7);
-    return r ? (void *)(ctx->mem_base + (uintptr_t)r) : NULL;
+static void * kyty_raw_85(void *a0, uint8_t a1, uint8_t a2, uint64_t a3, void *a4, uint32_t a5, uint8_t a6, uint8_t a7) {
+  GuestContext *ctx = nps5_kyty_ctx();
+  (void)a0;
+  (void)a4;
+  void *r = ((void * (*)(void *, uint8_t, uint8_t, uint64_t, void *, uint32_t, uint8_t, uint8_t))nps5_kyty_entry(85))((void *)(uintptr_t)ctx->rdi, a1, a2, a3, (void *)(uintptr_t)ctx->r8, a5, a6, a7);
+  return r ? (void *)(ctx->mem_base + (uintptr_t)r) : NULL;
+}
+static int kyty_raw_86(int a0) {
+  return ((int (*)(int))nps5_kyty_entry(86))(a0);
 }
 int (*aps5_rt_sceAgcCreateShader)(void *, void *, void *) = sceAgcCreateShader;
-static int kyty_raw_83(void *a0, void *a1, void *a2) {
-    GuestContext *ctx = nps5_kyty_ctx();
-    (void)a0;
-    (void)a1;
-    (void)a2;
-    return ((int (*)(void *, void *, void *))nps5_kyty_entry(83))(
-        (void *)(uintptr_t)ctx->rdi, (void *)(uintptr_t)ctx->rsi, (void *)(uintptr_t)ctx->rdx);
+static int kyty_raw_87(void *a0, void *a1, void *a2) {
+  GuestContext *ctx = nps5_kyty_ctx();
+  (void)a0;
+  (void)a1;
+  (void)a2;
+  return ((int (*)(void *, void *, void *))nps5_kyty_entry(87))((void *)(uintptr_t)ctx->rdi, (void *)(uintptr_t)ctx->rsi, (void *)(uintptr_t)ctx->rdx);
 }
 int (*aps5_rt_sceAgcWriteDataPatchSetAddressOrOffset)(void *, uint64_t) = sceAgcWriteDataPatchSetAddressOrOffset;
-static int kyty_raw_84(void *a0, uint64_t a1) {
-    GuestContext *ctx = nps5_kyty_ctx();
-    (void)a0;
-    return ((int (*)(void *, uint64_t))nps5_kyty_entry(84))((void *)(uintptr_t)ctx->rdi, a1);
+static int kyty_raw_88(void *a0, uint64_t a1) {
+  GuestContext *ctx = nps5_kyty_ctx();
+  (void)a0;
+  return ((int (*)(void *, uint64_t))nps5_kyty_entry(88))((void *)(uintptr_t)ctx->rdi, a1);
 }
 int (*aps5_rt_sceAgcFuseShaderHalves_0200)(void *, void *, void *, void *) = sceAgcFuseShaderHalves_0200;
-static int kyty_raw_85(void *a0, void *a1, void *a2, void *a3) {
-    GuestContext *ctx = nps5_kyty_ctx();
-    (void)a0;
-    (void)a1;
-    (void)a2;
-    (void)a3;
-    return ((int (*)(void *, void *, void *, void *))nps5_kyty_entry(85))(
-        (void *)(uintptr_t)ctx->rdi, (void *)(uintptr_t)ctx->rsi, (void *)(uintptr_t)ctx->rdx,
-        (void *)(uintptr_t)ctx->rcx);
+static int kyty_raw_89(void *a0, void *a1, void *a2, void *a3) {
+  GuestContext *ctx = nps5_kyty_ctx();
+  (void)a0;
+  (void)a1;
+  (void)a2;
+  (void)a3;
+  return ((int (*)(void *, void *, void *, void *))nps5_kyty_entry(89))((void *)(uintptr_t)ctx->rdi, (void *)(uintptr_t)ctx->rsi, (void *)(uintptr_t)ctx->rdx, (void *)(uintptr_t)ctx->rcx);
 }
 int (*aps5_rt_sceAgcDriverSubmitAcb)(uint32_t, void *) = sceAgcDriverSubmitAcb;
-static int kyty_raw_86(uint32_t a0, void *a1) {
-    GuestContext *ctx = nps5_kyty_ctx();
-    (void)a1;
-    return ((int (*)(uint32_t, void *))nps5_kyty_entry(86))(a0, (void *)(uintptr_t)ctx->rsi);
+static int kyty_raw_90(uint32_t a0, void *a1) {
+  GuestContext *ctx = nps5_kyty_ctx();
+  (void)a1;
+  return ((int (*)(uint32_t, void *))nps5_kyty_entry(90))(a0, (void *)(uintptr_t)ctx->rsi);
 }
 int (*aps5_rt_sceAgcSuspendPoint)(void) = sceAgcSuspendPoint;
-static int kyty_raw_87(void) { return ((int (*)(void))nps5_kyty_entry(87))(); }
+static int kyty_raw_91(void) {
+  return ((int (*)(void))nps5_kyty_entry(91))();
+}
 void * (*aps5_rt_sceAgcAcbWaitRegMem)(void *, uint8_t, uint8_t, uint8_t, void *, uint64_t, uint64_t, uint32_t) = sceAgcAcbWaitRegMem;
-static void *kyty_raw_88(void *a0, uint8_t a1, uint8_t a2, uint8_t a3, void *a4, uint64_t a5, uint64_t a6,
-                         uint32_t a7) {
-    GuestContext *ctx = nps5_kyty_ctx();
-    (void)a0;
-    (void)a4;
-    void *r = ((void *(*)(void *, uint8_t, uint8_t, uint8_t, void *, uint64_t, uint64_t, uint32_t))nps5_kyty_entry(88))(
-        (void *)(uintptr_t)ctx->rdi, a1, a2, a3, (void *)(uintptr_t)ctx->r8, a5, a6, a7);
-    return r ? (void *)(ctx->mem_base + (uintptr_t)r) : NULL;
+static void * kyty_raw_92(void *a0, uint8_t a1, uint8_t a2, uint8_t a3, void *a4, uint64_t a5, uint64_t a6, uint32_t a7) {
+  GuestContext *ctx = nps5_kyty_ctx();
+  (void)a0;
+  (void)a4;
+  void *r = ((void * (*)(void *, uint8_t, uint8_t, uint8_t, void *, uint64_t, uint64_t, uint32_t))nps5_kyty_entry(92))((void *)(uintptr_t)ctx->rdi, a1, a2, a3, (void *)(uintptr_t)ctx->r8, a5, a6, a7);
+  return r ? (void *)(ctx->mem_base + (uintptr_t)r) : NULL;
 }
 void * (*aps5_rt_sceAgcDcbSetUcRegistersIndirect)(void *, void *, uint32_t) = sceAgcDcbSetUcRegistersIndirect;
-static void *kyty_raw_89(void *a0, void *a1, uint32_t a2) {
-    GuestContext *ctx = nps5_kyty_ctx();
-    (void)a0;
-    (void)a1;
-    void *r = ((void *(*)(void *, void *, uint32_t))nps5_kyty_entry(89))((void *)(uintptr_t)ctx->rdi,
-                                                                         (void *)(uintptr_t)ctx->rsi, a2);
-    return r ? (void *)(ctx->mem_base + (uintptr_t)r) : NULL;
+static void * kyty_raw_93(void *a0, void *a1, uint32_t a2) {
+  GuestContext *ctx = nps5_kyty_ctx();
+  (void)a0;
+  (void)a1;
+  void *r = ((void * (*)(void *, void *, uint32_t))nps5_kyty_entry(93))((void *)(uintptr_t)ctx->rdi, (void *)(uintptr_t)ctx->rsi, a2);
+  return r ? (void *)(ctx->mem_base + (uintptr_t)r) : NULL;
 }
 void * (*aps5_rt_sceAgcDcbWriteData)(void *, uint8_t, uint8_t, uint64_t, void *, uint32_t, uint8_t, uint8_t) = sceAgcDcbWriteData;
-static void *kyty_raw_90(void *a0, uint8_t a1, uint8_t a2, uint64_t a3, void *a4, uint32_t a5, uint8_t a6, uint8_t a7) {
-    GuestContext *ctx = nps5_kyty_ctx();
-    (void)a0;
-    (void)a4;
-    void *r = ((void *(*)(void *, uint8_t, uint8_t, uint64_t, void *, uint32_t, uint8_t, uint8_t))nps5_kyty_entry(90))(
-        (void *)(uintptr_t)ctx->rdi, a1, a2, a3, (void *)(uintptr_t)ctx->r8, a5, a6, a7);
-    return r ? (void *)(ctx->mem_base + (uintptr_t)r) : NULL;
+static void * kyty_raw_94(void *a0, uint8_t a1, uint8_t a2, uint64_t a3, void *a4, uint32_t a5, uint8_t a6, uint8_t a7) {
+  GuestContext *ctx = nps5_kyty_ctx();
+  (void)a0;
+  (void)a4;
+  void *r = ((void * (*)(void *, uint8_t, uint8_t, uint64_t, void *, uint32_t, uint8_t, uint8_t))nps5_kyty_entry(94))((void *)(uintptr_t)ctx->rdi, a1, a2, a3, (void *)(uintptr_t)ctx->r8, a5, a6, a7);
+  return r ? (void *)(ctx->mem_base + (uintptr_t)r) : NULL;
 }
 void * (*aps5_rt_sceAgcAcbDispatchIndirect)(void *, void *, uint32_t) = sceAgcAcbDispatchIndirect;
-static void *kyty_raw_91(void *a0, void *a1, uint32_t a2) {
-    GuestContext *ctx = nps5_kyty_ctx();
-    (void)a0;
-    (void)a1;
-    void *r = ((void *(*)(void *, void *, uint32_t))nps5_kyty_entry(91))((void *)(uintptr_t)ctx->rdi,
-                                                                         (void *)(uintptr_t)ctx->rsi, a2);
-    return r ? (void *)(ctx->mem_base + (uintptr_t)r) : NULL;
+static void * kyty_raw_95(void *a0, void *a1, uint32_t a2) {
+  GuestContext *ctx = nps5_kyty_ctx();
+  (void)a0;
+  (void)a1;
+  void *r = ((void * (*)(void *, void *, uint32_t))nps5_kyty_entry(95))((void *)(uintptr_t)ctx->rdi, (void *)(uintptr_t)ctx->rsi, a2);
+  return r ? (void *)(ctx->mem_base + (uintptr_t)r) : NULL;
 }
-static int kyty_raw_92(int a0) { return ((int (*)(int))nps5_kyty_entry(92))(a0); }
+static int kyty_raw_96(int a0) {
+  return ((int (*)(int))nps5_kyty_entry(96))(a0);
+}
 void * (*aps5_rt_sceAgcCbDispatch)(void *, uint32_t, uint32_t, uint32_t, uint32_t) = sceAgcCbDispatch;
-static void *kyty_raw_93(void *a0, uint32_t a1, uint32_t a2, uint32_t a3, uint32_t a4) {
-    GuestContext *ctx = nps5_kyty_ctx();
-    (void)a0;
-    void *r = ((void *(*)(void *, uint32_t, uint32_t, uint32_t, uint32_t))nps5_kyty_entry(93))(
-        (void *)(uintptr_t)ctx->rdi, a1, a2, a3, a4);
-    return r ? (void *)(ctx->mem_base + (uintptr_t)r) : NULL;
+static void * kyty_raw_97(void *a0, uint32_t a1, uint32_t a2, uint32_t a3, uint32_t a4) {
+  GuestContext *ctx = nps5_kyty_ctx();
+  (void)a0;
+  void *r = ((void * (*)(void *, uint32_t, uint32_t, uint32_t, uint32_t))nps5_kyty_entry(97))((void *)(uintptr_t)ctx->rdi, a1, a2, a3, a4);
+  return r ? (void *)(ctx->mem_base + (uintptr_t)r) : NULL;
 }
 void * (*aps5_rt_sceAgcDcbSetIndexBuffer)(void *, uint64_t) = sceAgcDcbSetIndexBuffer;
-static void *kyty_raw_94(void *a0, uint64_t a1) {
-    GuestContext *ctx = nps5_kyty_ctx();
-    (void)a0;
-    void *r = ((void *(*)(void *, uint64_t))nps5_kyty_entry(94))((void *)(uintptr_t)ctx->rdi, a1);
-    return r ? (void *)(ctx->mem_base + (uintptr_t)r) : NULL;
+static void * kyty_raw_98(void *a0, uint64_t a1) {
+  GuestContext *ctx = nps5_kyty_ctx();
+  (void)a0;
+  void *r = ((void * (*)(void *, uint64_t))nps5_kyty_entry(98))((void *)(uintptr_t)ctx->rdi, a1);
+  return r ? (void *)(ctx->mem_base + (uintptr_t)r) : NULL;
 }
 void * (*aps5_rt_sceAgcCbSetShRegisterRangeDirect)(void *, uint32_t, void *, uint32_t) = sceAgcCbSetShRegisterRangeDirect;
-static void *kyty_raw_95(void *a0, uint32_t a1, void *a2, uint32_t a3) {
-    GuestContext *ctx = nps5_kyty_ctx();
-    (void)a0;
-    (void)a2;
-    void *r = ((void *(*)(void *, uint32_t, void *, uint32_t))nps5_kyty_entry(95))((void *)(uintptr_t)ctx->rdi, a1,
-                                                                                   (void *)(uintptr_t)ctx->rdx, a3);
-    return r ? (void *)(ctx->mem_base + (uintptr_t)r) : NULL;
+static void * kyty_raw_99(void *a0, uint32_t a1, void *a2, uint32_t a3) {
+  GuestContext *ctx = nps5_kyty_ctx();
+  (void)a0;
+  (void)a2;
+  void *r = ((void * (*)(void *, uint32_t, void *, uint32_t))nps5_kyty_entry(99))((void *)(uintptr_t)ctx->rdi, a1, (void *)(uintptr_t)ctx->rdx, a3);
+  return r ? (void *)(ctx->mem_base + (uintptr_t)r) : NULL;
 }
 int (*aps5_rt_sceAgcFuseShaderHalves_nid_postfix)(void *, void *, void *, void *) = sceAgcFuseShaderHalves_nid_postfix;
-static int kyty_raw_96(void *a0, void *a1, void *a2, void *a3) {
-    GuestContext *ctx = nps5_kyty_ctx();
-    (void)a0;
-    (void)a1;
-    (void)a2;
-    (void)a3;
-    return ((int (*)(void *, void *, void *, void *))nps5_kyty_entry(96))(
-        (void *)(uintptr_t)ctx->rdi, (void *)(uintptr_t)ctx->rsi, (void *)(uintptr_t)ctx->rdx,
-        (void *)(uintptr_t)ctx->rcx);
+static int kyty_raw_100(void *a0, void *a1, void *a2, void *a3) {
+  GuestContext *ctx = nps5_kyty_ctx();
+  (void)a0;
+  (void)a1;
+  (void)a2;
+  (void)a3;
+  return ((int (*)(void *, void *, void *, void *))nps5_kyty_entry(100))((void *)(uintptr_t)ctx->rdi, (void *)(uintptr_t)ctx->rsi, (void *)(uintptr_t)ctx->rdx, (void *)(uintptr_t)ctx->rcx);
 }
 uint32_t (*aps5_rt_sceAgcDcbSetShRegistersIndirectGetSize)(uint32_t) = sceAgcDcbSetShRegistersIndirectGetSize;
-static uint32_t kyty_raw_97(uint32_t a0) { return ((uint32_t (*)(uint32_t))nps5_kyty_entry(97))(a0); }
-static int kyty_raw_98(int a0, void *a1, uint32_t a2) {
-    GuestContext *ctx = nps5_kyty_ctx();
-    (void)a1;
-    return ((int (*)(int, void *, uint32_t))nps5_kyty_entry(98))(a0, (void *)(uintptr_t)ctx->rsi, a2);
+static uint32_t kyty_raw_101(uint32_t a0) {
+  return ((uint32_t (*)(uint32_t))nps5_kyty_entry(101))(a0);
 }
-void *(*aps5_rt_sceAgcDcbDrawIndex)(void *, uint32_t, void *, uint64_t) = sceAgcDcbDrawIndex;
-static void *kyty_raw_99(void *a0, uint32_t a1, void *a2, uint64_t a3) {
-    GuestContext *ctx = nps5_kyty_ctx();
-    (void)a0;
-    (void)a2;
-    void *r = ((void *(*)(void *, uint32_t, void *, uint64_t))nps5_kyty_entry(99))((void *)(uintptr_t)ctx->rdi, a1,
-                                                                                   (void *)(uintptr_t)ctx->rdx, a3);
-    return r ? (void *)(ctx->mem_base + (uintptr_t)r) : NULL;
+static int kyty_raw_102(int a0, void *a1, uint32_t a2) {
+  GuestContext *ctx = nps5_kyty_ctx();
+  (void)a1;
+  return ((int (*)(int, void *, uint32_t))nps5_kyty_entry(102))(a0, (void *)(uintptr_t)ctx->rsi, a2);
+}
+void * (*aps5_rt_sceAgcDcbDrawIndex)(void *, uint32_t, void *, uint64_t) = sceAgcDcbDrawIndex;
+static void * kyty_raw_103(void *a0, uint32_t a1, void *a2, uint64_t a3) {
+  GuestContext *ctx = nps5_kyty_ctx();
+  (void)a0;
+  (void)a2;
+  void *r = ((void * (*)(void *, uint32_t, void *, uint64_t))nps5_kyty_entry(103))((void *)(uintptr_t)ctx->rdi, a1, (void *)(uintptr_t)ctx->rdx, a3);
+  return r ? (void *)(ctx->mem_base + (uintptr_t)r) : NULL;
 }
 void * (*aps5_rt_sceAgcDcbContextStateOp_0100)(void *, uint32_t) = sceAgcDcbContextStateOp_0100;
-static void *kyty_raw_100(void *a0, uint32_t a1) {
-    GuestContext *ctx = nps5_kyty_ctx();
-    (void)a0;
-    void *r = ((void *(*)(void *, uint32_t))nps5_kyty_entry(100))((void *)(uintptr_t)ctx->rdi, a1);
-    return r ? (void *)(ctx->mem_base + (uintptr_t)r) : NULL;
+static void * kyty_raw_104(void *a0, uint32_t a1) {
+  GuestContext *ctx = nps5_kyty_ctx();
+  (void)a0;
+  void *r = ((void * (*)(void *, uint32_t))nps5_kyty_entry(104))((void *)(uintptr_t)ctx->rdi, a1);
+  return r ? (void *)(ctx->mem_base + (uintptr_t)r) : NULL;
 }
 void * (*aps5_rt_sceAgcAcbCopyData)(void *, uint8_t, uint8_t, uint64_t, uint8_t, uint8_t, uint64_t, uint8_t, uint8_t) = sceAgcAcbCopyData;
-static void *kyty_raw_101(void *a0, uint8_t a1, uint8_t a2, uint64_t a3, uint8_t a4, uint8_t a5, uint64_t a6,
-                          uint8_t a7, uint8_t a8) {
-    GuestContext *ctx = nps5_kyty_ctx();
-    (void)a0;
-    void *r = ((void *(*)(void *, uint8_t, uint8_t, uint64_t, uint8_t, uint8_t, uint64_t, uint8_t,
-                          uint8_t))nps5_kyty_entry(101))((void *)(uintptr_t)ctx->rdi, a1, a2, a3, a4, a5, a6, a7, a8);
-    return r ? (void *)(ctx->mem_base + (uintptr_t)r) : NULL;
+static void * kyty_raw_105(void *a0, uint8_t a1, uint8_t a2, uint64_t a3, uint8_t a4, uint8_t a5, uint64_t a6, uint8_t a7, uint8_t a8) {
+  GuestContext *ctx = nps5_kyty_ctx();
+  (void)a0;
+  void *r = ((void * (*)(void *, uint8_t, uint8_t, uint64_t, uint8_t, uint8_t, uint64_t, uint8_t, uint8_t))nps5_kyty_entry(105))((void *)(uintptr_t)ctx->rdi, a1, a2, a3, a4, a5, a6, a7, a8);
+  return r ? (void *)(ctx->mem_base + (uintptr_t)r) : NULL;
 }
-static int kyty_raw_102(int a0, int a1, int a2, void *a3, int a4, void *a5, int a6, void *a7) {
-    GuestContext *ctx = nps5_kyty_ctx();
-    (void)a3;
-    (void)a5;
-    (void)a7;
-    return ((int (*)(int, int, int, void *, int, void *, int, void *))nps5_kyty_entry(102))(
-        a0, a1, a2, (void *)(uintptr_t)ctx->rcx, a4, (void *)(uintptr_t)ctx->r9, a6,
-        (void *)(uintptr_t)NPS5_GUEST_STACK_ARG(ctx, 1));
+static int kyty_raw_106(int a0, int a1, int a2, void *a3, int a4, void *a5, int a6, void *a7) {
+  GuestContext *ctx = nps5_kyty_ctx();
+  (void)a3;
+  (void)a5;
+  (void)a7;
+  return ((int (*)(int, int, int, void *, int, void *, int, void *))nps5_kyty_entry(106))(a0, a1, a2, (void *)(uintptr_t)ctx->rcx, a4, (void *)(uintptr_t)ctx->r9, a6, (void *)(uintptr_t)NPS5_GUEST_STACK_ARG(ctx, 1));
 }
 void * (*aps5_rt_sceAgcDcbDrawIndexIndirect)(void *, uint32_t, uint64_t) = sceAgcDcbDrawIndexIndirect;
-static void *kyty_raw_103(void *a0, uint32_t a1, uint64_t a2) {
-    GuestContext *ctx = nps5_kyty_ctx();
-    (void)a0;
-    void *r = ((void *(*)(void *, uint32_t, uint64_t))nps5_kyty_entry(103))((void *)(uintptr_t)ctx->rdi, a1, a2);
-    return r ? (void *)(ctx->mem_base + (uintptr_t)r) : NULL;
+static void * kyty_raw_107(void *a0, uint32_t a1, uint64_t a2) {
+  GuestContext *ctx = nps5_kyty_ctx();
+  (void)a0;
+  void *r = ((void * (*)(void *, uint32_t, uint64_t))nps5_kyty_entry(107))((void *)(uintptr_t)ctx->rdi, a1, a2);
+  return r ? (void *)(ctx->mem_base + (uintptr_t)r) : NULL;
 }
 uint32_t (*aps5_rt_sceAgcCbNopGetSize)(uint32_t) = sceAgcCbNopGetSize;
-static uint32_t kyty_raw_104(uint32_t a0) { return ((uint32_t (*)(uint32_t))nps5_kyty_entry(104))(a0); }
+static uint32_t kyty_raw_108(uint32_t a0) {
+  return ((uint32_t (*)(uint32_t))nps5_kyty_entry(108))(a0);
+}
 void * (*aps5_rt_sceAgcDcbSetNumInstances)(void *, uint32_t) = sceAgcDcbSetNumInstances;
-static void *kyty_raw_105(void *a0, uint32_t a1) {
-    GuestContext *ctx = nps5_kyty_ctx();
-    (void)a0;
-    void *r = ((void *(*)(void *, uint32_t))nps5_kyty_entry(105))((void *)(uintptr_t)ctx->rdi, a1);
-    return r ? (void *)(ctx->mem_base + (uintptr_t)r) : NULL;
+static void * kyty_raw_109(void *a0, uint32_t a1) {
+  GuestContext *ctx = nps5_kyty_ctx();
+  (void)a0;
+  void *r = ((void * (*)(void *, uint32_t))nps5_kyty_entry(109))((void *)(uintptr_t)ctx->rdi, a1);
+  return r ? (void *)(ctx->mem_base + (uintptr_t)r) : NULL;
 }
 void * (*aps5_rt_sceAgcDcbStallCommandBufferParser)(void *) = sceAgcDcbStallCommandBufferParser;
-static void *kyty_raw_106(void *a0) {
-    GuestContext *ctx = nps5_kyty_ctx();
-    (void)a0;
-    void *r = ((void *(*)(void *))nps5_kyty_entry(106))((void *)(uintptr_t)ctx->rdi);
-    return r ? (void *)(ctx->mem_base + (uintptr_t)r) : NULL;
+static void * kyty_raw_110(void *a0) {
+  GuestContext *ctx = nps5_kyty_ctx();
+  (void)a0;
+  void *r = ((void * (*)(void *))nps5_kyty_entry(110))((void *)(uintptr_t)ctx->rdi);
+  return r ? (void *)(ctx->mem_base + (uintptr_t)r) : NULL;
 }
 uint32_t (*aps5_rt_sceAgcCbBranchGetSize)(void) = sceAgcCbBranchGetSize;
-static uint32_t kyty_raw_107(void) { return ((uint32_t (*)(void))nps5_kyty_entry(107))(); }
-static int kyty_raw_108(int a0) { return ((int (*)(int))nps5_kyty_entry(108))(a0); }
-static int kyty_raw_109(int a0, void *a1) {
-    GuestContext *ctx = nps5_kyty_ctx();
-    (void)a1;
-    return ((int (*)(int, void *))nps5_kyty_entry(109))(a0, (void *)(uintptr_t)ctx->rsi);
+static uint32_t kyty_raw_111(void) {
+  return ((uint32_t (*)(void))nps5_kyty_entry(111))();
+}
+static int kyty_raw_112(int a0) {
+  return ((int (*)(int))nps5_kyty_entry(112))(a0);
+}
+static int kyty_raw_113(int a0, void *a1) {
+  GuestContext *ctx = nps5_kyty_ctx();
+  (void)a1;
+  return ((int (*)(int, void *))nps5_kyty_entry(113))(a0, (void *)(uintptr_t)ctx->rsi);
 }
 int (*aps5_rt_sceAgcSetUcRegIndirectPatchAddRegisters)(void *, uint32_t) = sceAgcSetUcRegIndirectPatchAddRegisters;
-static int kyty_raw_110(void *a0, uint32_t a1) {
-    GuestContext *ctx = nps5_kyty_ctx();
-    (void)a0;
-    return ((int (*)(void *, uint32_t))nps5_kyty_entry(110))((void *)(uintptr_t)ctx->rdi, a1);
+static int kyty_raw_114(void *a0, uint32_t a1) {
+  GuestContext *ctx = nps5_kyty_ctx();
+  (void)a0;
+  return ((int (*)(void *, uint32_t))nps5_kyty_entry(114))((void *)(uintptr_t)ctx->rdi, a1);
 }
 int (*aps5_rt_sceAgcSetCxRegIndirectPatchSetAddress)(void *, void *) = sceAgcSetCxRegIndirectPatchSetAddress;
-static int kyty_raw_111(void *a0, void *a1) {
-    GuestContext *ctx = nps5_kyty_ctx();
-    (void)a0;
-    (void)a1;
-    return ((int (*)(void *, void *))nps5_kyty_entry(111))((void *)(uintptr_t)ctx->rdi, (void *)(uintptr_t)ctx->rsi);
+static int kyty_raw_115(void *a0, void *a1) {
+  GuestContext *ctx = nps5_kyty_ctx();
+  (void)a0;
+  (void)a1;
+  return ((int (*)(void *, void *))nps5_kyty_entry(115))((void *)(uintptr_t)ctx->rdi, (void *)(uintptr_t)ctx->rsi);
 }
 void * (*aps5_rt_sceAgcDcbGetLodStats)(void *, uint8_t, void *, uint32_t, uint32_t, uint8_t, uint8_t, uint32_t) = sceAgcDcbGetLodStats;
-static void *kyty_raw_112(void *a0, uint8_t a1, void *a2, uint32_t a3, uint32_t a4, uint8_t a5, uint8_t a6,
-                          uint32_t a7) {
-    GuestContext *ctx = nps5_kyty_ctx();
-    (void)a0;
-    (void)a2;
-    void *r = ((void *(*)(void *, uint8_t, void *, uint32_t, uint32_t, uint8_t, uint8_t, uint32_t))nps5_kyty_entry(
-        112))((void *)(uintptr_t)ctx->rdi, a1, (void *)(uintptr_t)ctx->rdx, a3, a4, a5, a6, a7);
-    return r ? (void *)(ctx->mem_base + (uintptr_t)r) : NULL;
+static void * kyty_raw_116(void *a0, uint8_t a1, void *a2, uint32_t a3, uint32_t a4, uint8_t a5, uint8_t a6, uint32_t a7) {
+  GuestContext *ctx = nps5_kyty_ctx();
+  (void)a0;
+  (void)a2;
+  void *r = ((void * (*)(void *, uint8_t, void *, uint32_t, uint32_t, uint8_t, uint8_t, uint32_t))nps5_kyty_entry(116))((void *)(uintptr_t)ctx->rdi, a1, (void *)(uintptr_t)ctx->rdx, a3, a4, a5, a6, a7);
+  return r ? (void *)(ctx->mem_base + (uintptr_t)r) : NULL;
 }
-static int kyty_raw_113(int a0, uint64_t a1, void *a2, void *a3, uint64_t a4) {
-    GuestContext *ctx = nps5_kyty_ctx();
-    (void)a2;
-    (void)a3;
-    return ((int (*)(int, uint64_t, void *, void *, uint64_t))nps5_kyty_entry(113))(a0, a1, (void *)(uintptr_t)ctx->rdx,
-                                                                                    (void *)(uintptr_t)ctx->rcx, a4);
+static int kyty_raw_117(int a0, uint64_t a1, void *a2, void *a3, uint64_t a4) {
+  GuestContext *ctx = nps5_kyty_ctx();
+  (void)a2;
+  (void)a3;
+  return ((int (*)(int, uint64_t, void *, void *, uint64_t))nps5_kyty_entry(117))(a0, a1, (void *)(uintptr_t)ctx->rdx, (void *)(uintptr_t)ctx->rcx, a4);
 }
-void *(*aps5_rt_sceAgcCbBranch)(void *, uint8_t, uint8_t, void *, uint64_t, uint64_t, uint8_t, void *, uint32_t,
-                                uint8_t, void *, uint32_t) = sceAgcCbBranch;
-static void *kyty_raw_114(void *a0, uint8_t a1, uint8_t a2, void *a3, uint64_t a4, uint64_t a5, uint8_t a6, void *a7,
-                          uint32_t a8, uint8_t a9, void *a10, uint32_t a11) {
-    GuestContext *ctx = nps5_kyty_ctx();
-    (void)a0;
-    (void)a3;
-    (void)a7;
-    (void)a10;
-    void *r = ((void *(*)(void *, uint8_t, uint8_t, void *, uint64_t, uint64_t, uint8_t, void *, uint32_t, uint8_t,
-                          void *, uint32_t))nps5_kyty_entry(114))(
-        (void *)(uintptr_t)ctx->rdi, a1, a2, (void *)(uintptr_t)ctx->rcx, a4, a5, a6,
-        (void *)(uintptr_t)NPS5_GUEST_STACK_ARG(ctx, 1), a8, a9, (void *)(uintptr_t)NPS5_GUEST_STACK_ARG(ctx, 4), a11);
-    return r ? (void *)(ctx->mem_base + (uintptr_t)r) : NULL;
+void * (*aps5_rt_sceAgcCbBranch)(void *, uint8_t, uint8_t, void *, uint64_t, uint64_t, uint8_t, void *, uint32_t, uint8_t, void *, uint32_t) = sceAgcCbBranch;
+static void * kyty_raw_118(void *a0, uint8_t a1, uint8_t a2, void *a3, uint64_t a4, uint64_t a5, uint8_t a6, void *a7, uint32_t a8, uint8_t a9, void *a10, uint32_t a11) {
+  GuestContext *ctx = nps5_kyty_ctx();
+  (void)a0;
+  (void)a3;
+  (void)a7;
+  (void)a10;
+  void *r = ((void * (*)(void *, uint8_t, uint8_t, void *, uint64_t, uint64_t, uint8_t, void *, uint32_t, uint8_t, void *, uint32_t))nps5_kyty_entry(118))((void *)(uintptr_t)ctx->rdi, a1, a2, (void *)(uintptr_t)ctx->rcx, a4, a5, a6, (void *)(uintptr_t)NPS5_GUEST_STACK_ARG(ctx, 1), a8, a9, (void *)(uintptr_t)NPS5_GUEST_STACK_ARG(ctx, 4), a11);
+  return r ? (void *)(ctx->mem_base + (uintptr_t)r) : NULL;
 }
 int (*aps5_rt_sceAgcDriverAddEqEvent)(int64_t, int, uint64_t) = sceAgcDriverAddEqEvent;
-static int kyty_raw_115(int64_t a0, int a1, uint64_t a2) {
-    return ((int (*)(int64_t, int, uint64_t))nps5_kyty_entry(115))(a0, a1, a2);
+static int kyty_raw_119(int64_t a0, int a1, uint64_t a2) {
+  return ((int (*)(int64_t, int, uint64_t))nps5_kyty_entry(119))(a0, a1, a2);
 }
 int (*aps5_rt_sceAgcSetPacketPredication)(void *, uint32_t) = sceAgcSetPacketPredication;
-static int kyty_raw_116(void *a0, uint32_t a1) {
-    GuestContext *ctx = nps5_kyty_ctx();
-    (void)a0;
-    return ((int (*)(void *, uint32_t))nps5_kyty_entry(116))((void *)(uintptr_t)ctx->rdi, a1);
+static int kyty_raw_120(void *a0, uint32_t a1) {
+  GuestContext *ctx = nps5_kyty_ctx();
+  (void)a0;
+  return ((int (*)(void *, uint32_t))nps5_kyty_entry(120))((void *)(uintptr_t)ctx->rdi, a1);
 }
 uint32_t (*aps5_rt_sceAgcDcbDispatchIndirectGetSize)(void) = sceAgcDcbDispatchIndirectGetSize;
-static uint32_t kyty_raw_117(void) { return ((uint32_t (*)(void))nps5_kyty_entry(117))(); }
-void * (*aps5_rt_sceAgcGetRegisterDefaults2Internal)(uint32_t) = sceAgcGetRegisterDefaults2Internal;
-static void *kyty_raw_118(uint32_t a0) {
-    GuestContext *ctx = nps5_kyty_ctx();
-    void *r = ((void *(*)(uint32_t))nps5_kyty_entry(118))(a0);
-    return r ? (void *)(ctx->mem_base + (uintptr_t)r) : NULL;
+static uint32_t kyty_raw_121(void) {
+  return ((uint32_t (*)(void))nps5_kyty_entry(121))();
 }
-int (*aps5_rt_sceAgcSetCxRegIndirectPatchSetNumRegisters)(void *,
-                                                          uint32_t) = sceAgcSetCxRegIndirectPatchSetNumRegisters;
-static int kyty_raw_119(void *a0, uint32_t a1) {
-    GuestContext *ctx = nps5_kyty_ctx();
-    (void)a0;
-    return ((int (*)(void *, uint32_t))nps5_kyty_entry(119))((void *)(uintptr_t)ctx->rdi, a1);
+void * (*aps5_rt_sceAgcGetRegisterDefaults2Internal)(uint32_t) = sceAgcGetRegisterDefaults2Internal;
+static void * kyty_raw_122(uint32_t a0) {
+  GuestContext *ctx = nps5_kyty_ctx();
+  void *r = ((void * (*)(uint32_t))nps5_kyty_entry(122))(a0);
+  return r ? (void *)(ctx->mem_base + (uintptr_t)r) : NULL;
+}
+int (*aps5_rt_sceAgcSetCxRegIndirectPatchSetNumRegisters)(void *, uint32_t) = sceAgcSetCxRegIndirectPatchSetNumRegisters;
+static int kyty_raw_123(void *a0, uint32_t a1) {
+  GuestContext *ctx = nps5_kyty_ctx();
+  (void)a0;
+  return ((int (*)(void *, uint32_t))nps5_kyty_entry(123))((void *)(uintptr_t)ctx->rdi, a1);
 }
 void * (*aps5_rt_sceAgcCbReleaseMem)(void *, uint8_t, uint16_t, uint8_t, uint8_t, void *, uint8_t, uint64_t, uint16_t, uint16_t, uint8_t, uint32_t) = sceAgcCbReleaseMem;
-static void *kyty_raw_120(void *a0, uint8_t a1, uint16_t a2, uint8_t a3, uint8_t a4, void *a5, uint8_t a6, uint64_t a7,
-                          uint16_t a8, uint16_t a9, uint8_t a10, uint32_t a11) {
-    GuestContext *ctx = nps5_kyty_ctx();
-    (void)a0;
-    (void)a5;
-    void *r = ((void *(*)(void *, uint8_t, uint16_t, uint8_t, uint8_t, void *, uint8_t, uint64_t, uint16_t, uint16_t,
-                          uint8_t, uint32_t))nps5_kyty_entry(120))(
-        (void *)(uintptr_t)ctx->rdi, a1, a2, a3, a4, (void *)(uintptr_t)ctx->r9, a6, a7, a8, a9, a10, a11);
-    return r ? (void *)(ctx->mem_base + (uintptr_t)r) : NULL;
+static void * kyty_raw_124(void *a0, uint8_t a1, uint16_t a2, uint8_t a3, uint8_t a4, void *a5, uint8_t a6, uint64_t a7, uint16_t a8, uint16_t a9, uint8_t a10, uint32_t a11) {
+  GuestContext *ctx = nps5_kyty_ctx();
+  (void)a0;
+  (void)a5;
+  void *r = ((void * (*)(void *, uint8_t, uint16_t, uint8_t, uint8_t, void *, uint8_t, uint64_t, uint16_t, uint16_t, uint8_t, uint32_t))nps5_kyty_entry(124))((void *)(uintptr_t)ctx->rdi, a1, a2, a3, a4, (void *)(uintptr_t)ctx->r9, a6, a7, a8, a9, a10, a11);
+  return r ? (void *)(ctx->mem_base + (uintptr_t)r) : NULL;
 }
-void *(*aps5_rt_sceAgcDcbJump)(void *, uint8_t, uint8_t, void *, uint32_t) = sceAgcDcbJump;
-static void *kyty_raw_121(void *a0, uint8_t a1, uint8_t a2, void *a3, uint32_t a4) {
-    GuestContext *ctx = nps5_kyty_ctx();
-    (void)a0;
-    (void)a3;
-    void *r = ((void *(*)(void *, uint8_t, uint8_t, void *, uint32_t))nps5_kyty_entry(121))(
-        (void *)(uintptr_t)ctx->rdi, a1, a2, (void *)(uintptr_t)ctx->rcx, a4);
-    return r ? (void *)(ctx->mem_base + (uintptr_t)r) : NULL;
+void * (*aps5_rt_sceAgcDcbJump)(void *, uint8_t, uint8_t, void *, uint32_t) = sceAgcDcbJump;
+static void * kyty_raw_125(void *a0, uint8_t a1, uint8_t a2, void *a3, uint32_t a4) {
+  GuestContext *ctx = nps5_kyty_ctx();
+  (void)a0;
+  (void)a3;
+  void *r = ((void * (*)(void *, uint8_t, uint8_t, void *, uint32_t))nps5_kyty_entry(125))((void *)(uintptr_t)ctx->rdi, a1, a2, (void *)(uintptr_t)ctx->rcx, a4);
+  return r ? (void *)(ctx->mem_base + (uintptr_t)r) : NULL;
 }
-void *(*aps5_rt_sceAgcDcbDrawIndexIndirectMulti)(void *, uint32_t, uint32_t, uint32_t, void *, uint32_t,
-                                                 uint64_t) = sceAgcDcbDrawIndexIndirectMulti;
-static void *kyty_raw_122(void *a0, uint32_t a1, uint32_t a2, uint32_t a3, void *a4, uint32_t a5, uint64_t a6) {
-    GuestContext *ctx = nps5_kyty_ctx();
-    (void)a0;
-    (void)a4;
-    void *r = ((void *(*)(void *, uint32_t, uint32_t, uint32_t, void *, uint32_t, uint64_t))nps5_kyty_entry(122))(
-        (void *)(uintptr_t)ctx->rdi, a1, a2, a3, (void *)(uintptr_t)ctx->r8, a5, a6);
-    return r ? (void *)(ctx->mem_base + (uintptr_t)r) : NULL;
+void * (*aps5_rt_sceAgcDcbDrawIndexIndirectMulti)(void *, uint32_t, uint32_t, uint32_t, void *, uint32_t, uint64_t) = sceAgcDcbDrawIndexIndirectMulti;
+static void * kyty_raw_126(void *a0, uint32_t a1, uint32_t a2, uint32_t a3, void *a4, uint32_t a5, uint64_t a6) {
+  GuestContext *ctx = nps5_kyty_ctx();
+  (void)a0;
+  (void)a4;
+  void *r = ((void * (*)(void *, uint32_t, uint32_t, uint32_t, void *, uint32_t, uint64_t))nps5_kyty_entry(126))((void *)(uintptr_t)ctx->rdi, a1, a2, a3, (void *)(uintptr_t)ctx->r8, a5, a6);
+  return r ? (void *)(ctx->mem_base + (uintptr_t)r) : NULL;
 }
 int (*aps5_rt_sceAgcSetShRegIndirectPatchAddRegisters)(void *, uint32_t) = sceAgcSetShRegIndirectPatchAddRegisters;
-static int kyty_raw_123(void *a0, uint32_t a1) {
-    GuestContext *ctx = nps5_kyty_ctx();
-    (void)a0;
-    return ((int (*)(void *, uint32_t))nps5_kyty_entry(123))((void *)(uintptr_t)ctx->rdi, a1);
+static int kyty_raw_127(void *a0, uint32_t a1) {
+  GuestContext *ctx = nps5_kyty_ctx();
+  (void)a0;
+  return ((int (*)(void *, uint32_t))nps5_kyty_entry(127))((void *)(uintptr_t)ctx->rdi, a1);
 }
-static int kyty_raw_124(int a0) { return ((int (*)(int))nps5_kyty_entry(124))(a0); }
+static int kyty_raw_128(int a0) {
+  return ((int (*)(int))nps5_kyty_entry(128))(a0);
+}
 
 const Nps5KytyRoute nps5_kyty_routes[] = {
-    {"+I4K03i3EL0", "sceVideoOutInitializeOutputOptions", "libSceVideoOut.prx",
-     (void **)&aps5_fp_sceVideoOutInitializeOutputOptions, (void *)kyty_raw_0},
-    {"+kSrjIVxKFE", "sceAgcDcbPushMarker", "libSceAgc.prx", (void **)&aps5_rt_sceAgcDcbPushMarker, (void *)kyty_raw_1},
-    {"-HOOCn0JY48", "sceAgcDcbSetShRegistersIndirect", "libSceAgc.prx",
-     (void **)&aps5_rt_sceAgcDcbSetShRegistersIndirect, (void *)kyty_raw_2},
-    {"-KRzWekV120", "sceAgcDcbSetIndexSize_0600", "libSceAgc.prx", (void **)&aps5_rt_sceAgcDcbSetIndexSize_0600,
-     (void *)kyty_raw_3},
-    {"-Ozn0F1AFRg", "sceVideoOutDeleteFlipEvent", "libSceVideoOut.prx", (void **)&aps5_fp_sceVideoOutDeleteFlipEvent,
-     (void *)kyty_raw_4},
-    {"-RnpfpxIhec", "sceAgcAcbDmaData", "libSceAgc.prx", (void **)&aps5_rt_sceAgcAcbDmaData, (void *)kyty_raw_5},
-    {"03RZmELWWzw", "sceAgcCbSetUcRegistersDirect", "libSceAgc.prx", (void **)&aps5_rt_sceAgcCbSetUcRegistersDirect,
-     (void *)kyty_raw_6},
-    {"0fWWK5uG9rQ", "sceAgcQueueEndOfPipeActionPatchAddress", "libSceAgc.prx",
-     (void **)&aps5_rt_sceAgcQueueEndOfPipeActionPatchAddress, (void *)kyty_raw_7},
-    {"1FZBKy8HeNU", "sceVideoOutGetVblankStatus", "libSceVideoOut.prx", (void **)&aps5_fp_sceVideoOutGetVblankStatus,
-     (void *)kyty_raw_8},
-    {"1q1titRBL6o", "sceAgcDcbDrawIndirect", "libSceAgc.prx", (void **)&aps5_rt_sceAgcDcbDrawIndirect,
-     (void *)kyty_raw_9},
-    {"1rZSWUv1IRc", "sceAgcDcbCopyData", "libSceAgc.prx", (void **)&aps5_rt_sceAgcDcbCopyData, (void *)kyty_raw_10},
-    {"23LRUSvYu1M", "sceAgcInit_0090", "libSceAgc.prx", (void **)&aps5_rt_sceAgcInit_0090, (void *)kyty_raw_11},
-    {"2JtWUUiYBXs", "sceAgcGetRegisterDefaults2", "libSceAgc.prx", (void **)&aps5_rt_sceAgcGetRegisterDefaults2,
-     (void *)kyty_raw_12},
-    {"3KDcnM3lrcU", "sceAgcWaitRegMemPatchAddress", "libSceAgc.prx", (void **)&aps5_rt_sceAgcWaitRegMemPatchAddress,
-     (void *)kyty_raw_13},
-    {"57labkp+rSQ", "sceAgcDcbAcquireMem", "libSceAgc.prx", (void **)&aps5_rt_sceAgcDcbAcquireMem, (void *)kyty_raw_14},
-    {"5tRaBjtdTzY", "sceVideoOutVrrPegToFixedRate", "libSceVideoOut.prx",
-     (void **)&aps5_fp_sceVideoOutVrrPegToFixedRate, (void *)kyty_raw_15},
-    {"6lNcCp+fxi4", "sceAgcSetUcRegIndirectPatchSetAddress", "libSceAgc.prx",
-     (void **)&aps5_rt_sceAgcSetUcRegIndirectPatchSetAddress, (void *)kyty_raw_16},
-    {"6mFxkVqdmbQ", "sceAgcAcbPopMarker", "libSceAgc.prx", (void **)&aps5_rt_sceAgcAcbPopMarker, (void *)kyty_raw_17},
-    {"7Wa3aeJgeVU", "sceAgcBranchPatchSetThenTarget_0300", "libSceAgc.prx",
-     (void **)&aps5_rt_sceAgcBranchPatchSetThenTarget_0300, (void *)kyty_raw_18},
-    {"8N2tmT3jmC8", "sceAgcDcbSetIndexCount", "libSceAgc.prx", (void **)&aps5_rt_sceAgcDcbSetIndexCount,
-     (void *)kyty_raw_19},
-    {"Abendgtz+3o", "sceAgcCbDispatchGetSize", "libSceAgc.prx", (void **)&aps5_rt_sceAgcCbDispatchGetSize,
-     (void *)kyty_raw_20},
-    {"AhGvpITrf4M", "sceAgcDriverAgrSubmitDcb", "libSceAgcDriver.prx", (void **)&aps5_rt_sceAgcDriverAgrSubmitDcb,
-     (void *)kyty_raw_21},
-    {"B+aG9DUnTKA", "sceAgcDcbDrawIndexOffset", "libSceAgc.prx", (void **)&aps5_rt_sceAgcDcbDrawIndexOffset,
-     (void *)kyty_raw_22},
-    {"BfBDZGbti7A", "sceAgcGetIsTrinityMode", "libSceAgc.prx", (void **)&aps5_rt_sceAgcGetIsTrinityMode,
-     (void *)kyty_raw_23},
-    {"CBiu4mCE1DA", "sceVideoOutSetFlipRate", "libSceVideoOut.prx", (void **)&aps5_fp_sceVideoOutSetFlipRate,
-     (void *)kyty_raw_24},
-    {"CtB+A9-VxO0", "sceAgcDcbDispatchIndirect", "libSceAgc.prx", (void **)&aps5_rt_sceAgcDcbDispatchIndirect,
-     (void *)kyty_raw_25},
-    {"D9sr1xGUriE", "sceAgcCreatePrimState", "libSceAgc.prx", (void **)&aps5_rt_sceAgcCreatePrimState,
-     (void *)kyty_raw_26},
-    {"DL2RXaXOy88", "sceAgcDriverDeleteEqEvent", "libSceAgcDriver.prx", (void **)&aps5_rt_sceAgcDriverDeleteEqEvent,
-     (void *)kyty_raw_27},
-    {"DYhhWbJSeRg", "sceVideoOutColorSettingsSetGamma_", "libSceVideoOut.prx",
-     (void **)&aps5_fp_sceVideoOutColorSettingsSetGamma_, (void *)kyty_raw_28},
-    {"DwICrVxerkY", "sceAgcAcbRewind", "libSceAgc.prx", (void **)&aps5_rt_sceAgcAcbRewind, (void *)kyty_raw_29},
-    {"GBCh3zCihoU", "sceAgcDcbSetCxRegistersIndirectGetSize", "libSceAgc.prx",
-     (void **)&aps5_rt_sceAgcDcbSetCxRegistersIndirectGetSize, (void *)kyty_raw_30},
-    {"GIIW2J37e70", "sceAgcDcbSetIndexSize", "libSceAgc.prx", (void **)&aps5_rt_sceAgcDcbSetIndexSize,
-     (void *)kyty_raw_31},
-    {"GPbUp9jXQa8", "sceAgcAcbWaitUntilSafeForRendering", "libSceAgc.prx",
-     (void **)&aps5_rt_sceAgcAcbWaitUntilSafeForRendering, (void *)kyty_raw_32},
-    {"H7uZqCoNuWk", "sceAgcDcbPopMarker", "libSceAgc.prx", (void **)&aps5_rt_sceAgcDcbPopMarker, (void *)kyty_raw_33},
-    {"HV4j+E0MBHE", "sceAgcCreateInterpolantMapping_0100", "libSceAgc.prx",
-     (void **)&aps5_rt_sceAgcCreateInterpolantMapping_0100, (void *)kyty_raw_34},
-    {"HXzjK9yI30k", "sceVideoOutAddFlipEvent", "libSceVideoOut.prx", (void **)&aps5_fp_sceVideoOutAddFlipEvent,
-     (void *)kyty_raw_35},
-    {"HuViW4HnrOw", "sceVideoOutSubmitChangeBufferAttribute2", "libSceVideoOut.prx",
-     (void **)&aps5_fp_sceVideoOutSubmitChangeBufferAttribute2, (void *)kyty_raw_36},
-    {"IxYiarKlXxM", "sceAgcDmaDataPatchSetDstAddressOrOffset", "libSceAgc.prx",
-     (void **)&aps5_rt_sceAgcDmaDataPatchSetDstAddressOrOffset, (void *)kyty_raw_37},
-    {"JrtiDtKeS38", "sceAgcAcbResetQueue", "libSceAgc.prx", (void **)&aps5_rt_sceAgcAcbResetQueue, (void *)kyty_raw_38},
-    {"K2mciNVxUCE", "sceAgcSetNop", "libSceAgc.prx", (void **)&aps5_rt_sceAgcSetNop, (void *)kyty_raw_39},
-    {"KT-hTp-Ch14", "sceAgcAcbAcquireMem", "libSceAgc.prx", (void **)&aps5_rt_sceAgcAcbAcquireMem, (void *)kyty_raw_40},
-    {"LtTouSCZjHM", "sceAgcCbNop_nid_postfix", "libSceAgc.prx", (void **)&aps5_rt_sceAgcCbNop_nid_postfix,
-     (void *)kyty_raw_41},
-    {"MM4IZSEYytQ", "sceAgcDriverSetHsOffchipParam", "libSceAgcDriver.prx",
-     (void **)&aps5_rt_sceAgcDriverSetHsOffchipParam, (void *)kyty_raw_42},
-    {"MTxxrOCeSig", "sceVideoOutSetWindowModeMargins", "libSceVideoOut.prx",
-     (void **)&aps5_fp_sceVideoOutSetWindowModeMargins, (void *)kyty_raw_43},
-    {"MWiElSNE8j8", "sceAgcDcbWaitUntilSafeForRendering", "libSceAgc.prx",
-     (void **)&aps5_rt_sceAgcDcbWaitUntilSafeForRendering, (void *)kyty_raw_44},
-    {"N5KDtkIjjJ4", "sceVideoOutUnregisterBuffers", "libSceVideoOut.prx",
-     (void **)&aps5_fp_sceVideoOutUnregisterBuffers, (void *)kyty_raw_45},
-    {"Nv8c-Kb+DUM", "sceVideoOutIsOutputSupported", "libSceVideoOut.prx",
-     (void **)&aps5_fp_sceVideoOutIsOutputSupported, (void *)kyty_raw_46},
-    {"PjS5uASwcV8", "sceVideoOutSetBufferAttribute2", "libSceVideoOut.prx",
-     (void **)&aps5_fp_sceVideoOutSetBufferAttribute2, (void *)kyty_raw_47},
-    {"Qrj4c+61z4A", "sceAgcSetShRegIndirectPatchSetAddress", "libSceAgc.prx",
-     (void **)&aps5_rt_sceAgcSetShRegIndirectPatchSetAddress, (void *)kyty_raw_48},
-    {"RmaJwLtc8rY", "sceAgcDcbSetBaseIndirectArgs", "libSceAgc.prx", (void **)&aps5_rt_sceAgcDcbSetBaseIndirectArgs,
-     (void *)kyty_raw_49},
-    {"SbU3dwp80lQ", "sceVideoOutGetFlipStatus", "libSceVideoOut.prx", (void **)&aps5_fp_sceVideoOutGetFlipStatus,
-     (void *)kyty_raw_50},
-    {"T4ucGB8CsnM", "sceVideoOutVrrUnpegFromFixedRate", "libSceVideoOut.prx",
-     (void **)&aps5_fp_sceVideoOutVrrUnpegFromFixedRate, (void *)kyty_raw_51},
-    {"T6xuVw0KUJo", "sceAgcDebugRaiseException", "libSceAgc.prx", (void **)&aps5_rt_sceAgcDebugRaiseException,
-     (void *)kyty_raw_52},
-    {"TRO721eVt4g", "sceAgcDcbResetQueue", "libSceAgc.prx", (void **)&aps5_rt_sceAgcDcbResetQueue, (void *)kyty_raw_53},
-    {"U2JJtSqNKZI", "sceVideoOutGetEventId", "libSceVideoOut.prx", (void **)&aps5_fp_sceVideoOutGetEventId,
-     (void *)kyty_raw_54},
-    {"U46NwOiJpys", "sceVideoOutSubmitFlip", "libSceVideoOut.prx", (void **)&aps5_fp_sceVideoOutSubmitFlip,
-     (void *)kyty_raw_55},
-    {"UQGTw4xRlcM", "sceAgcDcbSetUcRegistersIndirectGetSize", "libSceAgc.prx",
-     (void **)&aps5_rt_sceAgcDcbSetUcRegistersIndirectGetSize, (void *)kyty_raw_56},
-    {"UZbQjYAwwXM", "sceAgcCbSetShRegistersDirect", "libSceAgc.prx", (void **)&aps5_rt_sceAgcCbSetShRegistersDirect,
-     (void *)kyty_raw_57},
-    {"UglJIZjGssM", "sceAgcDriverSubmitDcb", "libSceAgcDriver.prx", (void **)&aps5_rt_sceAgcDriverSubmitDcb,
-     (void *)kyty_raw_58},
-    {"Up36PTk687E", "sceVideoOutOpen", "libSceVideoOut.prx", (void **)&aps5_fp_sceVideoOutOpen, (void *)kyty_raw_59},
-    {"V++UgBtQhn0", "sceAgcGetDataPacketPayloadAddress_0090", "libSceAgc.prx",
-     (void **)&aps5_rt_sceAgcGetDataPacketPayloadAddress_0090, (void *)kyty_raw_60},
-    {"VmW0Tdpy420", "sceAgcDcbWaitRegMem", "libSceAgc.prx", (void **)&aps5_rt_sceAgcDcbWaitRegMem, (void *)kyty_raw_61},
-    {"W5z4eZrjEas", "sceAgcDriverRegisterResource", "libSceAgcDriver.prx",
-     (void **)&aps5_rt_sceAgcDriverRegisterResource, (void *)kyty_raw_62},
-    {"WmAc2MEj6Io", "sceAgcDcbDmaData", "libSceAgc.prx", (void **)&aps5_rt_sceAgcDcbDmaData, (void *)kyty_raw_63},
-    {"X-Nm5KLREeg", "sceAgcDriverRegisterOwner", "libSceAgcDriver.prx", (void **)&aps5_rt_sceAgcDriverRegisterOwner,
-     (void *)kyty_raw_64},
-    {"XlNp7jzGiPo", "sceAgcDriverSetTFRing", "libSceAgcDriver.prx", (void **)&aps5_rt_sceAgcDriverSetTFRing,
-     (void *)kyty_raw_65},
-    {"Xru92wHJRmg", "sceVideoOutAddVblankEvent", "libSceVideoOut.prx", (void **)&aps5_fp_sceVideoOutAddVblankEvent,
-     (void *)kyty_raw_66},
-    {"YUeqkyT7mEQ", "sceAgcDcbSetFlip", "libSceAgc.prx", (void **)&aps5_rt_sceAgcDcbSetFlip, (void *)kyty_raw_67},
-    {"Yw0jKSqop+E", "sceAgcDcbDrawIndexAuto", "libSceAgc.prx", (void **)&aps5_rt_sceAgcDcbDrawIndexAuto,
-     (void *)kyty_raw_68},
-    {"ZvwO9euwYzc", "sceAgcDcbSetCxRegistersIndirect", "libSceAgc.prx",
-     (void **)&aps5_rt_sceAgcDcbSetCxRegistersIndirect, (void *)kyty_raw_69},
-    {"Zw7uUVPulbw", "sceAgcDriverGetEqContextId", "libSceAgcDriver.prx", (void **)&aps5_rt_sceAgcDriverGetEqContextId,
-     (void *)kyty_raw_70},
-    {"aJf+j5yntiU", "sceAgcDcbEventWrite", "libSceAgc.prx", (void **)&aps5_rt_sceAgcDcbEventWrite, (void *)kyty_raw_71},
-    {"bbFueFP+J4k", "sceAgcDcbSetPredication", "libSceAgc.prx", (void **)&aps5_rt_sceAgcDcbSetPredication,
-     (void *)kyty_raw_72},
-    {"bxGoVxpdSPQ", "sceAgcCbSetShRegisterRangeDirectGetSize", "libSceAgc.prx",
-     (void **)&aps5_rt_sceAgcCbSetShRegisterRangeDirectGetSize, (void *)kyty_raw_73},
-    {"cFazmnXpJOE", "sceAgcAcbEventWrite", "libSceAgc.prx", (void **)&aps5_rt_sceAgcAcbEventWrite, (void *)kyty_raw_74},
-    {"cdDRpqcFGbU", "sceAgcDmaDataPatchSetSrcAddressOrOffsetOrImmediate", "libSceAgc.prx",
-     (void **)&aps5_rt_sceAgcDmaDataPatchSetSrcAddressOrOffsetOrImmediate, (void *)kyty_raw_75},
-    {"cpCILPya5Zk", "sceAgcAcbPushMarker", "libSceAgc.prx", (void **)&aps5_rt_sceAgcAcbPushMarker, (void *)kyty_raw_76},
-    {"cxPZ4Wgvdj8", "sceAgcDcbDrawIndirectGetSize", "libSceAgc.prx", (void **)&aps5_rt_sceAgcDcbDrawIndirectGetSize,
-     (void *)kyty_raw_77},
-    {"d-6uF9sZDIU", "sceAgcSetCxRegIndirectPatchAddRegisters", "libSceAgc.prx",
-     (void **)&aps5_rt_sceAgcSetCxRegIndirectPatchAddRegisters, (void *)kyty_raw_78},
-    {"dbOlWdppb4o", "sceAgcCreateInterpolantMapping_10000", "libSceAgc.prx",
-     (void **)&aps5_rt_sceAgcCreateInterpolantMapping_10000, (void *)kyty_raw_79},
-    {"dolOmWH+huQ", "sceAgcGetFusedShaderSize_0080", "libSceAgc.prx", (void **)&aps5_rt_sceAgcGetFusedShaderSize_0080,
-     (void *)kyty_raw_80},
-    {"e1DFTg+Sd8U", "sceAgcAcbJump", "libSceAgc.prx", (void **)&aps5_rt_sceAgcAcbJump, (void *)kyty_raw_81},
-    {"eZ4+17OQz4Q", "sceAgcAcbWriteData", "libSceAgc.prx", (void **)&aps5_rt_sceAgcAcbWriteData, (void *)kyty_raw_82},
-    {"f3dg2CSgRKY", "sceAgcCreateShader", "libSceAgc.prx", (void **)&aps5_rt_sceAgcCreateShader, (void *)kyty_raw_83},
-    {"fPSCdQxgpSw", "sceAgcWriteDataPatchSetAddressOrOffset", "libSceAgc.prx",
-     (void **)&aps5_rt_sceAgcWriteDataPatchSetAddressOrOffset, (void *)kyty_raw_84},
-    {"fd5Bp5tGTgo", "sceAgcFuseShaderHalves_0200", "libSceAgc.prx", (void **)&aps5_rt_sceAgcFuseShaderHalves_0200,
-     (void *)kyty_raw_85},
-    {"gSRnr79F8tQ", "sceAgcDriverSubmitAcb", "libSceAgcDriver.prx", (void **)&aps5_rt_sceAgcDriverSubmitAcb,
-     (void *)kyty_raw_86},
-    {"h9z6+0hEydk", "sceAgcSuspendPoint", "libSceAgc.prx", (void **)&aps5_rt_sceAgcSuspendPoint, (void *)kyty_raw_87},
-    {"htn36gPnBk4", "sceAgcAcbWaitRegMem", "libSceAgc.prx", (void **)&aps5_rt_sceAgcAcbWaitRegMem, (void *)kyty_raw_88},
-    {"hvUfkUIQcOE", "sceAgcDcbSetUcRegistersIndirect", "libSceAgc.prx",
-     (void **)&aps5_rt_sceAgcDcbSetUcRegistersIndirect, (void *)kyty_raw_89},
-    {"i1jyy49AjXU", "sceAgcDcbWriteData", "libSceAgc.prx", (void **)&aps5_rt_sceAgcDcbWriteData, (void *)kyty_raw_90},
-    {"j3EtxFkSIhQ", "sceAgcAcbDispatchIndirect", "libSceAgc.prx", (void **)&aps5_rt_sceAgcAcbDispatchIndirect,
-     (void *)kyty_raw_91},
-    {"j6RaAUlaLv0", "sceVideoOutWaitVblank", "libSceVideoOut.prx", (void **)&aps5_fp_sceVideoOutWaitVblank,
-     (void *)kyty_raw_92},
-    {"k3GhuSNmBLU", "sceAgcCbDispatch", "libSceAgc.prx", (void **)&aps5_rt_sceAgcCbDispatch, (void *)kyty_raw_93},
-    {"l4fM9K-Lyks", "sceAgcDcbSetIndexBuffer", "libSceAgc.prx", (void **)&aps5_rt_sceAgcDcbSetIndexBuffer,
-     (void *)kyty_raw_94},
-    {"n2fD4A+pb+g", "sceAgcCbSetShRegisterRangeDirect", "libSceAgc.prx",
-     (void **)&aps5_rt_sceAgcCbSetShRegisterRangeDirect, (void *)kyty_raw_95},
-    {"nApJjpKNBl4", "sceAgcFuseShaderHalves_nid_postfix", "libSceAgc.prx",
-     (void **)&aps5_rt_sceAgcFuseShaderHalves_nid_postfix, (void *)kyty_raw_96},
-    {"nNlUtdDDvZ0", "sceAgcDcbSetShRegistersIndirectGetSize", "libSceAgc.prx",
-     (void **)&aps5_rt_sceAgcDcbSetShRegistersIndirectGetSize, (void *)kyty_raw_97},
-    {"pv9CI5VC+R0", "sceVideoOutAdjustColor_", "libSceVideoOut.prx", (void **)&aps5_fp_sceVideoOutAdjustColor_,
-     (void *)kyty_raw_98},
-    {"q88lQ+GP5Yk", "sceAgcDcbDrawIndex", "libSceAgc.prx", (void **)&aps5_rt_sceAgcDcbDrawIndex, (void *)kyty_raw_99},
-    {"qj7QZpgr9Uw", "sceAgcDcbContextStateOp_0100", "libSceAgc.prx", (void **)&aps5_rt_sceAgcDcbContextStateOp_0100,
-     (void *)kyty_raw_100},
-    {"qzMN2XKGA4k", "sceAgcAcbCopyData", "libSceAgc.prx", (void **)&aps5_rt_sceAgcAcbCopyData, (void *)kyty_raw_101},
-    {"rKBUtgRrtbk", "sceVideoOutRegisterBuffers2", "libSceVideoOut.prx", (void **)&aps5_fp_sceVideoOutRegisterBuffers2,
-     (void *)kyty_raw_102},
-    {"t1vNu082-jM", "sceAgcDcbDrawIndexIndirect", "libSceAgc.prx", (void **)&aps5_rt_sceAgcDcbDrawIndexIndirect,
-     (void *)kyty_raw_103},
-    {"t7PlZ9nt5Lc", "sceAgcCbNopGetSize", "libSceAgc.prx", (void **)&aps5_rt_sceAgcCbNopGetSize, (void *)kyty_raw_104},
-    {"tSBxhAPyytQ", "sceAgcDcbSetNumInstances", "libSceAgc.prx", (void **)&aps5_rt_sceAgcDcbSetNumInstances,
-     (void *)kyty_raw_105},
-    {"u2T2DiA5hRI", "sceAgcDcbStallCommandBufferParser", "libSceAgc.prx",
-     (void **)&aps5_rt_sceAgcDcbStallCommandBufferParser, (void *)kyty_raw_106},
-    {"uZW-mqsxkrM", "sceAgcCbBranchGetSize", "libSceAgc.prx", (void **)&aps5_rt_sceAgcCbBranchGetSize,
-     (void *)kyty_raw_107},
-    {"uquVH4-Du78", "sceVideoOutClose", "libSceVideoOut.prx", (void **)&aps5_fp_sceVideoOutClose, (void *)kyty_raw_108},
-    {"utPrVdxio-8", "sceVideoOutGetOutputStatus", "libSceVideoOut.prx", (void **)&aps5_fp_sceVideoOutGetOutputStatus,
-     (void *)kyty_raw_109},
-    {"vRoArM9zaIk", "sceAgcSetUcRegIndirectPatchAddRegisters", "libSceAgc.prx",
-     (void **)&aps5_rt_sceAgcSetUcRegIndirectPatchAddRegisters, (void *)kyty_raw_110},
-    {"vcmNN+AAXnY", "sceAgcSetCxRegIndirectPatchSetAddress", "libSceAgc.prx",
-     (void **)&aps5_rt_sceAgcSetCxRegIndirectPatchSetAddress, (void *)kyty_raw_111},
-    {"vuSXe69VILM", "sceAgcDcbGetLodStats", "libSceAgc.prx", (void **)&aps5_rt_sceAgcDcbGetLodStats,
-     (void *)kyty_raw_112},
-    {"w0hLuNarQxY", "sceVideoOutConfigureOutput", "libSceVideoOut.prx", (void **)&aps5_fp_sceVideoOutConfigureOutput,
-     (void *)kyty_raw_113},
-    {"w1KFAHVqpaU", "sceAgcCbBranch", "libSceAgc.prx", (void **)&aps5_rt_sceAgcCbBranch, (void *)kyty_raw_114},
-    {"w2rJhmD+dsE", "sceAgcDriverAddEqEvent", "libSceAgcDriver.prx", (void **)&aps5_rt_sceAgcDriverAddEqEvent,
-     (void *)kyty_raw_115},
-    {"w6Dj1VJt5qY", "sceAgcSetPacketPredication", "libSceAgc.prx", (void **)&aps5_rt_sceAgcSetPacketPredication,
-     (void *)kyty_raw_116},
-    {"w8HVkEeXPv8", "sceAgcDcbDispatchIndirectGetSize", "libSceAgc.prx",
-     (void **)&aps5_rt_sceAgcDcbDispatchIndirectGetSize, (void *)kyty_raw_117},
-    {"wRbq6ZjNop4", "sceAgcGetRegisterDefaults2Internal", "libSceAgc.prx",
-     (void **)&aps5_rt_sceAgcGetRegisterDefaults2Internal, (void *)kyty_raw_118},
-    {"whb1RL7K4Ss", "sceAgcSetCxRegIndirectPatchSetNumRegisters", "libSceAgc.prx",
-     (void **)&aps5_rt_sceAgcSetCxRegIndirectPatchSetNumRegisters, (void *)kyty_raw_119},
-    {"wr23dPKyWc0", "sceAgcCbReleaseMem", "libSceAgc.prx", (void **)&aps5_rt_sceAgcCbReleaseMem, (void *)kyty_raw_120},
-    {"xSAR0LTcRKM", "sceAgcDcbJump", "libSceAgc.prx", (void **)&aps5_rt_sceAgcDcbJump, (void *)kyty_raw_121},
-    {"ypVBz4uPKcQ", "sceAgcDcbDrawIndexIndirectMulti", "libSceAgc.prx",
-     (void **)&aps5_rt_sceAgcDcbDrawIndexIndirectMulti, (void *)kyty_raw_122},
-    {"z2duB-hHQSM", "sceAgcSetShRegIndirectPatchAddRegisters", "libSceAgc.prx",
-     (void **)&aps5_rt_sceAgcSetShRegIndirectPatchAddRegisters, (void *)kyty_raw_123},
-    {"zgXifHT9ErY", "sceVideoOutIsFlipPending", "libSceVideoOut.prx", (void **)&aps5_fp_sceVideoOutIsFlipPending,
-     (void *)kyty_raw_124},
+  {"+I4K03i3EL0", "sceVideoOutInitializeOutputOptions", "libSceVideoOut.prx", (void **)&aps5_fp_sceVideoOutInitializeOutputOptions, (void *)kyty_raw_0},
+  {"+kSrjIVxKFE", "sceAgcDcbPushMarker", "libSceAgc.prx", (void **)&aps5_rt_sceAgcDcbPushMarker, (void *)kyty_raw_1},
+  {"-HOOCn0JY48", "sceAgcDcbSetShRegistersIndirect", "libSceAgc.prx", (void **)&aps5_rt_sceAgcDcbSetShRegistersIndirect, (void *)kyty_raw_2},
+  {"-KRzWekV120", "sceAgcDcbSetIndexSize_0600", "libSceAgc.prx", (void **)&aps5_rt_sceAgcDcbSetIndexSize_0600, (void *)kyty_raw_3},
+  {"-Ozn0F1AFRg", "sceVideoOutDeleteFlipEvent", "libSceVideoOut.prx", (void **)&aps5_fp_sceVideoOutDeleteFlipEvent, (void *)kyty_raw_4},
+  {"-RnpfpxIhec", "sceAgcAcbDmaData", "libSceAgc.prx", (void **)&aps5_rt_sceAgcAcbDmaData, (void *)kyty_raw_5},
+  {"03RZmELWWzw", "sceAgcCbSetUcRegistersDirect", "libSceAgc.prx", (void **)&aps5_rt_sceAgcCbSetUcRegistersDirect, (void *)kyty_raw_6},
+  {"0fWWK5uG9rQ", "sceAgcQueueEndOfPipeActionPatchAddress", "libSceAgc.prx", (void **)&aps5_rt_sceAgcQueueEndOfPipeActionPatchAddress, (void *)kyty_raw_7},
+  {"1FZBKy8HeNU", "sceVideoOutGetVblankStatus", "libSceVideoOut.prx", (void **)&aps5_fp_sceVideoOutGetVblankStatus, (void *)kyty_raw_8},
+  {"1q1titRBL6o", "sceAgcDcbDrawIndirect", "libSceAgc.prx", (void **)&aps5_rt_sceAgcDcbDrawIndirect, (void *)kyty_raw_9},
+  {"1rZSWUv1IRc", "sceAgcDcbCopyData", "libSceAgc.prx", (void **)&aps5_rt_sceAgcDcbCopyData, (void *)kyty_raw_10},
+  {"23LRUSvYu1M", "sceAgcInit_0090", "libSceAgc.prx", (void **)&aps5_rt_sceAgcInit_0090, (void *)kyty_raw_11},
+  {"2JtWUUiYBXs", "sceAgcGetRegisterDefaults2", "libSceAgc.prx", (void **)&aps5_rt_sceAgcGetRegisterDefaults2, (void *)kyty_raw_12},
+  {"3KDcnM3lrcU", "sceAgcWaitRegMemPatchAddress", "libSceAgc.prx", (void **)&aps5_rt_sceAgcWaitRegMemPatchAddress, (void *)kyty_raw_13},
+  {"57labkp+rSQ", "sceAgcDcbAcquireMem", "libSceAgc.prx", (void **)&aps5_rt_sceAgcDcbAcquireMem, (void *)kyty_raw_14},
+  {"5tRaBjtdTzY", "sceVideoOutVrrPegToFixedRate", "libSceVideoOut.prx", (void **)&aps5_fp_sceVideoOutVrrPegToFixedRate, (void *)kyty_raw_15},
+  {"6lNcCp+fxi4", "sceAgcSetUcRegIndirectPatchSetAddress", "libSceAgc.prx", (void **)&aps5_rt_sceAgcSetUcRegIndirectPatchSetAddress, (void *)kyty_raw_16},
+  {"6mFxkVqdmbQ", "sceAgcAcbPopMarker", "libSceAgc.prx", (void **)&aps5_rt_sceAgcAcbPopMarker, (void *)kyty_raw_17},
+  {"7Wa3aeJgeVU", "sceAgcBranchPatchSetThenTarget_0300", "libSceAgc.prx", (void **)&aps5_rt_sceAgcBranchPatchSetThenTarget_0300, (void *)kyty_raw_18},
+  {"8N2tmT3jmC8", "sceAgcDcbSetIndexCount", "libSceAgc.prx", (void **)&aps5_rt_sceAgcDcbSetIndexCount, (void *)kyty_raw_19},
+  {"Abendgtz+3o", "sceAgcCbDispatchGetSize", "libSceAgc.prx", (void **)&aps5_rt_sceAgcCbDispatchGetSize, (void *)kyty_raw_20},
+  {"AhGvpITrf4M", "sceAgcDriverAgrSubmitDcb", "libSceAgcDriver.prx", (void **)&aps5_rt_sceAgcDriverAgrSubmitDcb, (void *)kyty_raw_21},
+  {"B+aG9DUnTKA", "sceAgcDcbDrawIndexOffset", "libSceAgc.prx", (void **)&aps5_rt_sceAgcDcbDrawIndexOffset, (void *)kyty_raw_22},
+  {"BfBDZGbti7A", "sceAgcGetIsTrinityMode", "libSceAgc.prx", (void **)&aps5_rt_sceAgcGetIsTrinityMode, (void *)kyty_raw_23},
+  {"CBiu4mCE1DA", "sceVideoOutSetFlipRate", "libSceVideoOut.prx", (void **)&aps5_fp_sceVideoOutSetFlipRate, (void *)kyty_raw_24},
+  {"CtB+A9-VxO0", "sceAgcDcbDispatchIndirect", "libSceAgc.prx", (void **)&aps5_rt_sceAgcDcbDispatchIndirect, (void *)kyty_raw_25},
+  {"D9sr1xGUriE", "sceAgcCreatePrimState", "libSceAgc.prx", (void **)&aps5_rt_sceAgcCreatePrimState, (void *)kyty_raw_26},
+  {"DL2RXaXOy88", "sceAgcDriverDeleteEqEvent", "libSceAgcDriver.prx", (void **)&aps5_rt_sceAgcDriverDeleteEqEvent, (void *)kyty_raw_27},
+  {"DYhhWbJSeRg", "sceVideoOutColorSettingsSetGamma_", "libSceVideoOut.prx", (void **)&aps5_fp_sceVideoOutColorSettingsSetGamma_, (void *)kyty_raw_28},
+  {"DwICrVxerkY", "sceAgcAcbRewind", "libSceAgc.prx", (void **)&aps5_rt_sceAgcAcbRewind, (void *)kyty_raw_29},
+  {"GBCh3zCihoU", "sceAgcDcbSetCxRegistersIndirectGetSize", "libSceAgc.prx", (void **)&aps5_rt_sceAgcDcbSetCxRegistersIndirectGetSize, (void *)kyty_raw_30},
+  {"GIIW2J37e70", "sceAgcDcbSetIndexSize", "libSceAgc.prx", (void **)&aps5_rt_sceAgcDcbSetIndexSize, (void *)kyty_raw_31},
+  {"GPbUp9jXQa8", "sceAgcAcbWaitUntilSafeForRendering", "libSceAgc.prx", (void **)&aps5_rt_sceAgcAcbWaitUntilSafeForRendering, (void *)kyty_raw_32},
+  {"H7uZqCoNuWk", "sceAgcDcbPopMarker", "libSceAgc.prx", (void **)&aps5_rt_sceAgcDcbPopMarker, (void *)kyty_raw_33},
+  {"HV4j+E0MBHE", "sceAgcCreateInterpolantMapping_0100", "libSceAgc.prx", (void **)&aps5_rt_sceAgcCreateInterpolantMapping_0100, (void *)kyty_raw_34},
+  {"HXzjK9yI30k", "sceVideoOutAddFlipEvent", "libSceVideoOut.prx", (void **)&aps5_fp_sceVideoOutAddFlipEvent, (void *)kyty_raw_35},
+  {"HuViW4HnrOw", "sceVideoOutSubmitChangeBufferAttribute2", "libSceVideoOut.prx", (void **)&aps5_fp_sceVideoOutSubmitChangeBufferAttribute2, (void *)kyty_raw_36},
+  {"Ikfdt-rIqCE", "sceAgcJumpPatchSetTarget_0300", "libSceAgc.prx", (void **)&aps5_rt_sceAgcJumpPatchSetTarget_0300, (void *)kyty_raw_37},
+  {"IxYiarKlXxM", "sceAgcDmaDataPatchSetDstAddressOrOffset", "libSceAgc.prx", (void **)&aps5_rt_sceAgcDmaDataPatchSetDstAddressOrOffset, (void *)kyty_raw_38},
+  {"JrtiDtKeS38", "sceAgcAcbResetQueue", "libSceAgc.prx", (void **)&aps5_rt_sceAgcAcbResetQueue, (void *)kyty_raw_39},
+  {"K2mciNVxUCE", "sceAgcSetNop", "libSceAgc.prx", (void **)&aps5_rt_sceAgcSetNop, (void *)kyty_raw_40},
+  {"KT-hTp-Ch14", "sceAgcAcbAcquireMem", "libSceAgc.prx", (void **)&aps5_rt_sceAgcAcbAcquireMem, (void *)kyty_raw_41},
+  {"Lkf86B98qPc", "sceAgcGetPacketSize", "libSceAgc.prx", (void **)&aps5_rt_sceAgcGetPacketSize, (void *)kyty_raw_42},
+  {"LtTouSCZjHM", "sceAgcCbNop_nid_postfix", "libSceAgc.prx", (void **)&aps5_rt_sceAgcCbNop_nid_postfix, (void *)kyty_raw_43},
+  {"MM4IZSEYytQ", "sceAgcDriverSetHsOffchipParam", "libSceAgcDriver.prx", (void **)&aps5_rt_sceAgcDriverSetHsOffchipParam, (void *)kyty_raw_44},
+  {"MTxxrOCeSig", "sceVideoOutSetWindowModeMargins", "libSceVideoOut.prx", (void **)&aps5_fp_sceVideoOutSetWindowModeMargins, (void *)kyty_raw_45},
+  {"MWiElSNE8j8", "sceAgcDcbWaitUntilSafeForRendering", "libSceAgc.prx", (void **)&aps5_rt_sceAgcDcbWaitUntilSafeForRendering, (void *)kyty_raw_46},
+  {"N5KDtkIjjJ4", "sceVideoOutUnregisterBuffers", "libSceVideoOut.prx", (void **)&aps5_fp_sceVideoOutUnregisterBuffers, (void *)kyty_raw_47},
+  {"Nv8c-Kb+DUM", "sceVideoOutIsOutputSupported", "libSceVideoOut.prx", (void **)&aps5_fp_sceVideoOutIsOutputSupported, (void *)kyty_raw_48},
+  {"PjS5uASwcV8", "sceVideoOutSetBufferAttribute2", "libSceVideoOut.prx", (void **)&aps5_fp_sceVideoOutSetBufferAttribute2, (void *)kyty_raw_49},
+  {"Qrj4c+61z4A", "sceAgcSetShRegIndirectPatchSetAddress", "libSceAgc.prx", (void **)&aps5_rt_sceAgcSetShRegIndirectPatchSetAddress, (void *)kyty_raw_50},
+  {"RmaJwLtc8rY", "sceAgcDcbSetBaseIndirectArgs", "libSceAgc.prx", (void **)&aps5_rt_sceAgcDcbSetBaseIndirectArgs, (void *)kyty_raw_51},
+  {"SbU3dwp80lQ", "sceVideoOutGetFlipStatus", "libSceVideoOut.prx", (void **)&aps5_fp_sceVideoOutGetFlipStatus, (void *)kyty_raw_52},
+  {"T4ucGB8CsnM", "sceVideoOutVrrUnpegFromFixedRate", "libSceVideoOut.prx", (void **)&aps5_fp_sceVideoOutVrrUnpegFromFixedRate, (void *)kyty_raw_53},
+  {"T6xuVw0KUJo", "sceAgcDebugRaiseException", "libSceAgc.prx", (void **)&aps5_rt_sceAgcDebugRaiseException, (void *)kyty_raw_54},
+  {"TRO721eVt4g", "sceAgcDcbResetQueue", "libSceAgc.prx", (void **)&aps5_rt_sceAgcDcbResetQueue, (void *)kyty_raw_55},
+  {"U2JJtSqNKZI", "sceVideoOutGetEventId", "libSceVideoOut.prx", (void **)&aps5_fp_sceVideoOutGetEventId, (void *)kyty_raw_56},
+  {"U46NwOiJpys", "sceVideoOutSubmitFlip", "libSceVideoOut.prx", (void **)&aps5_fp_sceVideoOutSubmitFlip, (void *)kyty_raw_57},
+  {"UQGTw4xRlcM", "sceAgcDcbSetUcRegistersIndirectGetSize", "libSceAgc.prx", (void **)&aps5_rt_sceAgcDcbSetUcRegistersIndirectGetSize, (void *)kyty_raw_58},
+  {"UZbQjYAwwXM", "sceAgcCbSetShRegistersDirect", "libSceAgc.prx", (void **)&aps5_rt_sceAgcCbSetShRegistersDirect, (void *)kyty_raw_59},
+  {"UglJIZjGssM", "sceAgcDriverSubmitDcb", "libSceAgcDriver.prx", (void **)&aps5_rt_sceAgcDriverSubmitDcb, (void *)kyty_raw_60},
+  {"Up36PTk687E", "sceVideoOutOpen", "libSceVideoOut.prx", (void **)&aps5_fp_sceVideoOutOpen, (void *)kyty_raw_61},
+  {"V++UgBtQhn0", "sceAgcGetDataPacketPayloadAddress_0090", "libSceAgc.prx", (void **)&aps5_rt_sceAgcGetDataPacketPayloadAddress_0090, (void *)kyty_raw_62},
+  {"VmW0Tdpy420", "sceAgcDcbWaitRegMem", "libSceAgc.prx", (void **)&aps5_rt_sceAgcDcbWaitRegMem, (void *)kyty_raw_63},
+  {"W5z4eZrjEas", "sceAgcDriverRegisterResource", "libSceAgcDriver.prx", (void **)&aps5_rt_sceAgcDriverRegisterResource, (void *)kyty_raw_64},
+  {"WmAc2MEj6Io", "sceAgcDcbDmaData", "libSceAgc.prx", (void **)&aps5_rt_sceAgcDcbDmaData, (void *)kyty_raw_65},
+  {"X-Nm5KLREeg", "sceAgcDriverRegisterOwner", "libSceAgcDriver.prx", (void **)&aps5_rt_sceAgcDriverRegisterOwner, (void *)kyty_raw_66},
+  {"XlNp7jzGiPo", "sceAgcDriverSetTFRing", "libSceAgcDriver.prx", (void **)&aps5_rt_sceAgcDriverSetTFRing, (void *)kyty_raw_67},
+  {"Xru92wHJRmg", "sceVideoOutAddVblankEvent", "libSceVideoOut.prx", (void **)&aps5_fp_sceVideoOutAddVblankEvent, (void *)kyty_raw_68},
+  {"Y3ymLfZ1384", "sceAgcUpdatePrimState", "libSceAgc.prx", (void **)&aps5_rt_sceAgcUpdatePrimState, (void *)kyty_raw_69},
+  {"YUeqkyT7mEQ", "sceAgcDcbSetFlip", "libSceAgc.prx", (void **)&aps5_rt_sceAgcDcbSetFlip, (void *)kyty_raw_70},
+  {"Yw0jKSqop+E", "sceAgcDcbDrawIndexAuto", "libSceAgc.prx", (void **)&aps5_rt_sceAgcDcbDrawIndexAuto, (void *)kyty_raw_71},
+  {"ZvwO9euwYzc", "sceAgcDcbSetCxRegistersIndirect", "libSceAgc.prx", (void **)&aps5_rt_sceAgcDcbSetCxRegistersIndirect, (void *)kyty_raw_72},
+  {"Zw7uUVPulbw", "sceAgcDriverGetEqContextId", "libSceAgcDriver.prx", (void **)&aps5_rt_sceAgcDriverGetEqContextId, (void *)kyty_raw_73},
+  {"aJf+j5yntiU", "sceAgcDcbEventWrite", "libSceAgc.prx", (void **)&aps5_rt_sceAgcDcbEventWrite, (void *)kyty_raw_74},
+  {"bbFueFP+J4k", "sceAgcDcbSetPredication", "libSceAgc.prx", (void **)&aps5_rt_sceAgcDcbSetPredication, (void *)kyty_raw_75},
+  {"bxGoVxpdSPQ", "sceAgcCbSetShRegisterRangeDirectGetSize", "libSceAgc.prx", (void **)&aps5_rt_sceAgcCbSetShRegisterRangeDirectGetSize, (void *)kyty_raw_76},
+  {"cFazmnXpJOE", "sceAgcAcbEventWrite", "libSceAgc.prx", (void **)&aps5_rt_sceAgcAcbEventWrite, (void *)kyty_raw_77},
+  {"cdDRpqcFGbU", "sceAgcDmaDataPatchSetSrcAddressOrOffsetOrImmediate", "libSceAgc.prx", (void **)&aps5_rt_sceAgcDmaDataPatchSetSrcAddressOrOffsetOrImmediate, (void *)kyty_raw_78},
+  {"cpCILPya5Zk", "sceAgcAcbPushMarker", "libSceAgc.prx", (void **)&aps5_rt_sceAgcAcbPushMarker, (void *)kyty_raw_79},
+  {"cxPZ4Wgvdj8", "sceAgcDcbDrawIndirectGetSize", "libSceAgc.prx", (void **)&aps5_rt_sceAgcDcbDrawIndirectGetSize, (void *)kyty_raw_80},
+  {"d-6uF9sZDIU", "sceAgcSetCxRegIndirectPatchAddRegisters", "libSceAgc.prx", (void **)&aps5_rt_sceAgcSetCxRegIndirectPatchAddRegisters, (void *)kyty_raw_81},
+  {"dbOlWdppb4o", "sceAgcCreateInterpolantMapping_10000", "libSceAgc.prx", (void **)&aps5_rt_sceAgcCreateInterpolantMapping_10000, (void *)kyty_raw_82},
+  {"dolOmWH+huQ", "sceAgcGetFusedShaderSize_0080", "libSceAgc.prx", (void **)&aps5_rt_sceAgcGetFusedShaderSize_0080, (void *)kyty_raw_83},
+  {"e1DFTg+Sd8U", "sceAgcAcbJump", "libSceAgc.prx", (void **)&aps5_rt_sceAgcAcbJump, (void *)kyty_raw_84},
+  {"eZ4+17OQz4Q", "sceAgcAcbWriteData", "libSceAgc.prx", (void **)&aps5_rt_sceAgcAcbWriteData, (void *)kyty_raw_85},
+  {"eb-gvTYQcoY", "sceVideoOutLatencyControlWaitBeforeInput", "libSceVideoOut.prx", (void **)&aps5_fp_sceVideoOutLatencyControlWaitBeforeInput, (void *)kyty_raw_86},
+  {"f3dg2CSgRKY", "sceAgcCreateShader", "libSceAgc.prx", (void **)&aps5_rt_sceAgcCreateShader, (void *)kyty_raw_87},
+  {"fPSCdQxgpSw", "sceAgcWriteDataPatchSetAddressOrOffset", "libSceAgc.prx", (void **)&aps5_rt_sceAgcWriteDataPatchSetAddressOrOffset, (void *)kyty_raw_88},
+  {"fd5Bp5tGTgo", "sceAgcFuseShaderHalves_0200", "libSceAgc.prx", (void **)&aps5_rt_sceAgcFuseShaderHalves_0200, (void *)kyty_raw_89},
+  {"gSRnr79F8tQ", "sceAgcDriverSubmitAcb", "libSceAgcDriver.prx", (void **)&aps5_rt_sceAgcDriverSubmitAcb, (void *)kyty_raw_90},
+  {"h9z6+0hEydk", "sceAgcSuspendPoint", "libSceAgc.prx", (void **)&aps5_rt_sceAgcSuspendPoint, (void *)kyty_raw_91},
+  {"htn36gPnBk4", "sceAgcAcbWaitRegMem", "libSceAgc.prx", (void **)&aps5_rt_sceAgcAcbWaitRegMem, (void *)kyty_raw_92},
+  {"hvUfkUIQcOE", "sceAgcDcbSetUcRegistersIndirect", "libSceAgc.prx", (void **)&aps5_rt_sceAgcDcbSetUcRegistersIndirect, (void *)kyty_raw_93},
+  {"i1jyy49AjXU", "sceAgcDcbWriteData", "libSceAgc.prx", (void **)&aps5_rt_sceAgcDcbWriteData, (void *)kyty_raw_94},
+  {"j3EtxFkSIhQ", "sceAgcAcbDispatchIndirect", "libSceAgc.prx", (void **)&aps5_rt_sceAgcAcbDispatchIndirect, (void *)kyty_raw_95},
+  {"j6RaAUlaLv0", "sceVideoOutWaitVblank", "libSceVideoOut.prx", (void **)&aps5_fp_sceVideoOutWaitVblank, (void *)kyty_raw_96},
+  {"k3GhuSNmBLU", "sceAgcCbDispatch", "libSceAgc.prx", (void **)&aps5_rt_sceAgcCbDispatch, (void *)kyty_raw_97},
+  {"l4fM9K-Lyks", "sceAgcDcbSetIndexBuffer", "libSceAgc.prx", (void **)&aps5_rt_sceAgcDcbSetIndexBuffer, (void *)kyty_raw_98},
+  {"n2fD4A+pb+g", "sceAgcCbSetShRegisterRangeDirect", "libSceAgc.prx", (void **)&aps5_rt_sceAgcCbSetShRegisterRangeDirect, (void *)kyty_raw_99},
+  {"nApJjpKNBl4", "sceAgcFuseShaderHalves_nid_postfix", "libSceAgc.prx", (void **)&aps5_rt_sceAgcFuseShaderHalves_nid_postfix, (void *)kyty_raw_100},
+  {"nNlUtdDDvZ0", "sceAgcDcbSetShRegistersIndirectGetSize", "libSceAgc.prx", (void **)&aps5_rt_sceAgcDcbSetShRegistersIndirectGetSize, (void *)kyty_raw_101},
+  {"pv9CI5VC+R0", "sceVideoOutAdjustColor_", "libSceVideoOut.prx", (void **)&aps5_fp_sceVideoOutAdjustColor_, (void *)kyty_raw_102},
+  {"q88lQ+GP5Yk", "sceAgcDcbDrawIndex", "libSceAgc.prx", (void **)&aps5_rt_sceAgcDcbDrawIndex, (void *)kyty_raw_103},
+  {"qj7QZpgr9Uw", "sceAgcDcbContextStateOp_0100", "libSceAgc.prx", (void **)&aps5_rt_sceAgcDcbContextStateOp_0100, (void *)kyty_raw_104},
+  {"qzMN2XKGA4k", "sceAgcAcbCopyData", "libSceAgc.prx", (void **)&aps5_rt_sceAgcAcbCopyData, (void *)kyty_raw_105},
+  {"rKBUtgRrtbk", "sceVideoOutRegisterBuffers2", "libSceVideoOut.prx", (void **)&aps5_fp_sceVideoOutRegisterBuffers2, (void *)kyty_raw_106},
+  {"t1vNu082-jM", "sceAgcDcbDrawIndexIndirect", "libSceAgc.prx", (void **)&aps5_rt_sceAgcDcbDrawIndexIndirect, (void *)kyty_raw_107},
+  {"t7PlZ9nt5Lc", "sceAgcCbNopGetSize", "libSceAgc.prx", (void **)&aps5_rt_sceAgcCbNopGetSize, (void *)kyty_raw_108},
+  {"tSBxhAPyytQ", "sceAgcDcbSetNumInstances", "libSceAgc.prx", (void **)&aps5_rt_sceAgcDcbSetNumInstances, (void *)kyty_raw_109},
+  {"u2T2DiA5hRI", "sceAgcDcbStallCommandBufferParser", "libSceAgc.prx", (void **)&aps5_rt_sceAgcDcbStallCommandBufferParser, (void *)kyty_raw_110},
+  {"uZW-mqsxkrM", "sceAgcCbBranchGetSize", "libSceAgc.prx", (void **)&aps5_rt_sceAgcCbBranchGetSize, (void *)kyty_raw_111},
+  {"uquVH4-Du78", "sceVideoOutClose", "libSceVideoOut.prx", (void **)&aps5_fp_sceVideoOutClose, (void *)kyty_raw_112},
+  {"utPrVdxio-8", "sceVideoOutGetOutputStatus", "libSceVideoOut.prx", (void **)&aps5_fp_sceVideoOutGetOutputStatus, (void *)kyty_raw_113},
+  {"vRoArM9zaIk", "sceAgcSetUcRegIndirectPatchAddRegisters", "libSceAgc.prx", (void **)&aps5_rt_sceAgcSetUcRegIndirectPatchAddRegisters, (void *)kyty_raw_114},
+  {"vcmNN+AAXnY", "sceAgcSetCxRegIndirectPatchSetAddress", "libSceAgc.prx", (void **)&aps5_rt_sceAgcSetCxRegIndirectPatchSetAddress, (void *)kyty_raw_115},
+  {"vuSXe69VILM", "sceAgcDcbGetLodStats", "libSceAgc.prx", (void **)&aps5_rt_sceAgcDcbGetLodStats, (void *)kyty_raw_116},
+  {"w0hLuNarQxY", "sceVideoOutConfigureOutput", "libSceVideoOut.prx", (void **)&aps5_fp_sceVideoOutConfigureOutput, (void *)kyty_raw_117},
+  {"w1KFAHVqpaU", "sceAgcCbBranch", "libSceAgc.prx", (void **)&aps5_rt_sceAgcCbBranch, (void *)kyty_raw_118},
+  {"w2rJhmD+dsE", "sceAgcDriverAddEqEvent", "libSceAgcDriver.prx", (void **)&aps5_rt_sceAgcDriverAddEqEvent, (void *)kyty_raw_119},
+  {"w6Dj1VJt5qY", "sceAgcSetPacketPredication", "libSceAgc.prx", (void **)&aps5_rt_sceAgcSetPacketPredication, (void *)kyty_raw_120},
+  {"w8HVkEeXPv8", "sceAgcDcbDispatchIndirectGetSize", "libSceAgc.prx", (void **)&aps5_rt_sceAgcDcbDispatchIndirectGetSize, (void *)kyty_raw_121},
+  {"wRbq6ZjNop4", "sceAgcGetRegisterDefaults2Internal", "libSceAgc.prx", (void **)&aps5_rt_sceAgcGetRegisterDefaults2Internal, (void *)kyty_raw_122},
+  {"whb1RL7K4Ss", "sceAgcSetCxRegIndirectPatchSetNumRegisters", "libSceAgc.prx", (void **)&aps5_rt_sceAgcSetCxRegIndirectPatchSetNumRegisters, (void *)kyty_raw_123},
+  {"wr23dPKyWc0", "sceAgcCbReleaseMem", "libSceAgc.prx", (void **)&aps5_rt_sceAgcCbReleaseMem, (void *)kyty_raw_124},
+  {"xSAR0LTcRKM", "sceAgcDcbJump", "libSceAgc.prx", (void **)&aps5_rt_sceAgcDcbJump, (void *)kyty_raw_125},
+  {"ypVBz4uPKcQ", "sceAgcDcbDrawIndexIndirectMulti", "libSceAgc.prx", (void **)&aps5_rt_sceAgcDcbDrawIndexIndirectMulti, (void *)kyty_raw_126},
+  {"z2duB-hHQSM", "sceAgcSetShRegIndirectPatchAddRegisters", "libSceAgc.prx", (void **)&aps5_rt_sceAgcSetShRegIndirectPatchAddRegisters, (void *)kyty_raw_127},
+  {"zgXifHT9ErY", "sceVideoOutIsFlipPending", "libSceVideoOut.prx", (void **)&aps5_fp_sceVideoOutIsFlipPending, (void *)kyty_raw_128},
 };
-const unsigned nps5_kyty_route_count = 125;
+const unsigned nps5_kyty_route_count = 129;
 
 #endif // NPS5_HAVE_ANYPS5_AGC

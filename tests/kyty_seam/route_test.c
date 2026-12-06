@@ -12,6 +12,7 @@
 //   route_test late               a library without the v1.4.7 routes (KYTY_STUB_MISSING=<their NIDs>): those thunks keep
 //                                 calling AnyPS5's function, the other routes reach the library
 //   route_test noentry            nid_entry is null: dlsym fallback
+//   route_test kyty, NPS5_KYTY_OPTIN_ROUTES=1   the opt-in routes reach the library too (without it they keep AnyPS5)
 // Prints "ROUTE OK <mode> <checks>".
 
 #include <dlfcn.h>
@@ -156,7 +157,7 @@ static const uint64_t REGS[6] = {G0 + 0x100000, 0x22, 0x33, G0 + 0x4000, 0x55, 0
 static void test_default(void) {
   CHECK(!nps5_kyty_startup(&g_ctx, g_gpu) && !nps5_kyty_active());
   CHECK(t_nhooks == 0 && t_nresolvers == 0 && t_naccess == 0 && !nps5_kyty_watch_ready());
-  CHECK(nps5_kyty_route_count == 125);
+  CHECK(nps5_kyty_route_count == 129); // 125 + the 4 opt-in routes (off here like every other route)
   for (unsigned i = 0; i < nps5_kyty_route_count; i++) {
     const Nps5KytyRoute *r = &nps5_kyty_routes[i];
     CHECK(*r->slot != NULL && *r->slot == anyps5_symbol(r)); // the pointer is the AnyPS5 function, bound at load
@@ -175,17 +176,50 @@ static void test_default(void) {
   CHECK(rax == G0 + 0x100040);
 }
 
+// The four opt-in routes (nps5_kyty_route_optin): bound only with NPS5_KYTY_OPTIN_ROUTES=1.
+static const char *const OPTIN[4] = {"sceAgcGetPacketSize", "sceAgcJumpPatchSetTarget_0300", "sceAgcUpdatePrimState",
+                                     "sceVideoOutLatencyControlWaitBeforeInput"};
+static bool is_optin(const char *name) {
+    for (int i = 0; i < 4; i++)
+        if (strcmp(name, OPTIN[i]) == 0) return true;
+    return false;
+}
+static bool optin_on(void) { return getenv("NPS5_KYTY_OPTIN_ROUTES") && atoi(getenv("NPS5_KYTY_OPTIN_ROUTES")) > 0; }
+// An opt-in route with the switch off: never looked up, the thunk still calls AnyPS5's function.
+static void check_optin_kept(const Nps5KytyRoute *r) {
+    CHECK(nps5_kyty_route_optin(r->nid) && is_optin(r->name));
+    CHECK(*r->slot == anyps5_symbol(r) && *r->slot != r->raw);
+    FakeLast *f = dlsym(RTLD_MAIN_ONLY, r->name) ? &fake_direct : fake_gpu;
+    const uint64_t calls = f->calls;
+    const uint32_t before = count_stub(STUB_EXPORT);
+    call(shim_of(r->name), REGS, NULL, 0);
+    CHECK(f->calls == calls + 1 && strcmp(f->name, r->name) == 0 && count_stub(STUB_EXPORT) == before);
+    for (uint32_t i = 0; i < g_stub->ncalls; i++)
+        CHECK(g_stub->calls[i].kind != STUB_NID_ENTRY || strcmp(g_stub->calls[i].nid, r->nid) != 0);
+}
+
 static void test_all_routes_reach_kyty(bool host_pointers) {
   CHECK(nps5_kyty_active() && t_nhooks == 1 && t_nresolvers == 1 && t_naccess == 1 && nps5_kyty_watch_ready());
   CHECK(g_stub && g_stub->host && g_stub->calls[0].kind == STUB_INIT);
-  CHECK(count_stub(STUB_NID_ENTRY) == 125 && count_stub(STUB_START) == 1 && g_stub->in_main_thread == 1);
+  const bool optin = optin_on();
+  CHECK(count_stub(STUB_NID_ENTRY) == (optin ? 129u : 125u) && count_stub(STUB_START) == 1 && g_stub->in_main_thread == 1);
+  CHECK(nps5_kyty_route_optin("eb-gvTYQcoY") && nps5_kyty_route_optin("Lkf86B98qPc") && !nps5_kyty_route_optin("Yw0jKSqop+E") &&
+        !nps5_kyty_route_optin(NULL));
   const KytyGpuHostInfo *info = g_stub->host->host_info(g_stub->host->user);
   CHECK(info->struct_size == sizeof *info && info->guest_bias == g_bias && info->host_page_size == 16384 && info->tracker_page_size == 4096 &&
         (info->flags & KYTY_GPU_HOST_HOSTED_MEMORY) && (info->flags & KYTY_GPU_HOST_MAIN_QUEUE) && info->guest_hi == G0 + ARENA);
   CHECK(g_stub->host->struct_size == sizeof(KytyGpuHostCallbacks) && g_stub->host->abi_version == KYTY_GPU_ABI_VERSION && g_stub->host->donate_guest_range == NULL);
+  int optins = 0;
+  for (unsigned i = 0; i < nps5_kyty_route_count; i++) {
+    const Nps5KytyRoute *r = &nps5_kyty_routes[i];
+    optins += is_optin(r->name);
+    if (!optin && is_optin(r->name)) check_optin_kept(r);
+  }
+  CHECK(optins == 4);
   const uint64_t direct0 = fake_direct.calls, gpu0 = fake_gpu->calls;
   for (unsigned i = 0; i < nps5_kyty_route_count; i++) {
     const Nps5KytyRoute *r = &nps5_kyty_routes[i];
+    if (!optin && is_optin(r->name)) continue;
     CHECK(*r->slot != anyps5_symbol(r));
     CHECK(host_pointers ? *r->slot == nps5_kyty_entry(i) : *r->slot == r->raw);
     const uint32_t before = count_stub(STUB_EXPORT);
@@ -212,7 +246,7 @@ static bool is_late(const char *name) {
     return false;
 }
 static void test_late_routes(void) {
-    CHECK(nps5_kyty_active() && count_stub(STUB_NID_ENTRY) == 125);
+    CHECK(nps5_kyty_active() && count_stub(STUB_NID_ENTRY) == 125); // the opt-in routes are not looked up (switch off)
     CHECK(nps5_kyty_route_keeps_anyps5("GIIW2J37e70") && nps5_kyty_route_keeps_anyps5("nApJjpKNBl4"));
     CHECK(!nps5_kyty_route_keeps_anyps5("Yw0jKSqop+E") &&
           !nps5_kyty_route_keeps_anyps5(NULL)); // an older route still stops
@@ -220,7 +254,9 @@ static void test_late_routes(void) {
     for (unsigned i = 0; i < nps5_kyty_route_count; i++) {
         const Nps5KytyRoute *r = &nps5_kyty_routes[i];
         const uint32_t before = count_stub(STUB_EXPORT);
-        if (is_late(r->name)) {
+        if (is_optin(r->name)) {
+            check_optin_kept(r);
+        } else if (is_late(r->name)) {
             late++;
             CHECK(nps5_kyty_route_keeps_anyps5(r->nid));
             CHECK(*r->slot == anyps5_symbol(r)); // still AnyPS5's function
