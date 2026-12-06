@@ -160,8 +160,9 @@ bool nps5_kyty_route_keeps_anyps5(const char *nid) {
 
 // Opt-in routes: exports the table did not have that a later title imports and calls under NPS5_GPU=kyty. They are
 // bound to the library only with NPS5_KYTY_OPTIN_ROUTES=1 (the title's profile sets it); without it the thunk keeps
-// AnyPS5's function, as before the route existed, so the titles already on this runtime see no change. Every shipped
-// kyty_gpu implements them.
+// AnyPS5's function, as before the route existed, so the titles already on this runtime see no change. Kyty implements
+// all four, but only kyty_gpu builds with seam rows 142-145 (Kyty nps5-one-kyty-rayman) export them: with an older
+// library the route is unbound and a call stops the process (the start-up line names the NID).
 //   2026-12: sceAgcGetPacketSize, sceAgcJumpPatchSetTarget_0300, sceAgcUpdatePrimState,
 //            sceVideoOutLatencyControlWaitBeforeInput (AnyPS5's starts AnyPS5's own presentation device beside Kyty's)
 bool nps5_kyty_route_optin(const char *nid) {
