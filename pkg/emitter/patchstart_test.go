@@ -199,6 +199,67 @@ int main(int argc, char **argv) {
 // The 01.019 profile (PPSA21567): the 01.007 Upscaling and Render scale settings on the 01.019 build. Its per-level sizes
 // are two tables {u32 width[5], u32 height[5], f32 width[5]} (01.007: constants in the two functions), so the size sites
 // are start-time data words; the selector and getter overrides are the 01.007 instructions at their 01.019 addresses.
+// The two selectable 01.019 upscaling options added for the edge-shimmer fix (default unchanged): gameres720 = 720p size tables and
+// no KYTY_METALFX (the game's own temporal resolve), metalfx720t = KYTY_METALFX=temporal. 01.007 (PPSA21564) keeps its three options.
+func TestShippedProfile0119UpscalingGameResAndTemporal(t *testing.T) {
+	load := func(id string) *Patch {
+		p, err := LoadPatchProfile(filepath.Join("..", "..", "profiles", "patches", id+".json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i := range p.Builds[0].Patches {
+			if p.Builds[0].Patches[i].Key == "upscaling" {
+				return &p.Builds[0].Patches[i]
+			}
+		}
+		t.Fatalf("%s: no upscaling patch", id)
+		return nil
+	}
+	up := load("PPSA21567")
+	def, err := checkPatchOptions(up)
+	if err != nil || def != 2 || up.DefaultOption != "metalfx720" {
+		t.Fatalf("default option %q (%d) %v: must stay metalfx720", up.DefaultOption, def, err)
+	}
+	want := map[string]map[string]string{
+		"off":         {},
+		"metalfx900":  {"KYTY_METALFX": "spatial", "NPS5_ASTRO_DYNRES": "fixed"},
+		"metalfx720":  {"KYTY_METALFX": "spatial", "NPS5_ASTRO_DYNRES": "fixed"},
+		"gameres720":  {"NPS5_ASTRO_DYNRES": "fixed"},
+		"metalfx720t": {"KYTY_METALFX": "temporal", "NPS5_ASTRO_DYNRES": "fixed"},
+	}
+	if len(up.Options) != len(want) {
+		t.Fatalf("%d options", len(up.Options))
+	}
+	for _, o := range up.Options {
+		w, ok := want[o.Name]
+		if !ok || len(o.Setenv) != len(w) {
+			t.Errorf("option %s setenv %v, want %v", o.Name, o.Setenv, w)
+			continue
+		}
+		for k, v := range w {
+			if o.Setenv[k] != v {
+				t.Errorf("option %s %s=%q want %q", o.Name, k, o.Setenv[k], v)
+			}
+		}
+	}
+	// size sites: one value per option; the two new 720p options carry exactly the metalfx720 values, off keeps the game
+	for _, s := range up.Sites {
+		if len(s.Values) != len(up.Options) || s.Values[0] != "keep" || s.Values[2] != s.Values[3] || s.Values[2] != s.Values[4] {
+			t.Errorf("site %s values %v", s.Addr, s.Values)
+		}
+	}
+	// PPSA21564 (01.007) unchanged: three options, spatial, default metalfx720
+	old := load("PPSA21564")
+	if def, err := checkPatchOptions(old); err != nil || def != 2 || len(old.Options) != 3 || old.Options[2].Name != "metalfx720" {
+		t.Errorf("PPSA21564 upscaling %+v %d %v", old.Options, def, err)
+	}
+	for _, o := range old.Options[1:] {
+		if o.Setenv["KYTY_METALFX"] != "spatial" {
+			t.Errorf("PPSA21564 option %s setenv %v", o.Name, o.Setenv)
+		}
+	}
+}
+
 func TestShippedProfile0119MetalFX(t *testing.T) {
 	p, err := LoadPatchProfile(filepath.Join("..", "..", "profiles", "patches", "PPSA21567.json"))
 	if err != nil {
@@ -217,11 +278,11 @@ func TestShippedProfile0119MetalFX(t *testing.T) {
 	}
 	up, rs := &p.Builds[0].Patches[idx["upscaling"]-1], &p.Builds[0].Patches[idx["render_scale"]-1]
 	// v1.4.6 defaults as on 01.007 (USER decision 2026-12-01): upscaling metalfx720, render_scale auto
-	if def, err := checkPatchOptions(up); err != nil || def != 2 || len(up.Options) != 3 || up.Options[0].Name != "off" || up.Options[1].Name != "metalfx900" ||
-		up.Options[2].Name != "metalfx720" || up.Env != "NPS5_ASTRO_UPSCALING" || len(up.Options[0].Setenv) != 0 {
+	if def, err := checkPatchOptions(up); err != nil || def != 2 || len(up.Options) != 5 || up.Options[0].Name != "off" || up.Options[1].Name != "metalfx900" ||
+		up.Options[2].Name != "metalfx720" || up.Options[3].Name != "gameres720" || up.Options[4].Name != "metalfx720t" || up.Env != "NPS5_ASTRO_UPSCALING" || len(up.Options[0].Setenv) != 0 {
 		t.Errorf("upscaling options %+v %d %v", up.Options, def, err)
 	}
-	for _, o := range up.Options[1:] {
+	for _, o := range up.Options[1:3] {
 		if o.Setenv["KYTY_METALFX"] != "spatial" || o.Setenv["NPS5_ASTRO_DYNRES"] != "fixed" || o.Setenv["KYTY_ASTRO_TILE_GRID"] != "" {
 			t.Errorf("option %s setenv %v (the tile grid is a table word here, not the GPU backend's 01.007 writer)", o.Name, o.Setenv)
 		}
@@ -245,7 +306,7 @@ func TestShippedProfile0119MetalFX(t *testing.T) {
 		}
 		got[strconv.FormatUint(word(s), 10)+":"+strings.Join(s.Values[1:], ",")]++
 	}
-	for k, n := range map[string]int{"1920:1600,1280": 2, "1080:900,720": 2, "1156579328:1153957888,1151336448": 2, "68:57,45": 1, "120:100,80": 1} {
+	for k, n := range map[string]int{"1920:1600,1280,1280,1280": 2, "1080:900,720,720,720": 2, "1156579328:1153957888,1151336448,1151336448,1151336448": 2, "68:57,45,45,45": 1, "120:100,80,80,80": 1} {
 		if got[k] != n {
 			t.Errorf("upscaling: %d sites %q, want %d (all %v)", got[k], k, n, got)
 		}

@@ -101,10 +101,10 @@
         {
           "key": "upscaling",
           "title": "Upscaling",
-          "description": "Renders the 3D scene at 720p or 900p instead of 1080p and lets Apple MetalFX (spatial) scale it to the game's output size; menus and text stay sharp (the 01.007 setting of PPSA21564 on the 01.019 build: there the per-level sizes are tables, written before the game starts). 720p and 900p also set the level-0 light-tile grid and lock the dynamic resolution at level 0. Off is the game's own 1080p picture and upscaler. The default is MetalFX 720p, as on 01.007.",
+          "description": "Renders the 3D scene at 720p or 900p instead of 1080p and lets Apple MetalFX (spatial) scale it to the game's output size; menus and text stay sharp (the 01.007 setting of PPSA21564 on the 01.019 build: there the per-level sizes are tables, written before the game starts). 720p and 900p also set the level-0 light-tile grid and lock the dynamic resolution at level 0. Off is the game's own 1080p picture and upscaler. 720p with the game's own temporal upscale renders at 720p and keeps the game's jitter-resolving upscale pass (no MetalFX); MetalFX temporal (720p) feeds that jitter, depth and motion to MetalFX. The default is MetalFX 720p, as on 01.007.",
           "env": "NPS5_ASTRO_UPSCALING",
           "default_option": "metalfx720",
-          "render_sizes": ["1920x1080", "1600x900", "1280x720"],
+          "render_sizes": ["1920x1080", "1600x900", "1280x720", "1280x720", "1280x720"],
           "options": [
             {
               "name": "off",
@@ -125,6 +125,21 @@
                 "KYTY_METALFX": "spatial",
                 "NPS5_ASTRO_DYNRES": "fixed"
               }
+            },
+            {
+              "name": "gameres720",
+              "label": "720p, game's own temporal upscale (no MetalFX)",
+              "setenv": {
+                "NPS5_ASTRO_DYNRES": "fixed"
+              }
+            },
+            {
+              "name": "metalfx720t",
+              "label": "MetalFX temporal (720p)",
+              "setenv": {
+                "KYTY_METALFX": "temporal",
+                "NPS5_ASTRO_DYNRES": "fixed"
+              }
             }
           ],
           "sites": [
@@ -139,6 +154,8 @@
               "values": [
                 "keep",
                 "1600",
+                "1280",
+                "1280",
                 "1280"
               ],
               "note": "size table of scene-parameter function 0x7384f20 (guest 0x8bf1e80): {u32 width[5], u32 height[5], f32 width[5]} per dynamic-resolution level = {1920x1080, 2432x1368, 2432x1368, 3328x1872, 3840x2160}; the 01.007 build had these as constants in the function's level cases: level-0 width"
@@ -154,6 +171,8 @@
               "values": [
                 "keep",
                 "900",
+                "720",
+                "720",
                 "720"
               ],
               "note": "same table: level-0 height"
@@ -169,6 +188,8 @@
               "values": [
                 "keep",
                 "1153957888",
+                "1151336448",
+                "1151336448",
                 "1151336448"
               ],
               "note": "same table: level-0 width as a float (1600.0 / 1280.0 bits; texture LOD bias, read by the next function)"
@@ -184,6 +205,8 @@
               "values": [
                 "keep",
                 "1600",
+                "1280",
+                "1280",
                 "1280"
               ],
               "note": "size table of scene-parameter function 0x707ef70 (guest 0x8b14550): {u32 width[5], u32 height[5], f32 width[5]} per dynamic-resolution level = {1920x1080, 2432x1368, 2432x1368, 3328x1872, 3840x2160}; the 01.007 build had these as constants in the function's level cases: level-0 width"
@@ -199,6 +222,8 @@
               "values": [
                 "keep",
                 "900",
+                "720",
+                "720",
                 "720"
               ],
               "note": "same table: level-0 height"
@@ -214,6 +239,8 @@
               "values": [
                 "keep",
                 "1153957888",
+                "1151336448",
+                "1151336448",
                 "1151336448"
               ],
               "note": "same table: level-0 width as a float (1600.0 / 1280.0 bits; texture LOD bias, read by the next function)"
@@ -229,6 +256,8 @@
               "values": [
                 "keep",
                 "57",
+                "45",
+                "45",
                 "45"
               ],
               "note": "light-tile grid tables (guest 0x8bedb8c: tiles y per level {68, 86, 86, 117, 135}, 0x8bedba0: tiles x {120, 152, 152, 208, 240}; byte-identical to 01.007's at 0x87e984c): level-0 tiles y = ceil(height/16)"
@@ -244,6 +273,8 @@
               "values": [
                 "keep",
                 "100",
+                "80",
+                "80",
                 "80"
               ],
               "note": "same tables: level-0 tiles x = width/16"

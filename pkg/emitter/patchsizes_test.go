@@ -190,10 +190,21 @@ func TestShippedProfile0119RenderSizes(t *testing.T) {
 			}
 		}
 		got, err := renderSizeValues(n.RenderSizes, len(n.Options))
-		if err != nil || len(want) != len(n.Options) {
+		// 01.019 upscaling also carries gameres720 and metalfx720t (upscale019): both render at the 01.007 metalfx720 size
+		extra := 0
+		if key == "upscaling" {
+			extra = 2
+		}
+		if err != nil || len(want)+extra != len(n.Options) {
 			t.Fatalf("%s: %v %v", key, err, want)
 		}
 		for i := range got {
+			if i >= len(want) {
+				if got[i] != want[2] {
+					t.Errorf("%s option %s: 0x%x, want the metalfx720 size 0x%x", key, n.Options[i].Name, got[i], want[2])
+				}
+				continue
+			}
 			if got[i] != want[i] || n.Options[i].Name != o.Options[i].Name {
 				t.Errorf("%s option %s: 01.019 0x%x, 01.007 0x%x", key, n.Options[i].Name, got[i], want[i])
 			}
