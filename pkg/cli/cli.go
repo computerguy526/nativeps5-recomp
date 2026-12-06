@@ -74,6 +74,9 @@ type Config struct {
 	// CETNop: ENDBR64/ENDBR32 (CET landing pads) decode as NOP (-cet-nop; pkg/disasm SetCETNop). Without it x86asm
 	// leaves them undecoded and a function that starts with one is translated as a trap.
 	CETNop bool
+	// MwaitxPause: MONITORX decodes as NOP and MWAITX as PAUSE (-mwaitx-pause; pkg/disasm SetMwaitxPause). Without it
+	// x86asm leaves them undecoded and the first guest wait loop that reaches one stops the title.
+	MwaitxPause bool
 	// SeedsFrom: tier1_misses.jsonl / run bundle / runs dir (comma separated) whose served
 	// misses are added to the CFG entry points (docs/m1/tier1.md).
 	SeedsFrom string
@@ -166,6 +169,7 @@ Options:
       -allow-unsupported  Keep unsupported guest instructions as diagnostic stubs (default: fail the build with a list)
       -packed-layout      Discovery for titles packed without function alignment: entries behind ud2/jmp, fall-into entries kept (= NPS5_SEED_AFTER_UD2=1)
       -cet-nop            ENDBR64/ENDBR32 (CET landing pads) decode as NOP (default: undecoded, the function becomes a trap)
+      -mwaitx-pause       MONITORX decodes as NOP, MWAITX as PAUSE (AMD wait loops; default: undecoded, reaching one stops the title)
       -addr-mode <mode>   Guest memory addressing: base (host = guest + bias, default), identity (guest VA == host VA),
                           or auto (identity when the title has no fixed-address evidence, else base)
       -keep-asm           Keep the generated .s files (default: each chunk is assembled and its .s deleted at once);
@@ -316,6 +320,7 @@ func ParseArgs(args []string) (*Config, error) {
 	fs.StringVar(&cfg.TSOElide, "tso-elide", cfg.TSOElide, "Stack accesses without ordering: off, stack or stack-region")
 	fs.BoolVar(&cfg.AllowUnsupported, "allow-unsupported", false, "Keep unsupported guest instructions as diagnostic stubs")
 	fs.BoolVar(&cfg.CETNop, "cet-nop", false, "ENDBR64/ENDBR32 (CET landing pads) decode as NOP")
+	fs.BoolVar(&cfg.MwaitxPause, "mwaitx-pause", false, "MONITORX decodes as NOP, MWAITX as PAUSE")
 	fs.BoolVar(&cfg.PackedLayout, "packed-layout", false, "Discovery for titles packed without function alignment (entries behind ud2/jmp; as NPS5_SEED_AFTER_UD2=1)")
 	fs.StringVar(&cfg.AddrMode, "addr-mode", cfg.AddrMode, "Guest memory addressing: base, identity or auto")
 	fs.StringVar(&cfg.X87, "x87", cfg.X87, "x87 model: f80 (80-bit, default) or f64 (doubles)")
@@ -623,6 +628,7 @@ func Execute(args []string) (err error) {
 	disasm.SetPackedLayout(cfg.PackedLayout)
 	cfg.PackedLayout = disasm.PackedLayout() // the environment opt-in counts too (tier-1 manifest, stamp)
 	disasm.SetCETNop(cfg.CETNop)
+	disasm.SetMwaitxPause(cfg.MwaitxPause)
 	d, err := disasm.NewDisassembler(loaded)
 	if err != nil {
 		return fmt.Errorf("failed to initialize disassembler: %w", err)

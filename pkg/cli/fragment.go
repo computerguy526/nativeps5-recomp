@@ -256,6 +256,7 @@ func prepareFragmentEnv(manifest string) (*fragEnv, error) {
 	lifter.SetColdOutline(info.ColdOutline)
 	disasm.SetPackedLayout(info.PackedLayout) // the title's discovery rules (entries behind ud2/jmp, fall-into kept)
 	disasm.SetCETNop(info.CETNop)             // the title's ENDBR64/ENDBR32 decoding
+	disasm.SetMwaitxPause(info.MwaitxPause)   // the title's MONITORX/MWAITX decoding
 	if fi, err := os.Stat(info.Elf); err != nil {
 		return nil, ferr(fragModuleChanged, "input ELF: %v", err)
 	} else if fi.Size() != info.ElfSize || fi.ModTime().UnixNano() != info.ElfMtimeNs {

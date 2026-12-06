@@ -53,6 +53,7 @@ type tier1Info struct {
 	AllowUnsupported bool     `json:"allow_unsupported"`
 	PackedLayout     bool     `json:"packed_layout,omitempty"` // -packed-layout / NPS5_SEED_AFTER_UD2: fragments discover the same way
 	CETNop           bool     `json:"cet_nop,omitempty"`       // -cet-nop: fragments decode ENDBR64/ENDBR32 the same way
+	MwaitxPause      bool     `json:"mwaitx_pause,omitempty"`  // -mwaitx-pause: fragments decode MONITORX/MWAITX the same way
 	AllSymbols       bool     `json:"all_symbols"`
 	CallModel        string   `json:"call_model"` // flat or nested: the lifter's model, fragments are lifted in it
 	X87              string   `json:"x87,omitempty"`
@@ -127,7 +128,7 @@ func writeTier1Artifacts(cfg *Config, funcs []disasm.ReachableFunc) (cfile strin
 	}
 	info := tier1Info{
 		ABI: Tier1ABI, Elf: elfAbs, ElfSHA256: sum, ElfSize: fi.Size(), ElfMtimeNs: fi.ModTime().UnixNano(),
-		AppDir: cfg.AppDir, AddrMode: cfg.AddrMode, TSO: cfg.TSO, CallIC: cfg.CallIC, FpCmpFuse: cfg.FpCmpFuse, PushPopFuse: cfg.PushPopFuse, JmpIC: cfg.JmpIC, ColdOutline: cfg.ColdOutline, LayoutHash: emitter.KeyLayoutHash(), CodeABI: emitter.ABIVersion, ROLoads: cfg.ROLoads, RedZoneLeaf: cfg.RedZoneLeaf, BMIPeep: cfg.BMIPeep, TSOElide: cfg.TSOElide, AllowUnsupported: cfg.AllowUnsupported, PackedLayout: cfg.PackedLayout, CETNop: cfg.CETNop,
+		AppDir: cfg.AppDir, AddrMode: cfg.AddrMode, TSO: cfg.TSO, CallIC: cfg.CallIC, FpCmpFuse: cfg.FpCmpFuse, PushPopFuse: cfg.PushPopFuse, JmpIC: cfg.JmpIC, ColdOutline: cfg.ColdOutline, LayoutHash: emitter.KeyLayoutHash(), CodeABI: emitter.ABIVersion, ROLoads: cfg.ROLoads, RedZoneLeaf: cfg.RedZoneLeaf, BMIPeep: cfg.BMIPeep, TSOElide: cfg.TSOElide, AllowUnsupported: cfg.AllowUnsupported, PackedLayout: cfg.PackedLayout, CETNop: cfg.CETNop, MwaitxPause: cfg.MwaitxPause,
 		AllSymbols: cfg.AllSymbols, CallModel: lifter.GetCallModel().String(), X87: cfg.X87, SimdLiveness: cfg.SimdLiveness, GPU: cfg.GPU,
 		ExcludeModules: cfg.ExcludeModules, HLEMalloc: cfg.HLEMalloc, HLEReplace: absOrEmpty(cfg.HLEReplace), Patches: absOrEmpty(cfg.Patches),
 		Translator: exe, TranslatorSHA256: exeSum,
@@ -240,6 +241,10 @@ func tier1Version(i *tier1Info) string {
 	if i.CETNop {
 		// Only when set: the version of a title translated without it is what it was before the option existed.
 		h = sha256.Sum256([]byte(fmt.Sprintf("%x|cetnop", h)))
+	}
+	if i.MwaitxPause {
+		// Only when set: the version of a title translated without it is what it was before the option existed.
+		h = sha256.Sum256([]byte(fmt.Sprintf("%x|mwaitx", h)))
 	}
 	if len(i.TSOStrict) != 0 {
 		// Only for a non-empty list: the version of a title without one is what it was before the option existed.

@@ -4,6 +4,7 @@
         "Bring-up, pass 1 (Snowdrop engine title, AGC graphics). Nothing here is validated.",
         "translate: -allow-unsupported: instruction forms the lifter does not lower become stubs that report when reached.",
         "translate: -cet-nop: 55 functions of the eboot start with endbr64 (a CPU-feature probe among them, called at start); without it each is translated as a trap.",
+        "translate: -mwaitx-pause: four spin-wait functions (0x4984010, 0x4994d00, 0x4a0d7b0, 0x4a0d900) use AMD MONITORX/MWAITX; undecoded, the first wait that has to spin stops the title (ry_av1: FATAL unresolved jump to the MONITORX at 0x4e0d847). MONITORX decodes as NOP, MWAITX as PAUSE (YIELD).",
         "Runtime words for the bring-up live in the nativeps5 profile (games/PPSA34056/game.tsv), not here, so a rebuild is never needed to change them.",
         "translate: -hle-replace profiles/funcrepl/PPSA34056-vp9.json wraps the four VP9 decoder-interface functions of the title's libvpx 1.11 (init, destroy, decode, get_frame); the guest decoder runs unless the runtime word NPS5_RY_VP9_HOST=1 moves decoding to the host libvpx (nps5_vp9host.c)."
     ],
@@ -11,6 +12,7 @@
         "args": [
             "-allow-unsupported",
             "-cet-nop",
+            "-mwaitx-pause",
             "-hle-replace",
             "profiles/funcrepl/PPSA34056-vp9.json"
         ]

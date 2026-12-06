@@ -47,6 +47,9 @@ func translationStamp(cfg *Config) (string, error) {
 	if cfg.CETNop {
 		fmt.Fprintf(h, "cetnop=1\n") // only when on: other titles keep their stamp
 	}
+	if cfg.MwaitxPause {
+		fmt.Fprintf(h, "mwaitx=1\n") // only when on: other titles keep their stamp
+	}
 	if cfg.ROLoads || cfg.RedZoneLeaf || cfg.BMIPeep {
 		fmt.Fprintf(h, "lift2=%t|%t|%t\n", cfg.ROLoads, cfg.RedZoneLeaf, cfg.BMIPeep)
 	}
