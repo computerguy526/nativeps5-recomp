@@ -10,6 +10,7 @@ GOFLAGS=-mod=vendor go test ./pkg/emitter/ -run 'Patch|Shipped|Physsub|SkipStore
 GOFLAGS=-mod=vendor go test ./pkg/lifter/ -run 'PatchValue|PatchSkip|PatchGodmode|PatchLoadZero' -count=1
 bash tools/framerate_unit.sh
 bash tools/scene_prepare_unit.sh
+bash tools/guest_args_unit.sh
 bash tools/haptics_unit.sh
 bash tools/avsync_unit.sh
 bash tools/avloop_unit.sh
