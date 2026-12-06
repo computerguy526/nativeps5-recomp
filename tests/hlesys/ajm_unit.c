@@ -253,6 +253,40 @@ static void test_ps5_builders(void) {
   regs0(); C->rdi = g_cid; C->rsi = a; CALL(shim_sceAjmInstanceDestroy);
 }
 
+// sceAjmInitialize with a nonzero first argument: refused by default (nothing written), accepted with
+// NPS5_AJM_INIT_ANY_RESERVED=1 (a working context: a codec registers on it, Finalize ends it).
+static void test_init_reserved(void) {
+  const uint64_t vals[3] = { 1, 0x200000000ULL, ~0ULL };
+  uint64_t pctx = galloc(8);
+  for (int on = 0; on < 3; on++) {
+    if (on == 1) setenv("NPS5_AJM_INIT_ANY_RESERVED", "1", 1);
+    else if (on == 2) setenv("NPS5_AJM_INIT_ANY_RESERVED", "0", 1);
+    else unsetenv("NPS5_AJM_INIT_ANY_RESERVED");
+    for (int i = 0; i < 3; i++) {
+      *(uint32_t *)H(pctx) = 0xDEADBEEF;
+      regs0(); C->rdi = vals[i]; C->rsi = pctx; CALL(shim_sceAjmInitialize);
+      if (on != 1) {
+        CHECK((uint32_t)C->rax == ORBIS_AJM_ERROR_INVALID_PARAMETER);
+        CHECK(*(uint32_t *)H(pctx) == 0xDEADBEEF);
+        continue;
+      }
+      CHECK((int32_t)C->rax == 0);
+      const uint32_t cid = *(uint32_t *)H(pctx);
+      CHECK(cid != 0xDEADBEEF && cid != 0);
+      regs0(); C->rdi = cid; C->rsi = AJM_CODEC_AT9_DEC; CALL(shim_sceAjmModuleRegister);
+      CHECK((int32_t)C->rax == 0);
+      regs0(); C->rdi = cid; CALL(shim_sceAjmFinalize); CHECK((int32_t)C->rax == 0);
+    }
+    // a NULL context pointer stays refused, switch or not
+    regs0(); C->rdi = 1; C->rsi = 0; CALL(shim_sceAjmInitialize);
+    CHECK((uint32_t)C->rax == ORBIS_AJM_ERROR_INVALID_PARAMETER);
+    // reserved 0 is unchanged
+    regs0(); C->rdi = 0; C->rsi = pctx; CALL(shim_sceAjmInitialize); CHECK((int32_t)C->rax == 0);
+    regs0(); C->rdi = *(uint32_t *)H(pctx); CALL(shim_sceAjmFinalize); CHECK((int32_t)C->rax == 0);
+  }
+  unsetenv("NPS5_AJM_INIT_ANY_RESERVED");
+}
+
 int main(void) {
   C = calloc(1, sizeof(GuestContext));
   C->mem_size = ARENA;
@@ -306,6 +340,7 @@ int main(void) {
   test_gapless_set();
   g_cid = cid;
   test_ps5_builders();
+  test_init_reserved();
   ps4_ajm_destroy();
   printf(fails ? "AJM FAIL (%d)\n" : "AJM OK\n", fails);
   return fails != 0;

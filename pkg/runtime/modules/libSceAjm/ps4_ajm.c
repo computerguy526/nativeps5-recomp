@@ -10,6 +10,7 @@
 #include "ps4_ajm.h"
 #include "nps5_thunk.h"
 #include <pthread.h>
+#include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
@@ -1174,10 +1175,31 @@ static void *ajm_worker_thread(void *arg) {
     return NULL;
 }
 
+// sceAjmInitialize(int64 reserved, uint32 *context). A nonzero first argument is refused with
+// INVALID_PARAMETER (PS4 behaviour, as shadPS4), and that stays the default. Some PS5 titles pass a
+// nonzero value there and treat the refusal as "no AJM", so their sound engine never starts (no
+// codec registered, no decode job, no audio output). NPS5_AJM_INIT_ANY_RESERVED=1 (title profile
+// switch, default off) accepts any value, as AnyPS5 (libSceAjm.native sceAjmInitialize) and rps5e
+// (audio/ajm cb_initialize) do: both ignore the argument. One stderr line names a refused value.
+static bool ajm_init_any_reserved(void) {
+    const char *e = getenv("NPS5_AJM_INIT_ANY_RESERVED");
+    return e && e[0] == '1' && e[1] == '\0';
+}
+
 void shim_sceAjmInitialize(GuestContext *ctx) {
     uint64_t reserved = ctx->rdi;
     uint64_t out_context_gaddr = ctx->rsi;
 
+    if (reserved != 0) {
+        static _Atomic int logged;
+        const bool accept = ajm_init_any_reserved();
+        if (atomic_exchange(&logged, 1) == 0) {
+            fprintf(stderr, "[AJM] sceAjmInitialize: first argument 0x%llx %s\n", (unsigned long long)reserved,
+                    accept ? "accepted (NPS5_AJM_INIT_ANY_RESERVED=1)"
+                           : "refused with INVALID_PARAMETER (NPS5_AJM_INIT_ANY_RESERVED=1 accepts it)");
+        }
+        if (accept) reserved = 0;
+    }
     if (reserved != 0 || out_context_gaddr == 0) {
         ctx->rax = ORBIS_AJM_ERROR_INVALID_PARAMETER;
         SHIM_RETURN();
