@@ -10,6 +10,7 @@
 // Return values follow the guest ABI: >= 0 on success, a negative
 // ORBIS_AUDIO_OUT_ERROR_* code (as int32_t) on failure.
 
+#include <stddef.h>
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -52,6 +53,18 @@ int32_t ps4_audioout_port_output(int32_t handle, const void *pcm);
 // Pacing query: the number of grains ps4_audioout_port_output would accept
 // right now without blocking (0 when it would block).
 int32_t ps4_audioout_port_writable(int32_t handle);
+
+// Blocks until ps4_audioout_port_writable would answer >= 1: with a device until
+// the ring has room for one grain (a device that stopped calling for 250 ms
+// drops the oldest grain instead, as an output call does), without one until
+// the last grain's time slot has passed. AudioOut2's blocking push uses it
+// under NPS5_AO2_PUSH_ROOM=1. Returns 0 or PS4_AUDIO_OUT_ERROR_INVALID_PORT.
+int32_t ps4_audioout_port_wait_writable(int32_t handle);
+
+// NPS5_AUDIO_STATS=1: the "[audiostats]" block for the window since the
+// previous call (the stats thread prints one every NPS5_AUDIO_STATS_MS).
+// Writes at most n - 1 bytes and a NUL; returns the length (0 when off).
+size_t ps4_audio_stats_format(char *buf, size_t n);
 
 // The pad speaker's mix level, like sceAudioOutSetMixLevelPadSpk(handle, level): 0 .. 32768
 // (0 dB), linear; a port opens at PS4_AUDIO_OUT_MIXLEVEL_PADSPK_DEFAULT, 11626 (-9 dB; the value

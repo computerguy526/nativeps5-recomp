@@ -6,7 +6,10 @@
 //   PS4_AJM_LOG=1   log codec registration, instance creation and, every ~2 s (from the worker,
 //                   after a batch), each live instance's jobs, frames, samples and errors.
 // The destroy line with an instance's totals is always printed.
+//   NPS5_AUDIO_STATS=1  time every job on the worker and every sceAjmBatchWait in the guest, for the "[audiostats] ajm"
+//                   line of the AudioOut stats thread (nps5_ajm_stats_snapshot); off: nothing is timed.
 
+#include "nps5_avstats.h"
 #include "ps4_ajm.h"
 #include "nps5_thunk.h"
 #include <pthread.h>
@@ -251,6 +254,7 @@ static AjmContext g_ajm_contexts[MAX_AJM_CONTEXTS];
 static AjmInstance g_ajm_instances[MAX_AJM_INSTANCES];
 static AjmBatch g_ajm_batches[MAX_AJM_BATCHES];
 static uint32_t g_next_batch_id = 1;
+static _Atomic uint64_t g_ajm_st_frames; // NPS5_AUDIO_STATS: frames decoded by every job (cumulative, all instances)
 
 // Result bits that make a job an error (see PS4AjmInstanceStats).
 #define AJM_RESULT_ERROR_MASK                                                                   \
@@ -1140,6 +1144,7 @@ static int32_t process_single_job(AjmParsedJob *job) {
     }
     inst->stats.jobs++;
     inst->stats.frames_decoded += frames_run;
+    atomic_fetch_add_explicit(&g_ajm_st_frames, frames_run, memory_order_relaxed);
     inst->stats.samples_out += samples_run;
     if (result_code & AJM_RESULT_ERROR_MASK) {
         inst->stats.errors++;
@@ -1169,6 +1174,43 @@ static int32_t process_single_job(AjmParsedJob *job) {
 #undef SB_TAKE
 
 
+// NPS5_AUDIO_STATS counters (see nps5_avstats.h).
+static _Atomic uint64_t g_ajm_st_batches, g_ajm_st_jobs, g_ajm_st_job_ns, g_ajm_st_job_ns_max;
+static _Atomic uint64_t g_ajm_st_waits, g_ajm_st_wait_ns, g_ajm_st_wait_ns_max;
+static int ajm_stats_on(void) {
+    static int on = -1;
+    if (on < 0) {
+        const char *e = getenv("NPS5_AUDIO_STATS");
+        on = e && *e && strcmp(e, "0") != 0;
+    }
+    return on;
+}
+static uint64_t ajm_now_ns(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (uint64_t)ts.tv_sec * 1000000000ULL + (uint64_t)ts.tv_nsec;
+}
+static void ajm_stats_max(_Atomic uint64_t *m, uint64_t v) {
+    uint64_t cur = atomic_load_explicit(m, memory_order_relaxed);
+    while (v > cur && !atomic_compare_exchange_weak_explicit(m, &cur, v, memory_order_relaxed, memory_order_relaxed)) {
+    }
+}
+
+void nps5_ajm_stats_snapshot(Nps5AjmSnap *out) {
+    memset(out, 0, sizeof *out);
+    out->batches = atomic_load(&g_ajm_st_batches);
+    out->jobs = atomic_load(&g_ajm_st_jobs);
+    out->job_ns_total = atomic_load(&g_ajm_st_job_ns);
+    out->job_ns_max = atomic_exchange(&g_ajm_st_job_ns_max, 0);
+    out->wait_calls = atomic_load(&g_ajm_st_waits);
+    out->wait_ns_total = atomic_load(&g_ajm_st_wait_ns);
+    out->wait_ns_max = atomic_exchange(&g_ajm_st_wait_ns_max, 0);
+    out->frames = atomic_load(&g_ajm_st_frames);
+    pthread_mutex_lock(&g_ajm_lock);
+    for (int i = 0; i < MAX_AJM_CONTEXTS; i++) if (g_ajm_contexts[i].in_use) out->workers++;
+    pthread_mutex_unlock(&g_ajm_lock);
+}
+
 static void *ajm_worker_thread(void *arg) {
     AjmContext *ctx = (AjmContext *)arg;
     while (1) {
@@ -1186,9 +1228,18 @@ static void *ajm_worker_thread(void *arg) {
         pthread_mutex_unlock(&ctx->queue_mutex);
 
         if (!batch->canceled) {
+            const int st = ajm_stats_on();
+            if (st) atomic_fetch_add_explicit(&g_ajm_st_batches, 1, memory_order_relaxed);
             for (size_t i = 0; i < batch->num_jobs; i++) {
                 AjmParsedJob *job = &batch->jobs[i];
+                const uint64_t j0 = st ? ajm_now_ns() : 0;
                 const int32_t err = process_single_job(job);
+                if (st) {
+                    const uint64_t dt = ajm_now_ns() - j0;
+                    atomic_fetch_add_explicit(&g_ajm_st_jobs, 1, memory_order_relaxed);
+                    atomic_fetch_add_explicit(&g_ajm_st_job_ns, dt, memory_order_relaxed);
+                    ajm_stats_max(&g_ajm_st_job_ns_max, dt);
+                }
                 if (err != 0 && !batch->has_error) {
                     batch->has_error = true;
                     batch->error_code = err;
@@ -1914,6 +1965,7 @@ void shim_sceAjmBatchWait(GuestContext *ctx) {
     }
     pthread_mutex_unlock(&g_ajm_lock);
 
+    const uint64_t w0 = ajm_stats_on() ? ajm_now_ns() : 0;
     pthread_mutex_lock(&b->mutex);
     int ret = 0;
     if (timeout_ms == 0xFFFFFFFFU) {
@@ -1934,6 +1986,12 @@ void shim_sceAjmBatchWait(GuestContext *ctx) {
                 break;
             }
         }
+    }
+    if (w0) {
+        const uint64_t dt = ajm_now_ns() - w0;
+        atomic_fetch_add_explicit(&g_ajm_st_waits, 1, memory_order_relaxed);
+        atomic_fetch_add_explicit(&g_ajm_st_wait_ns, dt, memory_order_relaxed);
+        ajm_stats_max(&g_ajm_st_wait_ns_max, dt);
     }
     bool was_canceled = b->canceled;
     const bool finished = b->finished;
