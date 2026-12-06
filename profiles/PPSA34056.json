@@ -1,0 +1,15 @@
+{
+    "name": "PPSA34056",
+    "notes": [
+        "Bring-up, pass 1 (Snowdrop engine title, AGC graphics). Nothing here is validated.",
+        "translate: -allow-unsupported: instruction forms the lifter does not lower become stubs that report when reached.",
+        "translate: -cet-nop: 55 functions of the eboot start with endbr64 (a CPU-feature probe among them, called at start); without it each is translated as a trap.",
+        "Runtime words for the bring-up live in the nativeps5 profile (games/PPSA34056/game.tsv), not here, so a rebuild is never needed to change them."
+    ],
+    "translate": {
+        "args": [
+            "-allow-unsupported",
+            "-cet-nop"
+        ]
+    }
+}
