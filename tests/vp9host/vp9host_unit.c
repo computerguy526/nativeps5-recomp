@@ -90,7 +90,10 @@ void nps5_libc_free(GuestContext *ctx, uint64_t p) {
 #define FAKE_REL 0x5000020ULL
 static uint64_t g_get_calls, g_rel_calls, g_bad_calls;
 static int g_get_fail;
+static uint64_t g_req_min, g_req_max; // frame-buffer sizes asked for in a run
 static uint64_t game_get(uint64_t lst, uint64_t min_size, uint64_t fbg) {
+  if (min_size < g_req_min) g_req_min = min_size;
+  if (min_size > g_req_max) g_req_max = min_size;
   if (!lst || g_get_fail) return 0xffffffffu;
   const uint32_t count = *(uint32_t *)H(lst);
   const uint64_t ents = *(uint64_t *)H(lst + 8);
@@ -234,6 +237,7 @@ static int superframes(const Clip *c) {
 }
 static void clip_free(Clip *c) { for (int i = 0; i < c->n; i++) free(c->p[i].d); c->n = 0; }
 static uint32_t rng = 12345;
+static int g_enc_cs = 0, g_enc_range = 0; // VP9E_SET_COLOR_SPACE / VP9E_SET_COLOR_RANGE of the next encode
 static uint32_t rnd(void) { rng = rng * 1664525u + 1013904223u; return rng >> 8; }
 // profile 0: I420 8-bit, 1: I444 8-bit, 2: I420 10-bit. altref: two-pass good quality with lag + auto alt-ref, so the
 // encoder packs hidden alt-ref frames with the next shown frame into superframes (one-pass encodes have none).
@@ -259,6 +263,8 @@ static int encode_pass(Clip *c, int w, int h, int frames, int profile, int kf_ev
   vpx_codec_control(&e, VP8E_SET_CPUUSED, altref ? 5 : 8);
   vpx_codec_control(&e, VP9E_SET_TILE_COLUMNS, tiles_log2);
   vpx_codec_control(&e, VP8E_SET_ENABLEAUTOALTREF, altref ? 1 : 0);
+  vpx_codec_control(&e, VP9E_SET_COLOR_SPACE, g_enc_cs);
+  vpx_codec_control(&e, VP9E_SET_COLOR_RANGE, g_enc_range);
   const vpx_img_fmt_t fmt = profile == 1 ? VPX_IMG_FMT_I444 : hbd ? VPX_IMG_FMT_I42016 : VPX_IMG_FMT_I420;
   vpx_image_t *img = vpx_img_alloc(NULL, fmt, (unsigned)w, (unsigned)h, 16);
   rng = (uint32_t)fill_seed;
@@ -299,35 +305,52 @@ static int encode(Clip *c, int w, int h, int frames, int profile, int kf_every, 
   return encode_pass(c, w, h, frames, profile, kf_every, tiles_log2, altref, fill_seed, altref ? 2 : 0, stats, &n);
 }
 
-// ---- per-packet signature of a decode ----
+// ---- per-packet signature of a decode: every vpx_image_t field the guest could read (pointers as offsets from
+// img_data) and the md5 of every visible plane ----
+typedef struct {
+  int fmt, cs, range;
+  unsigned w, h, bit_depth, d_w, d_h, r_w, r_h, xs, ys;
+  int stride[4], bps;
+  const uint8_t *planes[4], *img_data;
+} View;
 typedef struct {
   int rc, has;
-  int fmt, cs, range;
-  unsigned d_w, d_h, bit_depth, xs, ys;
-  int stride[4];
+  View v; // planes / img_data cleared after use
+  int64_t off[4];
   uint8_t md5[4][16];
 } Sig;
-static void sig_img(Sig *s, int fmt, int cs, int range, unsigned d_w, unsigned d_h, unsigned bd, unsigned xs, unsigned ys,
-                    const int *stride, uint8_t *const *planes) {
-  s->has = 1; s->fmt = fmt; s->cs = cs; s->range = range; s->d_w = d_w; s->d_h = d_h; s->bit_depth = bd; s->xs = xs; s->ys = ys;
-  const int bps = (fmt & 0x800) ? 2 : 1;
+static void sig_img(Sig *s, const View *v) {
+  s->has = 1;
+  s->v = *v;
+  const int bps = (v->fmt & 0x800) ? 2 : 1;
   for (int p = 0; p < 4; p++) {
-    s->stride[p] = planes[p] ? stride[p] : 0;
     memset(s->md5[p], 0, 16);
-    if (!planes[p]) continue;
-    const unsigned pw = (p == 1 || p == 2) ? (d_w + xs) >> xs : d_w, ph = (p == 1 || p == 2) ? (d_h + ys) >> ys : d_h;
+    s->off[p] = v->planes[p] ? (int64_t)(v->planes[p] - v->img_data) : -1;
+    if (!v->planes[p]) continue;
+    const unsigned pw = (p == 1 || p == 2) ? (v->d_w + v->xs) >> v->xs : v->d_w, ph = (p == 1 || p == 2) ? (v->d_h + v->ys) >> v->ys : v->d_h;
     CC_MD5_CTX m;
     CC_MD5_Init(&m);
-    for (unsigned y = 0; y < ph; y++) CC_MD5_Update(&m, planes[p] + (size_t)y * (size_t)stride[p], pw * (unsigned)bps);
+    for (unsigned y = 0; y < ph; y++) CC_MD5_Update(&m, v->planes[p] + (size_t)y * (size_t)v->stride[p], pw * (unsigned)bps);
     CC_MD5_Final(s->md5[p], &m);
   }
+  memset(s->v.planes, 0, sizeof s->v.planes);
+  s->v.img_data = NULL;
 }
 static int sig_eq(const Sig *a, const Sig *b) {
   if (a->rc != b->rc || a->has != b->has) return 0;
   if (!a->has) return 1;
-  return a->fmt == b->fmt && a->cs == b->cs && a->range == b->range && a->d_w == b->d_w && a->d_h == b->d_h &&
-         a->bit_depth == b->bit_depth && a->xs == b->xs && a->ys == b->ys && !memcmp(a->stride, b->stride, sizeof a->stride) &&
-         !memcmp(a->md5, b->md5, sizeof a->md5);
+  return !memcmp(&a->v, &b->v, sizeof a->v) && !memcmp(a->off, b->off, sizeof a->off) && !memcmp(a->md5, b->md5, sizeof a->md5);
+}
+#define VIEW(im, P, D) \
+  (View){(im)->fmt, (im)->cs, (im)->range, (im)->w, (im)->h, (im)->bit_depth, (im)->d_w, (im)->d_h, (im)->r_w, (im)->r_h, \
+         (im)->x_chroma_shift, (im)->y_chroma_shift, {(im)->stride[0], (im)->stride[1], (im)->stride[2], (im)->stride[3]}, (im)->bps, \
+         {P[0], P[1], P[2], P[3]}, D}
+// The guest's libvpx 1.11 yuvconfig2image (disassembled in the title: w = y_stride, h = (y_height + 0x147) & ~7 with
+// y_height the height aligned to 8); host libvpx 1.17 reports the aligned width and height there instead. The reference
+// is put in 1.11 terms; every other field is compared as the host libvpx gives it.
+static void view_111(View *v) {
+  v->w = (unsigned)v->stride[0] / ((v->fmt & 0x800) ? 2u : 1u);
+  v->h = (((v->d_h + 7) & ~7u) + 0x147) & ~7u;
 }
 // direct host libvpx, internal frame buffers
 static void ref_decode(const Clip *c, Sig *out, unsigned threads, int row_mt) {
@@ -341,13 +364,13 @@ static void ref_decode(const Clip *c, Sig *out, unsigned threads, int row_mt) {
     out[i].rc = vpx_codec_decode(&d, c->p[i].d, (unsigned)c->p[i].n, NULL, 0);
     vpx_codec_iter_t it = NULL;
     vpx_image_t *im = vpx_codec_get_frame(&d, &it);
-    if (im) sig_img(&out[i], im->fmt, im->cs, im->range, im->d_w, im->d_h, im->bit_depth, im->x_chroma_shift, im->y_chroma_shift, im->stride, im->planes);
+    if (im) { View v = VIEW(im, im->planes, im->img_data); view_111(&v); sig_img(&out[i], &v); }
   }
   vpx_codec_destroy(&d);
 }
 
 // one stream through the shims; checks the guest-visible invariants on the way
-typedef struct { int game_fb; uint64_t lst; int frames; int fb_inside; int iter_ok; int img_at_block; int fbpriv_ok; } Run;
+typedef struct { int game_fb; uint64_t lst; int frames; int fb_inside; int iter_ok; int img_at_block; int fbpriv_ok; int backend; uint64_t req_min, req_max; int max_in_use; } Run;
 static void shim_decode(const Clip *c, Sig *out, Run *r) {
   const uint64_t gctx = galloc(0x38, 16), iter = galloc(8, 8);
   CHECK(g_dec_init(gctx) == 0);
@@ -357,11 +380,13 @@ static void shim_decode(const Clip *c, Sig *out, Run *r) {
   g_set_int(priv, 0x21c, 1); // VP9D_SET_LOOP_FILTER_OPT 1
   if (r->game_fb) { r->lst = game_list(); CHECK(g_set_fb(priv, FAKE_GET, FAKE_REL, r->lst) == 0); }
   r->iter_ok = r->img_at_block = r->fb_inside = r->fbpriv_ok = 1;
+  g_req_min = UINT64_MAX; g_req_max = 0;
   for (int i = 0; i < c->n; i++) {
     const uint64_t gd = galloc(c->p[i].n, 16);
     memcpy(H(gd), c->p[i].d, c->p[i].n);
     memset(&out[i], 0, sizeof out[i]);
     out[i].rc = g_decode(priv, gd, (uint32_t)c->p[i].n, 0x1234 + (uint64_t)i);
+    if (r->game_fb && list_in_use(r->lst) > r->max_in_use) r->max_in_use = list_in_use(r->lst);
     // the title's loop: iter = 0; do img = get_frame(ctx, &iter); while (iter != 0)
     *(uint64_t *)H(iter) = 0;
     const uint64_t gi = g_get_frame(priv, iter);
@@ -370,9 +395,10 @@ static void shim_decode(const Clip *c, Sig *out, Run *r) {
     if (gi != priv + 0x148) r->img_at_block = 0;
     r->frames++;
     const VhGuestImg *im = (const VhGuestImg *)H(gi);
-    uint8_t *planes[4];
+    const uint8_t *planes[4];
     for (int p = 0; p < 4; p++) planes[p] = im->planes[p] ? H(im->planes[p]) : NULL;
-    sig_img(&out[i], im->fmt, im->cs, im->range, im->d_w, im->d_h, im->bit_depth, im->x_chroma_shift, im->y_chroma_shift, im->stride, planes);
+    const View v = VIEW(im, planes, H(im->img_data));
+    sig_img(&out[i], &v);
     if (im->user_priv != 0x1234 + (uint64_t)i) r->fbpriv_ok = 0;
     // the title copies stride * rows from every plane (rows = d_h, d_h/2): that range must be inside the frame buffer
     uint64_t lo = 0, hi = 0;
@@ -393,6 +419,8 @@ static void shim_decode(const Clip *c, Sig *out, Run *r) {
   }
   // a second get_frame after the last one gives nothing (one image per decode)
   CHECK(g_get_frame(priv, iter) == 0);
+  r->backend = vh_find(priv) ? vh_find(priv)->backend : -1;
+  r->req_min = g_req_min; r->req_max = g_req_max;
   CHECK(g_destroy(priv) == 0);
 }
 
@@ -406,7 +434,7 @@ static int compare(const char *name, const Clip *c, Run *run, unsigned threads_c
     nref += ref[i].has;
     if (!sig_eq(&ref[i], &got[i])) {
       if (same) printf("  %s: packet %d differs: rc %d/%d has %d/%d %ux%u/%ux%u stride %d/%d\n", name, i, ref[i].rc, got[i].rc, ref[i].has,
-                       got[i].has, ref[i].d_w, ref[i].d_h, got[i].d_w, got[i].d_h, ref[i].stride[0], got[i].stride[0]);
+                       got[i].has, ref[i].v.d_w, ref[i].v.d_h, got[i].v.d_w, got[i].v.d_h, ref[i].v.stride[0], got[i].v.stride[0]);
       same = 0;
     }
   }
@@ -460,9 +488,9 @@ int main(void) {
   p_abi = 0x10b00; p_have = 0; g_vh.layout_ok = 0; vh_config(); CHECK(!g_vh.layout_ok);
   // from here on: the profile's setting only (NPS5_RY_VP9_HOST=1), as the title runs it
   unsetenv("NPS5_RY_VP9_THREADS"); unsetenv("NPS5_RY_VP9_OWNFB"); unsetenv("NPS5_RY_VP9_STATS");
-  p_have = 1; g_vh.layout_ok = 0; g_vh.threads_cap = 8; g_vh.stats = 1;
+  p_have = 1; g_vh.layout_ok = 0; g_vh.threads_cap = 4; g_vh.stats = 1;
   pthread_once(&g_vh.once, vh_config); // the shims' own one-time config: later calls see exactly this
-  CHECK(vh_enabled() && !g_vh.ownfb && g_vh.threads_cap == 8 && g_vh.stats);
+  CHECK(vh_enabled() && !g_vh.ownfb && g_vh.threads_cap == 4 && g_vh.stats);
 
   // 3. switch off: every shim runs its guest body with the arguments untouched; nothing allocated by us
   {
@@ -479,11 +507,22 @@ int main(void) {
     regs0(); C->rdi = 0x777000; CALL(nps5_vp9host_destroy);
     CHECK(g_body[1] == 1 && C->rax == 0xB0D11);
     CHECK(live_blocks() == live0 && g_vh.lib_state == 0); // libvpx not even loaded
+    CHECK(!vh_gstat(0x777000, 0));                          // no guest timing unless asked for
+    // off + NPS5_RY_VP9_STATS=1: the guest decoder timed around its body (the A/B control); arguments still intact
+    g_vh.guest_stats = 1;
+    for (int i = 0; i < 3; i++) {
+      regs0(); C->rdi = 0x778000; C->rsi = 0x1000; C->rdx = 99; C->rcx = 5; C->r8 = 6; CALL(nps5_vp9host_decode);
+      CHECK(C->rax == 0xB0D12 && g_body_args[2][0] == 0x778000 && g_body_args[2][2] == 99 && g_body_args[2][4] == 6);
+    }
+    CHECK(vh_gstat(0x778000, 0) && vh_gstat(0x778000, 0)->decodes == 3 && g_body[2] == 4);
+    regs0(); C->rdi = 0x778000; CALL(nps5_vp9host_destroy);
+    CHECK(g_body[1] == 2 && C->rax == 0xB0D11 && !vh_gstat(0x778000, 0)); // summary printed, slot free
+    g_vh.guest_stats = 0;
     g_vh.on = 1;
     // on, but a block the host path did not create (a decoder made by the guest): the guest bodies again
-    regs0(); C->rdi = 0x777000; CALL(nps5_vp9host_decode); CHECK(g_body[2] == 2);
+    regs0(); C->rdi = 0x777000; CALL(nps5_vp9host_decode); CHECK(g_body[2] == 5);
     regs0(); C->rdi = 0x777000; CALL(nps5_vp9host_get_frame); CHECK(g_body[3] == 2);
-    regs0(); C->rdi = 0x777000; CALL(nps5_vp9host_destroy); CHECK(g_body[1] == 2);
+    regs0(); C->rdi = 0x777000; CALL(nps5_vp9host_destroy); CHECK(g_body[1] == 3);
     // on, libvpx missing: init keeps the guest decoder
     g_vh.lib_state = -1;
     memset(H(gctx), 0, 0x38);
@@ -584,7 +623,9 @@ int main(void) {
     static Sig s[256];
     Run r = {.game_fb = 1};
     shim_decode(&c, s, &r);
-    CHECK(s[0].has && s[0].stride[0] == stride_111(65, 0) && s[0].stride[1] == stride_111(65, 0) / 2 && s[0].stride[2] == s[0].stride[1]);
+    CHECK(s[0].has && s[0].v.stride[0] == stride_111(65, 0) && s[0].v.stride[1] == stride_111(65, 0) / 2 && s[0].v.stride[2] == s[0].v.stride[1]);
+    // vpx_image_t.w / h as 1.11 sets them (the title divides d_w by w): 65x33 -> y_stride 160, (40 + 327) & ~7 = 360
+    CHECK(s[0].v.w == 160 && s[0].v.h == 360 && s[0].v.r_w == 65 && s[0].v.r_h == 33 && s[0].v.stride[3] == 160 && s[0].v.bps == 12);
     clip_free(&c);
   }
 
@@ -625,6 +666,84 @@ int main(void) {
     CHECK(g_get_frame(priv, galloc(8, 8)) == priv + 0x148);
     CHECK(g_destroy(priv) == 0 && list_in_use(lst) == 0);
     clip_free(&c);
+  }
+  // 8. VideoToolbox backend (NPS5_RY_VP9_HOST=vt): the same pictures and image fields as libvpx, frame buffers asked for
+  // with libvpx's size, one guest buffer held; streams it does not take go to libvpx (same results)
+  if (vh_vt_supported()) {
+    printf("VideoToolbox backend (NPS5_RY_VP9_HOST=vt):\n");
+    static const struct { const char *name; int w, h, n, prof, kf, tiles, alt, seed, cs, range, want; } V[] = {
+        {"vt 64x64 I420", 64, 64, 30, 0, 10, 0, 0, 1, 0, 0, 2},
+        {"vt 640x360 2 tiles + alt-ref", 640, 360, 20, 0, 30, 1, 1, 3, 0, 0, 2},
+        {"vt 128x72 BT.709 full range", 128, 72, 12, 0, 6, 0, 0, 11, 2, 1, 2},
+        {"vt 1280x720", 1280, 720, 8, 0, 30, 2, 0, 12, 1, 0, 2},
+        {"vt 1920x898 (height not a multiple of 8)", 1920, 898, 6, 0, 30, 2, 0, 13, 1, 0, 2},
+        {"vt 65x33 odd (refused -> libvpx)", 65, 33, 12, 0, 6, 0, 0, 2, 0, 0, 1},
+        {"vt 96x64 I444 (-> libvpx)", 96, 64, 8, 1, 6, 0, 0, 6, 0, 0, 1},
+    };
+    for (unsigned t = 0; t < sizeof V / sizeof V[0]; t++) {
+      g_enc_cs = V[t].cs; g_enc_range = V[t].range;
+      ok = encode(&c, V[t].w, V[t].h, V[t].n, V[t].prof, V[t].kf, V[t].tiles, V[t].alt, V[t].seed); CHECK(ok);
+      g_vh.vt = 0;
+      Run rl = {.game_fb = 1};
+      static Sig tmp[256];
+      shim_decode(&c, tmp, &rl); // the libvpx path's frame-buffer requests
+      g_vh.vt = 1;
+      Run r = {.game_fb = 1};
+      compare(V[t].name, &c, &r, 8);
+      CHECK(r.backend == V[t].want);
+      CHECK(r.req_min == rl.req_min && r.req_max == rl.req_max); // asked for exactly what libvpx asks for
+      if (V[t].want == 2) CHECK(r.max_in_use == 1);              // VideoToolbox keeps its references itself
+      CHECK(list_in_use(r.lst) == 0);
+      clip_free(&c);
+    }
+    g_enc_cs = g_enc_range = 0;
+    // size change: a keyframe of another size makes a new session
+    Clip a = {0}, b = {0};
+    // (VideoToolbox refuses frames under 64 pixels in either direction: 64x48 and 65x33 go to libvpx, tested above)
+    ok = encode(&a, 128, 72, 8, 0, 30, 0, 0, 4) && encode(&b, 256, 144, 8, 0, 30, 0, 0, 5); CHECK(ok);
+    for (int i = 0; i < b.n; i++) clip_add(&a, b.p[i].d, b.p[i].n);
+    Run r = {.game_fb = 1};
+    compare("vt 128x72 -> 256x144 size change", &a, &r, 8);
+    CHECK(r.backend == 2);
+    Run ro = {.game_fb = 0};
+    compare("vt 128x72 -> 256x144, own fb", &a, &ro, 8);
+    clip_free(&a); clip_free(&b);
+    // junk first (libvpx's answer: no keyframe yet), a truncated inter frame and junk later: no crash, an error for each,
+    // the frames before the damage and the next keyframe's frame equal libvpx's
+    ok = encode(&c, 64, 64, 20, 0, 10, 0, 0, 9); CHECK(ok);
+    Clip e = {0};
+    uint8_t junk[200];
+    for (int i = 0; i < 200; i++) junk[i] = (uint8_t)rnd();
+    clip_add(&e, junk, sizeof junk);
+    for (int i = 0; i < c.n; i++) {
+      if (i == 4) clip_add(&e, c.p[i].d, c.p[i].n / 2);
+      else if (i == 12) clip_add(&e, junk, 37);
+      else clip_add(&e, c.p[i].d, c.p[i].n);
+    }
+    static Sig ref[256], got[256];
+    ref_decode(&e, ref, 8, 1);
+    Run rj = {.game_fb = 1};
+    shim_decode(&e, got, &rj);
+    // libvpx's frame for the keyframe after the damage carries history (it differs from a clean decode that starts at that
+    // keyframe); VideoToolbox (a fresh session there) gives the clean picture. So: every return code and every "frame or
+    // no frame" as libvpx, the frames before the damage equal, the frames from the keyframe on equal to a clean decode.
+    Clip t = {0};
+    for (int i = 11; i < e.n; i++) clip_add(&t, e.p[i].d, e.p[i].n);
+    static Sig clean[256];
+    ref_decode(&t, clean, 8, 1);
+    int codes = 1, before = 1, after = 1;
+    for (int i = 0; i < e.n; i++) codes &= ref[i].rc == got[i].rc && ref[i].has == got[i].has;
+    for (int i = 0; i <= 4; i++) before &= sig_eq(&ref[i], &got[i]);
+    for (int i = 11; i < e.n; i++) after &= !got[i].has || (sig_eq(&clean[i - 11], &got[i]) && clean[i - 11].has);
+    printf("  vt junk + truncated + junk: return codes and frame presence %s, frames before the damage %s, from the next keyframe "
+           "%s a clean decode (libvpx's own: %s)\n", codes ? "as libvpx" : "DIFFERENT", before ? "equal" : "DIFFERENT",
+           after ? "equal to" : "DIFFERENT from", sig_eq(&clean[0], &ref[11]) ? "equal" : "history-dependent");
+    CHECK(codes && before && after && got[11].has && rj.backend == 2 && list_in_use(rj.lst) == 0);
+    clip_free(&t);
+    clip_free(&e); clip_free(&c);
+    g_vh.vt = 0;
+  } else {
+    printf("VideoToolbox: no hardware VP9 decoder on this Mac: vt cases skipped\n");
   }
   // 7. a frame-buffer request from a thread other than the guest's decoding thread is refused (no guest call)
   {

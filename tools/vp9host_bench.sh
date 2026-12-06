@@ -9,5 +9,6 @@ VP="${VPX_PREFIX:-/opt/homebrew}"
 [ -f "$VP/include/vpx/vpx_decoder.h" ] || { echo "SKIP vp9host_bench: no libvpx in $VP"; exit 0; }
 OUT="${TMPDIR:-/tmp}/vp9host_bench.$$"
 INC="-I$R/core -I$R/kernel/syscalls -I$R/kernel/memory -I$R/kernel/threading -I$R/kernel/sync -I$R/modules/libc -I$R/modules/libSceUeMalloc -I$R/modules/libSceAnyPS5 -I$VP/include"
-clang -O2 -Wall -Wno-unused-function $INC "$ROOT/tests/vp9host/vp9host_bench.c" -L"$VP/lib" -lvpx -o "$OUT"
+clang -O2 -Wall -Wno-unused-function $INC "$ROOT/tests/vp9host/vp9host_bench.c" "$R/modules/libSceAnyPS5/nps5_vp9host_vt.c" \
+  -L"$VP/lib" -lvpx -framework VideoToolbox -framework CoreMedia -framework CoreVideo -framework CoreFoundation -o "$OUT"
 NPS5_LIBVPX="${NPS5_LIBVPX:-$VP/lib/libvpx.dylib}" "$OUT" "${1:-60}"; rc=$?; rm -f "$OUT"; exit $rc

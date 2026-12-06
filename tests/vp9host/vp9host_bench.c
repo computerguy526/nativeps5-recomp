@@ -1,7 +1,9 @@
 // Offline cost of [vp9host] (tools/vp9host_bench.sh): synthetic 1080p and 4K VP9 clips (encoded here with the host
 // libvpx, good quality, 4 tile columns at 4K, a target bitrate typical of game movies) decoded by the host libvpx
 // directly with 1..8 threads, and through the nps5_vp9host shims (guest frame-buffer callbacks, image fill) with the
-// default thread cap. Prints wall ms/frame and CPU ms/frame (all threads). No game data.
+// default thread cap, and through the shims on VideoToolbox (NPS5_RY_VP9_HOST=vt, decode + copy into the guest frame
+// buffer). Prints wall ms/frame and CPU ms/frame (all threads of this process; VideoToolbox's decoder runs in a system
+// service and its time is not in the CPU column). No game data.
 //   vp9host_bench [frames]
 #include "nps5_vp9host.c"
 
@@ -113,7 +115,8 @@ static void direct(const Pkt *p, int n, unsigned threads, double *wall, double *
   vpx_codec_destroy(&d);
 }
 
-static void shim(const Pkt *p, int n, double *wall, double *cpu) {
+static void shim(const Pkt *p, int n, int vt, double *wall, double *cpu) {
+  g_vh.vt = vt;
   const uint64_t gctx = galloc(0x38, 16), cfg = galloc(48, 16), lst = galloc(16, 16), ents = galloc(16 * 24, 16), iter = galloc(8, 8);
   memset(H(gctx), 0, 0x38); memset(H(cfg), 0, 48); memset(H(ents), 0, 16 * 24);
   *(uint32_t *)H(cfg) = 16;
@@ -147,7 +150,8 @@ int main(int argc, char **argv) {
   static const struct { const char *name; int w, h; unsigned kbps; int tiles; } R[] = {
       {"1080p", 1920, 1080, 8000, 2}, {"4K", 3840, 2160, 25000, 2}};
   static Pkt pk[512];
-  printf("%-6s %8s | %-28s | %s\n", "clip", "Mbit/s", "direct libvpx ms/frame wall (cpu) by threads 1 2 4 8", "shim path (threads <= 8)");
+  printf("%-6s %8s | %-58s | %-16s | %s\n", "clip", "Mbit/s", "direct libvpx ms/frame wall (cpu) by threads 1 2 4 8", "shim, libvpx",
+         "shim, VideoToolbox");
   for (int r = 0; r < 2; r++) {
     const int n = encode(R[r].w, R[r].h, frames, R[r].kbps, R[r].tiles, pk);
     size_t bytes = 0;
@@ -160,8 +164,14 @@ int main(int argc, char **argv) {
       printf(" %6.2f (%5.2f)", w, c);
     }
     double w, c;
-    shim(pk, n, &w, &c);
-    printf(" | %6.2f (%5.2f)\n", w, c);
+    shim(pk, n, 0, &w, &c);
+    printf(" | %6.2f (%5.2f)", w, c);
+    if (vh_vt_supported()) {
+      shim(pk, n, 1, &w, &c);
+      printf(" | %6.2f (%5.2f)\n", w, c);
+    } else {
+      printf(" | no VP9 hardware decoder\n");
+    }
     for (int i = 0; i < n; i++) free(pk[i].d);
   }
   return 0;

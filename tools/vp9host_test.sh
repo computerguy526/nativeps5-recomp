@@ -5,7 +5,8 @@
 # built and run (tools/run_sandboxed.sh only) with NPS5_RY_VP9_HOST off and on. Off: the program's own functions run and
 # nothing is decoded. On: the host libvpx decodes the clip (tests/vp9host/vp9clip.c encodes it and prints what a direct
 # libvpx decode gives) into buffers the program's callbacks hand out (guest code called from the host decoder), and the
-# frame count and the hash of every visible row must equal the direct decode. Needs the payload SDK, clang and libvpx.
+# frame count and the hash of every visible row must equal the direct decode; the same with NPS5_RY_VP9_HOST=vt
+# (VideoToolbox). Needs the payload SDK, clang and libvpx.
 #   tools/vp9host_test.sh [--timeout SECS]
 # Nothing but the arm64 output of this repo's translator is executed (plus the host clip helper).
 set -u
@@ -51,12 +52,20 @@ check() { # mode env expectations...
 LIB="NPS5_LIBVPX=$VP/opt/libvpx/lib/libvpx.12.dylib"
 [ -f "$VP/opt/libvpx/lib/libvpx.12.dylib" ] || LIB="NPS5_LIBVPX=$VP/lib/libvpx.dylib"
 check off "NPS5_RY_VP9_HOST=0" init_rc=0 destroy_rc=0 frames=0 errors=0 fb_get=0 body_init=1 body_destroy=1 body_decode="$N" body_get_frame="$N"
+# the control arm of an A/B: switch off with NPS5_RY_VP9_STATS=1 times the program's own decoder, output unchanged
+check offstats "NPS5_RY_VP9_HOST=0 NPS5_RY_VP9_STATS=1" init_rc=0 destroy_rc=0 frames=0 fb_get=0 body_init=1 body_destroy=1 body_decode="$N" body_get_frame="$N"
+grep -q "^\[vp9host\] guest dec .* destroy: .*, $N frames" "$d/stderr.offstats" && echo "guest timing: PASS" || { echo "guest timing: FAIL"; fail=1; }
 on=(init_rc=0 destroy_rc=0 frames="$(ref frames)" errors="$(ref errors)" fnv="$(ref fnv)" iter_bad=0 outside=0 fb_in_use=0 body_init=0 body_destroy=0 body_decode=0 body_get_frame=0)
 check on "NPS5_RY_VP9_HOST=1 $LIB" "${on[@]}"
 check on1 "NPS5_RY_VP9_HOST=1 NPS5_RY_VP9_THREADS=1 $LIB" "${on[@]}"
 # the guest's callbacks served every frame buffer and got every one back
 g=$(sed -n 's/^fb_get=//p' "$d/stdout.on"); r=$(sed -n 's/^fb_rel=//p' "$d/stdout.on")
 if [ -n "$g" ] && [ "$g" -gt 0 ] && [ "$g" = "$r" ]; then echo "guest callbacks: PASS (get $g = release $r)"; else echo "guest callbacks: FAIL (get $g release $r)"; fail=1; fi
+# VideoToolbox (when the Mac has a VP9 hardware decoder): same picture, one guest buffer at a time, all returned
+if [ "$(uname -m)" = arm64 ] && grep -q "VideoToolbox" "$d/out/build.ninja"; then
+  check vt "NPS5_RY_VP9_HOST=vt $LIB" "${on[@]}"
+  grep -q "decoder .*: VideoToolbox" "$d/stderr.vt" && echo "vt backend: PASS" || { echo "vt backend: FAIL (not used: $(grep -m1 'vp9host\] decoder' "$d/stderr.vt" | cut -c1-160))"; fail=1; }
+fi
 # own buffers (callbacks ignored): same picture, the program's callbacks never called
 check ownfb "NPS5_RY_VP9_HOST=1 NPS5_RY_VP9_OWNFB=1 $LIB" init_rc=0 frames="$(ref frames)" fnv="$(ref fnv)" fb_get=0 fb_rel=0 body_decode=0
 exit $fail

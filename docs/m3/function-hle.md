@@ -150,3 +150,25 @@ JungleBridge / SuspentionBridge spring steps <= 1/600 s (at most 8 per call). Ev
 the game is refused with a named error, as the patch profile is. Off switches (run time, no retranslate):
 `NPS5_PHYS_SUBSTEP=0` (world + cloth), `NPS5_PHYS_SUBSTEP_WORLD=0`, `NPS5_PHYS_SUBSTEP_CLOTH=off`, `NPS5_PHYS_SPRING=0`;
 `NPS5_PHYS_SUBSTEP_LOG=1` / `NPS5_PHYS_SPRING_LOG=1` print `[physsub]` lines.
+
+### 7.1 `[vp9host]`: a title's statically linked libvpx VP9 decoder on the host
+
+`pkg/runtime/modules/libSceAnyPS5/nps5_vp9host.c` (+ `nps5_vp9host_vt.c`) wraps the four functions of the guest's VP9
+decoder interface (`vpx_codec_vp9_dx_algo`: init, destroy, dec.decode, dec.get_frame). Runtime word `NPS5_RY_VP9_HOST`:
+unset/`0` = the translated decoder (`NPS5_RY_VP9_STATS=1` then times it: `[vp9host] guest dec` lines), `1` = host libvpx
+(dlopen), `vt` = VideoToolbox hardware VP9 (8-bit 4:2:0, at least 64 pixels each way; everything else and a refused
+first keyframe go to libvpx). The rest of the guest's libvpx (generic layer, control setters, set_fb_fn) stays translated:
+the init shim allocates the decoder's private block in guest memory with the guest build's exact layout (table params
+`vp9host.libvpx` = 0x10b00 for 1.11 and `vp9host.cfg_size`), so whatever that code stores is read where it put it. Output
+is the guest libvpx's: the `vpx_image_t` inside the block with 1.11's field rules (`w` = y stride, `h` = aligned height +
+320, render size, alpha stride = luma stride; later libvpx reports other `w`/`h`), planes in frame buffers requested from
+the guest's own frame-buffer callbacks when it set them (guest calls on the decoding thread) with libvpx's size and plane
+offsets, the iterator never written. VideoToolbox output is bit-identical to libvpx (tested); after damage it gives
+libvpx's return codes and frame presence and the clean picture at the next keyframe (libvpx's own carries history).
+
+Tests: `tools/vp9host_unit.sh` (host, synthetic clips encoded in the test, md5 of every plane of every frame and every
+image field against a direct libvpx decode, both backends, error paths, switch off), `tools/vp9host_test.sh` (translated
+synthetic program, every mode), `TestVP9HostTablePPSA34056`, `tools/vp9host_bench.sh` (offline cost). First table:
+`profiles/funcrepl/PPSA34056-vp9.json`. Both modes load libvpx at the first decoder (`vt` falls back to it; when it cannot
+be loaded the guest decoder is kept), so a release that turns either on bundles libvpx (BSD-3-Clause, `NPS5_LIBVPX` or a
+search-list path) and adds its licence to NOTICE; VideoToolbox itself is a system framework already linked.
