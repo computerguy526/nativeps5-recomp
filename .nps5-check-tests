@@ -24,3 +24,4 @@ bash tools/physsub_unit.sh
 bash tools/cheatturbo_unit.sh
 bash tools/vp9host_unit.sh
 GOFLAGS=-mod=vendor go test ./pkg/runtime -run 'TestFastmapDifferential|TestAstroMapsFastmap' -short -count=1
+bash tools/kyty_ranges_unit.sh
