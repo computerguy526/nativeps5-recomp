@@ -622,6 +622,150 @@ static void nps5_framerate_tick(GuestContext *ctx) {
   }
 }
 
+// [tickclamp] NPS5_TICK_MAXDT / [gametime] NPS5_GAMETIME_PROBE (opt-in, per title; nps5_tickclamp_logic.h): a fixed-step
+// tick scheduler's frame-time clamp raised so the title keeps real time below its target frame rate, and a read-only probe
+// of the title's own game clock (game time advanced per wall time every 5 s). Both run on the flip thread, one guest read
+// (and at most one 4-byte guest write) per flip.
+#include "nps5_tickclamp_logic.h"
+static struct {
+    int state; // 0 = not read yet, 1 = active, -1 = off
+    Nps5TickClampCfg c;
+    uint64_t obj; // scheduler object last seen
+    uint32_t waits, writes, foreign, flips;
+    int verified;
+    float last_seen; // the value before our first write (logged once)
+} g_tc;
+static struct {
+    int state; // 0 = not read yet, 1 = active, -1 = off
+    Nps5GameTime g;
+} g_gt;
+
+static const uint8_t *nps5_guest_ro(GuestContext *ctx, uint64_t g, uint64_t n) {
+    if (!RECOMP_MEM_OK(ctx) || !g || g >= ctx->mem_size || ctx->mem_size - g < n) return NULL;
+    return (const uint8_t *)NPS5_G2H(ctx, g);
+}
+
+static void nps5_tickclamp_flip(GuestContext *ctx) {
+    if (g_tc.state == 0) {
+        const char *e = getenv("NPS5_TICK_MAXDT");
+        if (!e || !*e) {
+            g_tc.state = -1;
+            return;
+        }
+        if (!nps5_tickclamp_parse(e, &g_tc.c)) {
+            g_tc.state = -1;
+            fprintf(stderr,
+                    "[tickclamp] NPS5_TICK_MAXDT=%s: want <slot>,<vtable>,<off>,<ticks "
+                    "2..16>[,<mode_off>:<mode_val>][,<hz>] (hex): off\n",
+                    e);
+            return;
+        }
+        g_tc.state = 1;
+        fprintf(stderr, "[tickclamp] armed: slot 0x%llx vtable 0x%llx +0x%x -> %u/%.0f s (%.4f)%s\n",
+                (unsigned long long)g_tc.c.slot, (unsigned long long)g_tc.c.vtable, g_tc.c.off, g_tc.c.ticks, g_tc.c.hz,
+                (double)nps5_tickclamp_target(&g_tc.c), g_tc.c.mode_off ? " (mode checked)" : "");
+    }
+    g_tc.flips++;
+    const uint8_t *s = nps5_guest_ro(ctx, g_tc.c.slot, 8);
+    if (!s) {
+        g_tc.state = -1;
+        fprintf(stderr, "[tickclamp] slot 0x%llx not mappable: off\n", (unsigned long long)g_tc.c.slot);
+        return;
+    }
+    uint64_t obj;
+    memcpy(&obj, s, 8);
+    uint64_t vt = 0;
+    uint32_t mode = 0;
+    float cur = 0;
+    const uint32_t span = (g_tc.c.off > g_tc.c.mode_off ? g_tc.c.off : g_tc.c.mode_off) + 4;
+    const uint8_t *o = (obj && !(obj & 7)) ? nps5_guest_ro(ctx, obj, span) : NULL;
+    if (o) {
+        memcpy(&vt, o, 8);
+        if (g_tc.c.mode_off) memcpy(&mode, o + g_tc.c.mode_off, 4);
+        memcpy(&cur, o + g_tc.c.off, 4);
+    }
+    const int d = nps5_tickclamp_decide(&g_tc.c, o ? obj : 0, vt, mode, cur);
+    if (d == NPS5_TC_WAIT) {
+        // not constructed yet (or another build): give up after ~10 min of flips without ever seeing it
+        if (!g_tc.verified && ++g_tc.waits == 15000) {
+            g_tc.state = -1;
+            fprintf(stderr,
+                    "[tickclamp] no scheduler with vtable 0x%llx at [0x%llx] after %u flips (last obj 0x%llx vt 0x%llx "
+                    "mode %u): off\n",
+                    (unsigned long long)g_tc.c.vtable, (unsigned long long)g_tc.c.slot, g_tc.waits,
+                    (unsigned long long)obj, (unsigned long long)vt, mode);
+        }
+        return;
+    }
+    if (d == NPS5_TC_FOREIGN) {
+        if (g_tc.foreign++ == 0)
+            fprintf(stderr, "[tickclamp] scheduler 0x%llx clamp %.9g is not n/%.0f s: left alone\n",
+                    (unsigned long long)obj, (double)cur, g_tc.c.hz);
+        return;
+    }
+    if (!g_tc.verified || obj != g_tc.obj) {
+        g_tc.verified = 1;
+        g_tc.obj = obj;
+        g_tc.last_seen = cur;
+        fprintf(stderr, "[tickclamp] scheduler 0x%llx verified at flip %u: vtable ok%s, clamp %.6f s (%d ticks)\n",
+                (unsigned long long)obj, g_tc.flips, g_tc.c.mode_off ? ", mode ok" : "", (double)cur,
+                nps5_tickclamp_whole_ticks(cur, g_tc.c.hz));
+    }
+    if (d == NPS5_TC_WRITE) {
+        const float want = nps5_tickclamp_target(&g_tc.c);
+        memcpy((uint8_t *)NPS5_G2H(ctx, obj + g_tc.c.off), &want, 4);
+        if (g_tc.writes++ < 8)
+            fprintf(stderr, "[tickclamp] scheduler 0x%llx clamp %.6f -> %.6f s (%u ticks; write %u)\n",
+                    (unsigned long long)obj, (double)cur, (double)want, g_tc.c.ticks, g_tc.writes);
+    }
+}
+
+static void nps5_gametime_flip(GuestContext *ctx) {
+    if (g_gt.state == 0) {
+        const char *e = getenv("NPS5_GAMETIME_PROBE");
+        if (!e || !*e) {
+            g_gt.state = -1;
+            return;
+        }
+        if (!nps5_gametime_parse(e, &g_gt.g.addr, &g_gt.g.f64)) {
+            g_gt.state = -1;
+            fprintf(stderr, "[gametime] NPS5_GAMETIME_PROBE=%s: want <guest addr hex>[:f32|:f64]: off\n", e);
+            return;
+        }
+        g_gt.state = 1;
+        fprintf(stderr, "[gametime] probe 0x%llx (%s), one line per 5 s\n", (unsigned long long)g_gt.g.addr,
+                g_gt.g.f64 ? "f64" : "f32");
+    }
+    const uint8_t *b = nps5_guest_ro(ctx, g_gt.g.addr, 8);
+    if (!b) {
+        g_gt.state = -1;
+        fprintf(stderr, "[gametime] 0x%llx not mappable: off\n", (unsigned long long)g_gt.g.addr);
+        return;
+    }
+    double v;
+    if (g_gt.g.f64)
+        memcpy(&v, b, 8);
+    else {
+        float f;
+        memcpy(&f, b, 4);
+        v = f;
+    }
+    const uint64_t now = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+    Nps5GameTimeWin w;
+    if (nps5_gametime_feed(&g_gt.g, now, v, 5000000000ull, &w)) {
+        float clamp = 0;
+        if (g_tc.state > 0 && g_tc.obj) {
+            const uint8_t *o = nps5_guest_ro(ctx, g_tc.obj, g_tc.c.off + 4);
+            if (o) memcpy(&clamp, o + g_tc.c.off, 4);
+        }
+        fprintf(
+            stderr,
+            "[gametime] wall %.2f s game %.3f s speed %.3f flips %u fps %.1f | total speed %.3f resets %u clamp %.4f\n",
+            w.wall_s, w.game_s, w.speed, w.flips, w.wall_s > 0 ? w.flips / w.wall_s : 0.0, w.tot_speed, g_gt.g.resets,
+            (double)clamp);
+    }
+}
+
 void nps5_rscale_flip(void); // core/nps5_rscale.c
 int nps5_tick_in_root(void)
     __attribute__((weak)); // nps5_physsub.c: this thread is inside the F2 update root (dtscan section 4.3 gate)
@@ -632,6 +776,8 @@ void nps5_anyps5_enter(GuestContext *ctx, const char *name) {
     if (nps5_tick_in_root && nps5_tick_in_root()) nps5_tick_agc_note(name);
     if (name[3] == 'A' && !strcmp(name, "sceAgcDcbSetFlip")) {
         if (g_fr.state >= 0) nps5_framerate_tick(ctx);
+        if (g_tc.state >= 0) nps5_tickclamp_flip(ctx);
+        if (g_gt.state >= 0) nps5_gametime_flip(ctx);
         if (nps5_tick_flip_bt) nps5_tick_flip_bt(ctx);
         nps5_rscale_flip(); // core/nps5_rscale.c: render-scale controller (no-op unless the profile's render_scale is live)
     }
