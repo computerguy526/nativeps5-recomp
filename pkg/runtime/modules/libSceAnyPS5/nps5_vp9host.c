@@ -34,6 +34,9 @@
 //                            wrapped decoder_decode timed around the translated body), the A/B control. Without it the
 //                            off path is the body call only.
 //   NPS5_LIBVPX=path         libvpx to load (default: libvpx.12.dylib, then the Homebrew paths)
+//   NPS5_MOVIE_STATE=1       export which stream plays as a movie (nps5_host_movie_state, below) for the GPU back end
+//                            (Kyty KYTY_MOVIE_LEAN); default off: the function answers 0 and nothing is noted. Works with
+//                            every NPS5_RY_VP9_HOST mode (the guest's own decoder too).
 // Output is what the guest's libvpx would give: get_frame returns the vpx_image_t inside the private block (offset of
 // `img`), planes/strides as libvpx computes them (same border/alignment rules), frame memory in guest memory. When the
 // guest registered frame-buffer callbacks (vpx_codec_set_frame_buffer_functions), libvpx's requests for frame memory are
@@ -321,6 +324,94 @@ static uint64_t vh_now_ns(void) {
   struct timespec ts;
   clock_gettime(CLOCK_MONOTONIC, &ts);
   return (uint64_t)ts.tv_sec * 1000000000ull + (uint64_t)ts.tv_nsec;
+}
+
+// ---- movie state for the GPU back end (NPS5_MOVIE_STATE=1) ----
+// uint64_t nps5_host_movie_state(void), resolved by the Kyty back end with dlsym (KYTY_MOVIE_LEAN, movie lean mode):
+// whether a stream is playing as a movie right now. Every frame get_frame hands the guest is noted for its decoder (the
+// private block address), destroy forgets the decoder at once. The word:
+//   bit 0       a decoder delivered >= 3 frames within the last 250 ms (the title's probes, one frame and destroy, never)
+//   bits 8..23  that decoder's frame width, bits 24..39 its height (16 bits each)
+//   bits 40..63 its delivered-frame count (wraps)
+// Several qualifying decoders: the largest frame, then the most recent frame. 0 when none qualifies or the switch is off.
+#define VH_MOVIE_SLOTS 16
+#define VH_MOVIE_FRAMES 3
+#define VH_MOVIE_WINDOW_NS 250000000ull
+typedef struct VhMovie {
+  uint64_t priv;
+  unsigned w, h;
+  uint64_t t[VH_MOVIE_FRAMES]; // the newest frame times, t[0] newest
+  uint64_t frames;
+} VhMovie;
+static struct {
+  pthread_once_t once;
+  int on;
+  pthread_mutex_t mu;
+  VhMovie s[VH_MOVIE_SLOTS];
+} g_mv = {.once = PTHREAD_ONCE_INIT, .mu = PTHREAD_MUTEX_INITIALIZER};
+static uint64_t (*vh_mv_now)(void) = vh_now_ns; // the unit test replaces the clock
+
+static void vh_movie_config(void) {
+  const char *e = getenv("NPS5_MOVIE_STATE");
+  g_mv.on = e && e[0] == '1' && e[1] == 0;
+  if (g_mv.on) fprintf(stderr, "[vp9host] movie state on (nps5_host_movie_state: a decoder with >= 3 frames in 250 ms)\n");
+}
+static int vh_movie_on(void) {
+  pthread_once(&g_mv.once, vh_movie_config);
+  return g_mv.on;
+}
+
+// A frame of decoder `priv` (w x h) reached the guest.
+static void vh_movie_note(uint64_t priv, unsigned w, unsigned h) {
+  if (!priv || !vh_movie_on()) return;
+  const uint64_t now = vh_mv_now();
+  pthread_mutex_lock(&g_mv.mu);
+  VhMovie *m = NULL, *free_slot = NULL, *oldest = NULL;
+  for (int i = 0; i < VH_MOVIE_SLOTS; i++) {
+    VhMovie *c = &g_mv.s[i];
+    if (c->priv == priv) { m = c; break; }
+    if (!c->priv) { if (!free_slot) free_slot = c; }
+    else if (!oldest || c->t[0] < oldest->t[0]) oldest = c;
+  }
+  if (!m) { // a new decoder; a full table gives up the one whose last frame is oldest
+    m = free_slot ? free_slot : oldest;
+    memset(m, 0, sizeof *m);
+    m->priv = priv;
+  }
+  m->w = w;
+  m->h = h;
+  for (int i = VH_MOVIE_FRAMES - 1; i > 0; i--) m->t[i] = m->t[i - 1];
+  m->t[0] = now;
+  m->frames++;
+  pthread_mutex_unlock(&g_mv.mu);
+}
+
+// Decoder `priv` is destroyed: it stops counting at once.
+static void vh_movie_forget(uint64_t priv) {
+  if (!priv || !vh_movie_on()) return;
+  pthread_mutex_lock(&g_mv.mu);
+  for (int i = 0; i < VH_MOVIE_SLOTS; i++)
+    if (g_mv.s[i].priv == priv) memset(&g_mv.s[i], 0, sizeof g_mv.s[i]);
+  pthread_mutex_unlock(&g_mv.mu);
+}
+
+uint64_t nps5_host_movie_state(void) {
+  if (!vh_movie_on()) return 0;
+  const uint64_t now = vh_mv_now();
+  pthread_mutex_lock(&g_mv.mu);
+  const VhMovie *best = NULL;
+  for (int i = 0; i < VH_MOVIE_SLOTS; i++) {
+    const VhMovie *c = &g_mv.s[i];
+    if (!c->priv || c->frames < VH_MOVIE_FRAMES || now - c->t[VH_MOVIE_FRAMES - 1] > VH_MOVIE_WINDOW_NS) continue;
+    const uint64_t area = (uint64_t)c->w * c->h, best_area = best ? (uint64_t)best->w * best->h : 0;
+    if (!best || area > best_area || (area == best_area && c->t[0] > best->t[0])) best = c;
+  }
+  uint64_t word = 0;
+  if (best)
+    word = 1u | ((uint64_t)(best->w & 0xffffu) << 8) | ((uint64_t)(best->h & 0xffffu) << 24) |
+           ((best->frames & 0xffffffu) << 40);
+  pthread_mutex_unlock(&g_mv.mu);
+  return word;
 }
 
 // Guest range -> host pointer, NULL when [g, g+n) is not inside the guest window.
@@ -814,6 +905,7 @@ void nps5_vp9host_init(GuestContext *ctx) {
 
 void nps5_vp9host_destroy(GuestContext *ctx) {
   VhDec *d = vh_enabled() ? vh_find(ctx->rdi) : NULL;
+  vh_movie_forget(ctx->rdi);
   if (!d) {
     if (g_vh.guest_stats && !g_vh.on) {
       pthread_mutex_lock(&g_gstat_mu);
@@ -944,6 +1036,8 @@ void nps5_vp9host_get_frame(GuestContext *ctx) {
   if (!d) {
     const uint64_t priv = ctx->rdi;
     vh_call_body(ctx, "nps5_vp9host_get_frame", &g_vh.body_get_frame, &g_vh.g_get_frame);
+    if (ctx->rax && vh_movie_on() && vh_g2h(ctx, ctx->rax, sizeof(VhGuestImg)))
+      vh_movie_note(priv, vh_rd32(ctx, ctx->rax + offsetof(VhGuestImg, d_w)), vh_rd32(ctx, ctx->rax + offsetof(VhGuestImg, d_h)));
     if (g_vh.guest_stats && !g_vh.on && ctx->rax && vh_g2h(ctx, ctx->rax, sizeof(VhGuestImg))) {
       pthread_mutex_lock(&g_gstat_mu);
       VhGuestStat *g = vh_gstat(priv, 0);
@@ -968,6 +1062,7 @@ void nps5_vp9host_get_frame(GuestContext *ctx) {
       fprintf(stderr, "[vp9host] decoder 0x%llx: frame %ux%u fmt 0x102 strides %d/%d/%d (VideoToolbox)\n", (unsigned long long)d->gpriv,
               d->w, d->h, d->vt_img.stride[0], d->vt_img.stride[1], d->vt_img.stride[2]);
     }
+    vh_movie_note(d->gpriv, d->vt_img.d_w, d->vt_img.d_h);
     ctx->rax = gi;
     SHIM_RETURN();
   }
@@ -1005,6 +1100,7 @@ void nps5_vp9host_get_frame(GuestContext *ctx) {
     fprintf(stderr, "[vp9host] decoder 0x%llx: frame %ux%u fmt 0x%x strides %d/%d/%d\n", (unsigned long long)d->gpriv, img->d_w,
             img->d_h, (unsigned)img->fmt, img->stride[0], img->stride[1], img->stride[2]);
   }
+  vh_movie_note(d->gpriv, img->d_w, img->d_h);
   ctx->rax = gimg;
   SHIM_RETURN();
 }

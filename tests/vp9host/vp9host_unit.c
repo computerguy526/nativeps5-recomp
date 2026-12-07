@@ -456,6 +456,125 @@ static void *other_thread_get(void *arg) {
 // libvpx 1.11 VP9 decoder strides: border 32 (VP9_DEC_BORDER_IN_PIXELS), width aligned to 8, stride aligned to 32
 static int stride_111(unsigned d_w, int hbd) { return (int)((((d_w + 7) & ~7u) + 2 * 32 + 31) & ~31u) * (hbd ? 2 : 1); }
 
+// ---- 9. movie state (NPS5_MOVIE_STATE=1): bit 0 = >= 3 frames within 250 ms, bits 8..23 w, 24..39 h, 40..63 serial ----
+static uint64_t g_fake_ns;
+static uint64_t fake_now(void) { return g_fake_ns; }
+#define MS 1000000ull
+static int mv_active(uint64_t w) { return (int)(w & 1u); }
+static unsigned mv_w(uint64_t w) { return (unsigned)((w >> 8) & 0xffffu); }
+static unsigned mv_h(uint64_t w) { return (unsigned)((w >> 24) & 0xffffu); }
+static unsigned mv_serial(uint64_t w) { return (unsigned)(w >> 40); }
+static void movie_reset(void) { memset(g_mv.s, 0, sizeof g_mv.s); }
+static void movie_state_tests(void) {
+  printf("movie state (NPS5_MOVIE_STATE):\n");
+  // switch parsing; off answers 0 and notes nothing
+  unsetenv("NPS5_MOVIE_STATE"); vh_movie_config(); CHECK(!g_mv.on);
+  setenv("NPS5_MOVIE_STATE", "2", 1); vh_movie_config(); CHECK(!g_mv.on);
+  setenv("NPS5_MOVIE_STATE", "1", 1); vh_movie_config(); CHECK(g_mv.on);
+  unsetenv("NPS5_MOVIE_STATE");
+  pthread_once(&g_mv.once, vh_movie_config); // the one-time config has run (earlier shims): later calls see g_mv.on
+  uint64_t (*real_now)(void) = vh_mv_now;
+  vh_mv_now = fake_now;
+  g_fake_ns = 1000 * MS;
+  movie_reset();
+  g_mv.on = 0;
+  vh_movie_note(0x9000, 3840, 2160); vh_movie_note(0x9000, 3840, 2160); vh_movie_note(0x9000, 3840, 2160);
+  CHECK(nps5_host_movie_state() == 0 && g_mv.s[0].priv == 0);
+  g_mv.on = 1;
+  // a probe: one frame, then destroy -> never active (20 of them, as the title opens them)
+  for (int i = 0; i < 20; i++) {
+    vh_movie_note(0x9000 + 0x100 * (uint64_t)i, 3840, 2160);
+    CHECK(nps5_host_movie_state() == 0);
+    vh_movie_forget(0x9000 + 0x100 * (uint64_t)i);
+    g_fake_ns += 15 * MS;
+  }
+  // a movie at 30 fps: active from the third frame, serial = frames delivered
+  uint64_t w = 0;
+  for (int f = 1; f <= 5; f++) {
+    vh_movie_note(0xa000, 3840, 2160);
+    w = nps5_host_movie_state();
+    CHECK(mv_active(w) == (f >= 3));
+    g_fake_ns += 33 * MS;
+  }
+  CHECK(mv_w(w) == 3840 && mv_h(w) == 2160 && mv_serial(w) == 5);
+  // frames stop: active until the third-newest frame is 250 ms old, then 0
+  g_fake_ns += 100 * MS; // newest 133 ms ago, third newest 199 ms ago
+  CHECK(mv_active(nps5_host_movie_state()));
+  g_fake_ns += 60 * MS;
+  CHECK(nps5_host_movie_state() == 0);
+  // frames come again (slow, 10 fps): 3 frames in 200 ms qualify, a 300 ms gap does not
+  vh_movie_note(0xa000, 3840, 2160); g_fake_ns += 100 * MS;
+  vh_movie_note(0xa000, 3840, 2160); g_fake_ns += 100 * MS;
+  vh_movie_note(0xa000, 3840, 2160);
+  CHECK(mv_active(nps5_host_movie_state()) && mv_serial(nps5_host_movie_state()) == 8);
+  g_fake_ns += 300 * MS;
+  vh_movie_note(0xa000, 3840, 2160);
+  CHECK(nps5_host_movie_state() == 0);
+  // destroy clears at once
+  vh_movie_note(0xa000, 3840, 2160); vh_movie_note(0xa000, 3840, 2160);
+  CHECK(mv_active(nps5_host_movie_state()));
+  vh_movie_forget(0xa000);
+  CHECK(nps5_host_movie_state() == 0);
+  // two playing decoders: the larger frame wins; equal size: the most recent frame
+  for (int f = 0; f < 3; f++) { vh_movie_note(0xb000, 1920, 1080); vh_movie_note(0xc000, 3840, 2160); g_fake_ns += 10 * MS; }
+  w = nps5_host_movie_state();
+  CHECK(mv_active(w) && mv_w(w) == 3840 && mv_h(w) == 2160);
+  for (int f = 0; f < 3; f++) { vh_movie_note(0xd000, 3840, 2160); g_fake_ns += 10 * MS; }
+  w = nps5_host_movie_state();
+  CHECK(mv_w(w) == 3840 && mv_serial(w) == 3); // 0xd000's frame is the newest
+  vh_movie_forget(0xc000); vh_movie_forget(0xd000);
+  w = nps5_host_movie_state();
+  CHECK(mv_active(w) && mv_w(w) == 1920 && mv_h(w) == 1080);
+  vh_movie_forget(0xb000);
+  // a full table: the decoder whose last frame is oldest gives way, nothing breaks
+  movie_reset();
+  for (int i = 0; i < VH_MOVIE_SLOTS + 4; i++) { vh_movie_note(0x10000 + 0x100 * (uint64_t)i, 640, 360); g_fake_ns += MS; }
+  int used = 0;
+  for (int i = 0; i < VH_MOVIE_SLOTS; i++) used += g_mv.s[i].priv != 0;
+  CHECK(used == VH_MOVIE_SLOTS && nps5_host_movie_state() == 0);
+  // the serial wraps at 24 bits, the size fields clip at 16 bits (never spill into the next field)
+  movie_reset();
+  for (int f = 0; f < 3; f++) vh_movie_note(0xe000, 70000, 2160);
+  g_mv.s[0].frames = 0x1000002;
+  vh_movie_note(0xe000, 70000, 2160);
+  w = nps5_host_movie_state();
+  CHECK(mv_serial(w) == 3 && mv_w(w) == (70000u & 0xffffu) && mv_h(w) == 2160);
+  movie_reset();
+  vh_mv_now = real_now;
+
+  // through the shims (real clock): a host decoder's frames make the stream active, destroy clears it; the guest's own
+  // decoder (switch off) the same, from the image its get_frame returns
+  Clip c = {0};
+  CHECK(encode(&c, 64, 64, 6, 0, 30, 0, 0, 21));
+  const uint64_t gctx = galloc(0x38, 16), iter = galloc(8, 8);
+  CHECK(g_dec_init(gctx) == 0);
+  const uint64_t priv = priv_of(gctx);
+  int frames = 0;
+  for (int i = 0; i < c.n; i++) {
+    const uint64_t gd = galloc(c.p[i].n, 16);
+    memcpy(H(gd), c.p[i].d, c.p[i].n);
+    CHECK(g_decode(priv, gd, (uint32_t)c.p[i].n, 0) == 0);
+    *(uint64_t *)H(iter) = 0;
+    if (g_get_frame(priv, iter)) frames++;
+  }
+  w = nps5_host_movie_state();
+  CHECK(frames >= 3 && mv_active(w) && mv_w(w) == 64 && mv_h(w) == 64 && mv_serial(w) == (unsigned)frames);
+  CHECK(g_destroy(priv) == 0 && nps5_host_movie_state() == 0);
+  clip_free(&c);
+  g_vh.on = 0; // guest decoder: the body stub returns 0xB0D13 as the image
+  VhGuestImg gi;
+  memset(&gi, 0, sizeof gi);
+  gi.d_w = 3840; gi.d_h = 2160;
+  memcpy(H(0xB0D13), &gi, sizeof gi);
+  for (int i = 0; i < 3; i++) { regs0(); C->rdi = 0x779000; CALL(nps5_vp9host_get_frame); CHECK(C->rax == 0xB0D13); }
+  w = nps5_host_movie_state();
+  CHECK(mv_active(w) && mv_w(w) == 3840 && mv_h(w) == 2160 && mv_serial(w) == 3);
+  regs0(); C->rdi = 0x779000; CALL(nps5_vp9host_destroy);
+  CHECK(nps5_host_movie_state() == 0);
+  g_vh.on = 1;
+  g_mv.on = 0;
+}
+
 int main(void) {
   g_main = pthread_self();
   void *arena = mmap(NULL, ARENA, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
@@ -767,6 +886,8 @@ int main(void) {
     vh_release_fb(&d, &again);
     for (int i = 0; i < VH_MAX_FB; i++) if (d.fb[i].gdata) nps5_libc_free(C, d.fb[i].gdata);
   }
+  // 9. movie state for the GPU back end (NPS5_MOVIE_STATE, nps5_host_movie_state): the word over scripted sequences
+  movie_state_tests();
   printf("vp9host_unit: %d checks, %d failures\n", checks, fails);
   return fails ? 1 : 0;
 }

@@ -166,8 +166,16 @@ the guest's own frame-buffer callbacks when it set them (guest calls on the deco
 offsets, the iterator never written. VideoToolbox output is bit-identical to libvpx (tested); after damage it gives
 libvpx's return codes and frame presence and the clean picture at the next keyframe (libvpx's own carries history).
 
+Movie state (`NPS5_MOVIE_STATE=1`, default off; any mode above, the translated decoder included): every frame the
+guest's get_frame receives is noted per decoder and destroy forgets the decoder, and `uint64_t
+nps5_host_movie_state(void)` answers for the GPU back end (Kyty `KYTY_MOVIE_LEAN`, which resolves it with `dlsym`):
+bit 0 = a decoder delivered at least 3 frames within the last 250 ms (the one-frame probes a title opens and destroys
+never qualify), bits 8..23 / 24..39 = its frame width / height, bits 40..63 = its delivered-frame count (wraps); with
+several, the largest frame, then the most recent. Off: always 0, nothing noted.
+
 Tests: `tools/vp9host_unit.sh` (host, synthetic clips encoded in the test, md5 of every plane of every frame and every
-image field against a direct libvpx decode, both backends, error paths, switch off), `tools/vp9host_test.sh` (translated
+image field against a direct libvpx decode, both backends, error paths, switch off, the movie state word over scripted
+frame / probe / destroy sequences and through the shims), `tools/vp9host_test.sh` (translated
 synthetic program, every mode), `TestVP9HostTablePPSA34056`, `tools/vp9host_bench.sh` (offline cost). First table:
 `profiles/funcrepl/PPSA34056-vp9.json`. Both modes load libvpx at the first decoder (`vt` falls back to it; when it cannot
 be loaded the guest decoder is kept), so a release that turns either on bundles libvpx (BSD-3-Clause, `NPS5_LIBVPX` or a
