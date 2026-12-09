@@ -6,6 +6,7 @@
 // The owner double below is a miniature of Kyty's PageManager client: it keeps a mode per tracker page, marks a page
 // dirty / read in handle_fault and disarms it there.
 
+#include <errno.h>
 #include <mach/mach.h>
 #include <mach/mach_vm.h>
 #include <pthread.h>
@@ -56,8 +57,10 @@ static int o_fault(uint64_t address, int is_write) {
 // ---- host protect with instrumentation ----
 static _Atomic long p_calls;
 static _Atomic int p_delay_us;
+static _Atomic int p_fail; // > 0: the next calls fail with ENOMEM without changing anything (the kernel short of map entries)
 static int host_protect(void *host, size_t len, int prot) {
   atomic_fetch_add(&p_calls, 1);
+  if (atomic_load(&p_fail) > 0) { atomic_fetch_sub(&p_fail, 1); errno = ENOMEM; return -1; }
   const int d = atomic_load(&p_delay_us);
   if (d) usleep((useconds_t)d);
   return mprotect(host, len, prot);
@@ -380,6 +383,7 @@ static void t_stale_after_forget(void) {
   CHECK(nps5_kyty_watch_guest_protect((void *)gp(ro), HOSTP, PROT_READ) == 0);
   CHECK(nps5_kyty_watch_set(ro, TP, NPS5_KW_ACCESS) == 0 && actual_prot(ro) == PROT_NONE);
   nps5_kyty_watch_forget(ro, HOSTP);
+  nps5_kyty_watch_forget(ro, HOSTP); // dropped again: the note keeps the guest's read-only protection
   CHECK(nps5_kyty_watch_fault_ctx(NULL, g_bias + ro + 16, 1) == 0 && st_repaired == 0 && (st_gbyte & 3) == PROT_READ);
   CHECK(nps5_kyty_watch_fault_ctx(NULL, g_bias + ro + 16, 0) == 1 && st_repaired == 1); // its load is allowed: repaired
   CHECK(actual_prot(ro) == PROT_READ && nps5_kyty_watch_host_prot(ro) == PROT_READ); // the guest's protection, recorded
@@ -411,6 +415,39 @@ static void t_stale_after_forget(void) {
   *gp(at) = 0x45; // no fault at all
   CHECK(g_sigs == sig0 && st_calls == 0 && stats().stale_faults == 0);
   CHECK(mprotect((void *)gp(page), 5 * HOSTP, PROT_READ | PROT_WRITE) == 0);
+
+  // (e) the other way to the same state: a disarm whose host protection call fails (the table is already open).
+  init();
+  CHECK(nps5_kyty_watch_set(page, TP, NPS5_KW_WRITE) == 0 && actual_prot(page) == PROT_READ);
+  atomic_store(&p_fail, 1);
+  CHECK(nps5_kyty_watch_set(page, TP, NPS5_KW_NONE) == -1 && p_fail == 0);
+  CHECK(nps5_kyty_watch_get(page) == NPS5_KW_NONE && actual_prot(page) == PROT_READ && stats().protect_failed == 1);
+  CHECK(nps5_kyty_watch_host_prot(page) == (PROT_READ | PROT_WRITE)); // the guest record reads as before
+  CHECK(nps5_kyty_watch_fault_ctx(NULL, g_bias + at, 1) == 0);        // default: the crash
+  init_repair(NPS5_KW_REPAIR_FAULT);
+  CHECK(nps5_kyty_watch_set(page, TP, NPS5_KW_WRITE) == 0);
+  atomic_store(&p_fail, 1);
+  CHECK(nps5_kyty_watch_set(page, TP, NPS5_KW_NONE) == -1);
+  sig0 = g_sigs; f0 = o_faults;
+  *gp(at) = 0x46; // repaired and retried
+  CHECK(g_sigs - sig0 == 1 && o_faults == f0 && *gp(at) == 0x46 && st_repaired == 1 && (st_gbyte & 0xC0) == 0xC0);
+  CHECK(actual_prot(page) == (PROT_READ | PROT_WRITE) && stats().stale_repaired == 1);
+  //   a failed call on a page the guest made read-only keeps that protection in the note: its store stays a crash
+  CHECK(nps5_kyty_watch_guest_protect((void *)gp(ro), HOSTP, PROT_READ) == 0);
+  CHECK(nps5_kyty_watch_set(ro, TP, NPS5_KW_ACCESS) == 0 && actual_prot(ro) == PROT_NONE);
+  atomic_store(&p_fail, 1);
+  CHECK(nps5_kyty_watch_set(ro, TP, NPS5_KW_NONE) == -1 && actual_prot(ro) == PROT_NONE);
+  const int calls0 = st_calls;
+  CHECK(nps5_kyty_watch_fault_ctx(NULL, g_bias + ro + 16, 1) == 0 && st_calls == calls0); // the guest's own protection: not even asked
+  CHECK(nps5_kyty_watch_fault_ctx(NULL, g_bias + ro + 16, 0) == 1 && st_repaired == 1 && actual_prot(ro) == PROT_READ);
+  //   a guest protection set successfully ends the note
+  CHECK(nps5_kyty_watch_set(page + HOSTP, TP, NPS5_KW_WRITE) == 0);
+  atomic_store(&p_fail, 1);
+  CHECK(nps5_kyty_watch_set(page + HOSTP, TP, NPS5_KW_NONE) == -1);
+  CHECK(nps5_kyty_watch_guest_protect((void *)gp(page + HOSTP), HOSTP, PROT_READ | PROT_WRITE) == 0 && actual_prot(page + HOSTP) == (PROT_READ | PROT_WRITE));
+  CHECK(mprotect((void *)gp(page + HOSTP), HOSTP, PROT_READ) == 0);
+  CHECK(nps5_kyty_watch_fault_ctx(NULL, g_bias + page + HOSTP, 1) == 0);
+  CHECK(mprotect((void *)gp(page), 5 * HOSTP, PROT_READ | PROT_WRITE) == 0 && p_fail == 0);
 }
 
 // 9. Fuzz against a model: random set / guest_protect / forget; after every step the kernel's protection of every

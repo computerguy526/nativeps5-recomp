@@ -614,7 +614,8 @@ static void on_declined(void *uctx, uint64_t guest, int is_write) {
 
 // NPS5_KYTY_WATCH_REPAIR=<bits> (default 0; ryoverlap 2026-12-09): see Nps5KytyWatchConfig.repair. 1 = a guest access
 // that faults on a page the watch table does not arm, while the kernel forbids it and the guest allows it, gets the
-// table's protection when the page lost a watch to forget while armed (else it stays the crash it was); every such
+// table's protection when the page is noted stale (a watch dropped by forget while armed, or a failed host protection
+// call; else it stays the crash it was); every such
 // fault is printed (first 16, from the signal handler: diagnosis). 2 = forget re-applies the guest protection of the
 // pages it drops while armed. 3 = both.
 static _Atomic int g_stale_log_left = 16;
@@ -629,7 +630,8 @@ static void on_stale(uint64_t guest, int is_write, unsigned gbyte, unsigned wbyt
   pthread_getname_np(pthread_self(), name, sizeof name);
   fprintf(stderr, "[kyty-seam] stale protection: %s of guest 0x%llx on a page the watch table leaves open (watch 0x%02x, guest record 0x%02x%s, "
           "kernel prot %d, %s) on %s thread '%s': %s\n", is_write ? "store" : "load", (unsigned long long)guest, wbyte, gbyte,
-          (gbyte & 0x40) ? " = dropped by forget while armed" : "", kernel_prot, mapped ? "live guest mapping" : "not a live guest mapping",
+          (gbyte & 0x40) ? ((gbyte & 0x80) ? " = a host protection call failed" : " = dropped by forget while armed") : "", kernel_prot,
+          mapped ? "live guest mapping" : "not a live guest mapping",
           recomp_get_current_ctx() ? "guest" : "library/host", name, repaired ? "repaired, retried" : "not repaired (crash report follows)");
 }
 
@@ -653,10 +655,12 @@ static void print_stats(const char *when, const Nps5KytyWatchStats *p, uint64_t 
     if (c) KLOG("watch %s:   %-28s %6llu calls, %8.1f us avg, %8.2f ms total", when, kind[i], (unsigned long long)c, (double)ns / 1000.0 / (double)c, (double)ns / 1e6);
   }
   if (seconds > 0 && faults) KLOG("watch %s: %.0f faults/s, %.1f ms/s inside handle_fault", when, (double)faults / seconds, (double)ons / 1e6 / seconds);
-  if (s.forget_armed != p->forget_armed || s.stale_faults != p->stale_faults)
-    KLOG("watch %s: %llu host pages dropped while armed (%llu protections restored at the drop), %llu stale-protection faults (%llu repaired)", when,
+  if (s.forget_armed != p->forget_armed || s.stale_faults != p->stale_faults || s.protect_failed != p->protect_failed)
+    KLOG("watch %s: %llu host pages dropped while armed (%llu protections restored at the drop), %llu host protection calls failed, "
+         "%llu stale-protection faults (%llu repaired)", when,
          (unsigned long long)(s.forget_armed - p->forget_armed), (unsigned long long)(s.forget_restored - p->forget_restored),
-         (unsigned long long)(s.stale_faults - p->stale_faults), (unsigned long long)(s.stale_repaired - p->stale_repaired));
+         (unsigned long long)(s.protect_failed - p->protect_failed), (unsigned long long)(s.stale_faults - p->stale_faults),
+         (unsigned long long)(s.stale_repaired - p->stale_repaired));
 }
 
 // NPS5_KYTY_STATS=<n> with n > 1: a line every n seconds with the numbers of that interval (a run that ends by a signal

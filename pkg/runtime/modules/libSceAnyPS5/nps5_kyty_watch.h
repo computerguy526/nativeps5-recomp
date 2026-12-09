@@ -61,13 +61,14 @@ typedef struct Nps5KytyWatchConfig {
   // livelock: without it the guard trips after 20,000 such faults (~80 s) and the run ends in a SIGBUS report.
   int progress_verdict;
   // repair (NPS5_KYTY_WATCH_REPAIR=<bits>, default 0 = the behaviour before it; ryoverlap 2026-12-09, one SIGBUS in 107 s):
-  // a host page the table no longer arms can keep the protection of a watch that nps5_kyty_watch_forget dropped (forget
-  // leaves the host protection to its caller, but a guest protection change that drops a GPU range keeps the pages): the
-  // guest's next store into it is a fault nobody claims (crash report "guest mapping", raced_disarm found the page
-  // unarmed, the kernel still forbidding the store, the guest allowing it).
-  //   NPS5_KW_REPAIR_FAULT: such a fault on a page that forget dropped while armed, inside a live guest mapping (`mapped`,
-  //     if given) and allowed by the guest protection recorded at that forget, gets the protection the table says
-  //     (effective(watch, guest)) and is retried; every such fault (repaired or not) goes to on_stale.
+  // a host page the table no longer arms can keep a watch's protection: (a) nps5_kyty_watch_forget dropped the watch
+  // (forget leaves the host protection to its caller, but a guest protection change that drops a GPU range keeps the
+  // pages), or (b) the host protection call of a disarm failed (the table is updated first; e.g. the kernel short of map
+  // entries under memory pressure). Such pages are noted "stale". The guest's next store into one is a fault nobody claims
+  // (crash report "guest mapping": raced_disarm finds the page unarmed, the kernel forbidding, the guest allowing).
+  //   NPS5_KW_REPAIR_FAULT: such a fault on a page noted stale, inside a live guest mapping (`mapped`, if given) and
+  //     allowed by the guest protection the note carries, gets the protection the table says (effective(watch, guest))
+  //     and is retried; every such fault (repaired or not) goes to on_stale.
   //   NPS5_KW_REPAIR_FORGET: forget re-applies the guest protection to the host pages it drops while armed (closes the
   //     hole where it opens; one host protection call per such page, none for pages that were not armed).
   int repair;
@@ -75,7 +76,8 @@ typedef struct Nps5KytyWatchConfig {
   bool (*mapped)(uint64_t host);
   // Optional diagnostic, called in the signal handler for every fault the table found unarmed while the kernel forbids
   // it and the guest allows it (only with NPS5_KW_REPAIR_FAULT): gbyte = the guest protection byte (bit 7 recorded, bit 6
-  // dropped by forget while armed, bits 0-1 PROT_READ|PROT_WRITE), wbyte = the watch byte, kernel_prot = the host
+  // noted stale: with bit 7 clear dropped by forget while armed, with bit 7 set a failed host protection call; bits 0-1
+  // PROT_READ|PROT_WRITE), wbyte = the watch byte, kernel_prot = the host
   // protection now (-1 unknown), repaired = 1 when the page was opened and the access is retried.
   void (*on_stale)(uint64_t guest, int is_write, unsigned gbyte, unsigned wbyte, int kernel_prot, int repaired, int mapped);
 } Nps5KytyWatchConfig;
@@ -106,7 +108,8 @@ typedef struct Nps5KytyWatchStats {
   uint64_t forget_armed;     // host pages nps5_kyty_watch_forget dropped while a tracker page of theirs was armed
   uint64_t forget_restored;  // of those, host pages whose protection forget re-applied (NPS5_KW_REPAIR_FORGET)
   uint64_t stale_faults;     // faults on an unarmed page the kernel forbids and the guest allows (NPS5_KW_REPAIR_FAULT)
-  uint64_t stale_repaired;   // of those, pages opened and retried (dropped by forget while armed, mapped, guest allows)
+  uint64_t stale_repaired;   // of those, pages opened and retried (noted stale, mapped, guest allows)
+  uint64_t protect_failed;   // host protection calls that failed (their pages are noted stale)
 } Nps5KytyWatchStats;
 
 // 0, or -1 when the state arrays cannot be reserved. Call once before any other function.
