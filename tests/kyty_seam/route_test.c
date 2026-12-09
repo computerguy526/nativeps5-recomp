@@ -59,6 +59,13 @@ uint64_t recomp_vm_alloc_fixed(GuestContext *ctx, uint64_t desired_addr, size_t 
 }
 bool nps5_diag_add_context_resolver(Nps5ContextResolver fn) { t_resolver = fn; t_nresolvers++; return true; }
 void nps5_mem_set_host_access_hooks(const Nps5HostAccessHooks *h) { if (h) { t_access = *h; t_naccess++; } }
+// NPS5_KYTY_WATCH_REPAIR's mapping check (nps5_kyty.c watch_mapped): the whole fake arena is one live mapping.
+void nps5_mem_classify(uint64_t host, Nps5FaultInfo *out) {
+  memset(out, 0, sizeof *out);
+  const bool in = g_nps5_arena.host_len && host >= g_nps5_arena.host_lo && host - g_nps5_arena.host_lo < g_nps5_arena.host_len;
+  out->cls = in ? NPS5_FA_MAPPED : NPS5_FA_NOT_GUEST;
+  out->guest = in ? g_nps5_arena.guest_org + (host - g_nps5_arena.host_lo) : 0;
+}
 void nps5_anyps5_enter(GuestContext *ctx, const char *name) { (void)name; t_ctx = ctx; t_in_call++; }
 void nps5_anyps5_leave(GuestContext *ctx, const char *name) { (void)ctx; (void)name; t_in_call--; }
 GuestContext *nps5_hostcall_ctx(void) { return t_in_call > 0 ? t_ctx : NULL; }
