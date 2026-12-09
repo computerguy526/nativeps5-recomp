@@ -26,9 +26,15 @@ const (
 )
 
 // Decode decodes one 64-bit instruction at the start of b: x86asm.Decode, plus the SSE4A
-// instructions it does not know.
+// instructions it does not know (and, by option, ENDBR64/32 and MONITORX/MWAITX).
 func Decode(b []byte) (x86asm.Inst, error) {
 	if inst, ok := decodeSSE4A(b); ok {
+		return inst, nil
+	}
+	if inst, ok := decodeCET(b); ok { // -cet-nop only (cet.go)
+		return inst, nil
+	}
+	if inst, ok := decodeMwaitx(b); ok { // -mwaitx-pause only (mwaitx.go)
 		return inst, nil
 	}
 	return x86asm.Decode(b, 64)

@@ -10,6 +10,7 @@
 #include "ps4_ajm.h"
 #include "nps5_thunk.h"
 #include <pthread.h>
+#include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
@@ -17,16 +18,29 @@
 #include <unistd.h>
 #include <sys/time.h>
 #include <stdbool.h>
+#include <math.h>
 
 #include "libatrac9.h"
 
 #define MINIMP3_IMPLEMENTATION
 #include "minimp3.h"
 
+#define AJM_CODEC_LIMIT 32 // registered_codecs slots: ids below AJM_CODEC_MAX plus Opus (24)
 #define MAX_AJM_CONTEXTS 16
 #define MAX_AJM_INSTANCES 128
 #define MAX_AJM_BATCHES 256
 #define INSTANCE_ID_MASK 0x3FFF
+
+// Private job kinds of the PS5 builders below, carried in job-flag bits 39..44. On the PS4 those
+// bits are reserved (zero in every job a PS4 title builds), and the chunk records keep flag bits
+// 32..51, so a PS4 batch never reaches the paths these select.
+#define AJM5_PRIV_RESAMPLE_INFO (1ULL << 39) // write Result + SidebandResampleInfo
+#define AJM5_PRIV_ALL_FRAMES    (1ULL << 40) // ATRAC9, Opus (not resampling): decode all that fits
+#define AJM5_PRIV_JOIN_INPUTS   (1ULL << 41) // several input buffers are one bitstream
+#define AJM5_PRIV_SET_GAPLESS   (1ULL << 42) // control input: SidebandGaplessDecode
+#define AJM5_PRIV_GAPLESS_RESET (1ULL << 43) // ... and restart the gapless counters
+#define AJM5_PRIV_SET_RESAMPLE  (1ULL << 44) // control input: float ratio, float change/sample
+#define AJM5_PRIV_KINDS (AJM5_PRIV_RESAMPLE_INFO | AJM5_PRIV_SET_GAPLESS | AJM5_PRIV_SET_RESAMPLE)
 
 #define FOURCC(a,b,c,d) ((uint32_t)(uint8_t)(a) | ((uint32_t)(uint8_t)(b) << 8) | ((uint32_t)(uint8_t)(c) << 16) | ((uint32_t)(uint8_t)(d) << 24))
 
@@ -146,9 +160,32 @@ typedef struct {
     uint32_t mp3_hz;
     uint32_t mp3_bitrate_kbps;
 
+    // Opus state (codec 24, NPS5_AJM_OPUS=1; see ps4_ajm_opus.inc.h)
+    void *opus_dec;
+    float *opus_f;
+    uint32_t opus_ch;
+    uint32_t opus_family;
+    bool opus_layout_pending;
+    int opus_streams;
+    int opus_coupled;
+    uint8_t opus_map[8];
+    uint32_t opus_frames_last;
+    float opus_softclip_mem[8]; // S16 soft clip memory, one per output channel
+
     // Common PCM intermediate buffer (one decoded frame)
     uint8_t *pcm_buffer;
     size_t pcm_buffer_cap;
+
+    // PS5 resampler (sceAjmBatchJobSetResampleParametersEx), applied after gapless trimming.
+    // Held decoded frames, interleaved; frame 0 is a repeated lead-in, rs_pos indexes them.
+    bool rs_set;      // ratio/change were set (unset reads as ratio 1.0, change 0)
+    float rs_ratio;   // input frames per output frame
+    float rs_change;  // added to rs_ratio after every output frame
+    double rs_pos;
+    double *rs_frames;
+    size_t rs_nframes;
+    size_t rs_cap;    // doubles
+    uint32_t rs_channels;
 
     PS4AjmInstanceStats stats; // see ps4_ajm.h
 } AjmInstance;
@@ -160,6 +197,9 @@ typedef struct {
     uint64_t flags;
     void *input_buf;
     size_t input_size;
+    void *input_bufs[MAX_AJM_OUTPUT_BUFS];   // every input run buffer, in order (input_buf = [0])
+    size_t input_sizes[MAX_AJM_OUTPUT_BUFS];
+    uint32_t num_inputs;
     void *output_bufs[MAX_AJM_OUTPUT_BUFS];
     size_t output_sizes[MAX_AJM_OUTPUT_BUFS];
     uint32_t num_outputs;
@@ -196,7 +236,7 @@ typedef struct AjmBatch {
 typedef struct {
     bool in_use;
     uint32_t id;
-    bool registered_codecs[AJM_CODEC_MAX + 1];
+    bool registered_codecs[AJM_CODEC_LIMIT];
 
     pthread_t worker_thread;
     pthread_mutex_t queue_mutex;
@@ -339,6 +379,113 @@ static size_t ajm_out_write(AjmOut *o, const uint8_t *src, size_t bytes) {
     return written;
 }
 
+// --- PS5 resampler: 4-point Catmull-Rom over the decoded frames, the ratio moving by rs_change
+// per output frame (port of AnyPS5 libSceAjm.native ResamplerPush/ResamplerProduce, GPL-2.0).
+
+static float ajm_rs_ratio(const AjmInstance *inst) {
+    return inst->rs_set ? inst->rs_ratio : 1.0f;
+}
+
+static bool ajm_rs_active(const AjmInstance *inst) {
+    return (inst->rs_set && (inst->rs_ratio != 1.0f || inst->rs_change != 0.0f)) || inst->rs_nframes > 0;
+}
+
+static uint32_t ajm_rs_held(const AjmInstance *inst) {
+    if (inst->rs_nframes == 0 || inst->rs_pos >= (double)inst->rs_nframes) return 0;
+    return (uint32_t)(inst->rs_nframes - (size_t)inst->rs_pos);
+}
+
+static void ajm_rs_clear(AjmInstance *inst) {
+    inst->rs_nframes = 0;
+    inst->rs_pos = 1.0;
+}
+
+static double ajm_pcm_load(const uint8_t *p, OrbisAjmFormatEncoding fmt) {
+    if (fmt == AJM_FORMAT_S16) { int16_t v; memcpy(&v, p, 2); return v; }
+    if (fmt == AJM_FORMAT_S32) { int32_t v; memcpy(&v, p, 4); return v; }
+    float f; memcpy(&f, p, 4); return f;
+}
+
+static void ajm_pcm_store(double v, uint8_t *p, OrbisAjmFormatEncoding fmt) {
+    if (fmt == AJM_FORMAT_S16) {
+        double r = v < -32768.0 ? -32768.0 : v > 32767.0 ? 32767.0 : v;
+        int16_t s = (int16_t)lrint(r); memcpy(p, &s, 2);
+    } else if (fmt == AJM_FORMAT_S32) {
+        double r = v < -2147483648.0 ? -2147483648.0 : v > 2147483647.0 ? 2147483647.0 : v;
+        int32_t s = (int32_t)llrint(r); memcpy(p, &s, 4);
+    } else {
+        float f = (float)v; memcpy(p, &f, 4);
+    }
+}
+
+// Appends frames of interleaved PCM (the instance's output encoding). The first push of a stream
+// also stores its first frame once more in front, as the left neighbour of position 1.0.
+static bool ajm_rs_push(AjmInstance *inst, const uint8_t *pcm, size_t frames, uint32_t ch) {
+    if (frames == 0 || ch == 0) return true;
+    if (inst->rs_channels != ch) { ajm_rs_clear(inst); inst->rs_channels = ch; }
+    const size_t ss = ajm_sample_size(inst->format);
+    const bool lead = inst->rs_nframes == 0;
+    const size_t need = (inst->rs_nframes + frames + (lead ? 1 : 0)) * ch;
+    if (need > inst->rs_cap) {
+        size_t ncap = inst->rs_cap ? inst->rs_cap : 4096;
+        while (ncap < need) ncap *= 2;
+        double *p = (double *)realloc(inst->rs_frames, ncap * sizeof(double));
+        if (!p) return false;
+        inst->rs_frames = p;
+        inst->rs_cap = ncap;
+    }
+    double *dst = inst->rs_frames + inst->rs_nframes * ch;
+    if (lead) {
+        for (uint32_t c = 0; c < ch; c++) dst[c] = ajm_pcm_load(pcm + (size_t)c * ss, inst->format);
+        dst += ch;
+        inst->rs_nframes = 1;
+        inst->rs_pos = 1.0;
+    }
+    for (size_t i = 0; i < frames * ch; i++) dst[i] = ajm_pcm_load(pcm + i * ss, inst->format);
+    inst->rs_nframes += frames;
+    return true;
+}
+
+static double ajm_catmull_rom(double p0, double p1, double p2, double p3, double t) {
+    return p1 + 0.5 * t * (p2 - p0 + t * (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3 + t * (3.0 * (p1 - p2) + p3 - p0)));
+}
+
+// Writes resampled frames while a whole frame fits in out and two frames of look-ahead exist,
+// then drops the held frames no later output can need. Returns the frames written.
+static size_t ajm_rs_produce(AjmInstance *inst, AjmOut *out, uint32_t ch) {
+    if (inst->rs_nframes == 0 || ch == 0 || ch != inst->rs_channels || ch > 16) return 0;
+    const size_t ss = ajm_sample_size(inst->format);
+    const size_t fb = (size_t)ch * ss;
+    const size_t avail = inst->rs_nframes;
+    const double *f = inst->rs_frames;
+    uint8_t frame[16 * 4];
+    size_t produced = 0;
+    while (ajm_out_remaining(out) >= fb) {
+        if (avail <= 2 || inst->rs_pos >= (double)(avail - 2)) break;
+        const size_t idx = (size_t)inst->rs_pos;
+        const double t = inst->rs_pos - (double)idx;
+        for (uint32_t c = 0; c < ch; c++) {
+            double v = ajm_catmull_rom(f[(idx - 1) * ch + c], f[idx * ch + c], f[(idx + 1) * ch + c],
+                                       f[(idx + 2) * ch + c], t);
+            ajm_pcm_store(v, frame + (size_t)c * ss, inst->format);
+        }
+        ajm_out_write(out, frame, fb);
+        produced++;
+        inst->rs_pos += ajm_rs_ratio(inst);
+        if (inst->rs_change != 0.0f) {
+            float r = inst->rs_ratio + inst->rs_change;
+            inst->rs_ratio = r < 0.0f ? 0.0f : r;
+        }
+    }
+    const size_t index = inst->rs_pos >= (double)avail ? avail : (size_t)inst->rs_pos;
+    if (index > 1) {
+        memmove(inst->rs_frames, inst->rs_frames + (index - 1) * ch, (avail - (index - 1)) * ch * sizeof(double));
+        inst->rs_nframes -= index - 1;
+        inst->rs_pos -= (double)(index - 1);
+    }
+    return produced;
+}
+
 // --- ATRAC9 helpers ---
 static bool at9_init(AjmInstance *inst, const uint8_t *cfg) {
     memcpy(inst->at9_config, cfg, 4);
@@ -415,9 +562,18 @@ static bool at9_parse_riff(AjmInstance *inst, uint8_t **pin, size_t *prem) {
     return true;
 }
 
+static inline bool ajm_gapless_end(const AjmInstance *inst);
+#include "ps4_ajm_opus.inc.h"
+
+// Codec ids the module accepts: those below AJM_CODEC_MAX, plus Opus when NPS5_AJM_OPUS=1.
+static bool ajm_codec_ok(uint32_t codec) {
+    return codec < AJM_CODEC_MAX || (codec == AJM_CODEC_OPUS_DEC && ps4_ajm_opus_enabled());
+}
+
 static void ajm_instance_reset(AjmInstance *inst) {
     inst->total_samples = 0;
     memset(&inst->gapless, 0, sizeof(inst->gapless));
+    ajm_rs_clear(inst);
     if (inst->codec_type == AJM_CODEC_AT9_DEC) {
         if (inst->is_initialized) {
             uint8_t cfg[4];
@@ -427,6 +583,8 @@ static void ajm_instance_reset(AjmInstance *inst) {
     } else if (inst->codec_type == AJM_CODEC_MP3_DEC) {
         mp3dec_init(&inst->mp3d);
         inst->mp3_inited = true;
+    } else if ((uint32_t)inst->codec_type == AJM_CODEC_OPUS_DEC) {
+        ajm_opus_reset(inst);
     }
 }
 
@@ -622,6 +780,87 @@ static int32_t mp3_decode(AjmInstance *inst, uint8_t **pin, size_t *prem, AjmOut
         }                                                 \
     } while (0)
 
+static uint32_t ajm_out_channels(const AjmInstance *inst) {
+    if ((uint32_t)inst->codec_type == AJM_CODEC_OPUS_DEC) return inst->opus_ch;
+    return inst->codec_type == AJM_CODEC_AT9_DEC ? (uint32_t)inst->at9_info.channels : inst->mp3_channels;
+}
+
+// A run job of an instance that resamples: held frames go out first, then the codec decodes into
+// a scratch buffer about ratio times the free output (at least one codec frame), and those frames
+// are pushed and resampled into the job's outputs. Frames that do not fit stay held for the next
+// job (sceAjmBatchJobGetResampleInfo reports how many).
+static int32_t ajm_rs_decode(AjmInstance *inst, AjmParsedJob *job, uint8_t **pin, size_t *prem, AjmOut *out,
+                             uint32_t run_flags, bool has_mframe, uint32_t *frames_out,
+                             int32_t *internal_result) {
+    (void)job;
+    const size_t ss = ajm_sample_size(inst->format);
+    *frames_out = 0;
+    uint32_t ch = ajm_out_channels(inst);
+    if (ch) ajm_rs_produce(inst, out, ch);
+    const uint32_t ch_room = ch ? ch : 2;
+    if (ajm_out_remaining(out) < (size_t)ch_room * ss) return 0;
+    const size_t room = ajm_out_remaining(out) / ((size_t)ch_room * ss);
+    const float r0 = ajm_rs_ratio(inst);
+    const float r1 = r0 + inst->rs_change * (float)room;
+    const double rmax = r0 > r1 ? r0 : (r1 > 0.0f ? r1 : 0.0f);
+    size_t want = (size_t)ceil((double)room * rmax) + 3;
+    size_t frame_min = inst->codec_type == AJM_CODEC_AT9_DEC ? (size_t)inst->at9_info.frameSamples
+                       : (uint32_t)inst->codec_type == AJM_CODEC_OPUS_DEC ? 5760 : 1152;
+    if (frame_min == 0) frame_min = 1152;
+    if (want < frame_min) want = frame_min;
+    if (want > ((size_t)1 << 20)) want = (size_t)1 << 20;
+    const size_t bytes = want * (inst->codec_type == AJM_CODEC_MP3_DEC ? 2 : ch_room) * ss;
+    uint8_t *scratch = (uint8_t *)malloc(bytes);
+    if (!scratch) return ORBIS_AJM_RESULT_FATAL;
+    AjmParsedJob tmp;
+    memset(&tmp, 0, sizeof(tmp));
+    tmp.output_bufs[0] = scratch;
+    tmp.output_sizes[0] = bytes;
+    tmp.num_outputs = 1;
+    AjmOut sout = { .job = &tmp, .idx = 0, .off = 0 };
+    int32_t result = 0;
+    if (inst->codec_type == AJM_CODEC_AT9_DEC) {
+        result = at9_decode(inst, &tmp, pin, prem, &sout, run_flags, has_mframe, frames_out, internal_result);
+    } else if (inst->codec_type == AJM_CODEC_MP3_DEC) {
+        result = mp3_decode(inst, pin, prem, &sout, run_flags, has_mframe, frames_out);
+    } else if ((uint32_t)inst->codec_type == AJM_CODEC_OPUS_DEC) {
+        result = opus_decode_run(inst, pin, prem, &sout, run_flags, has_mframe, frames_out, internal_result);
+    }
+    ch = ajm_out_channels(inst);
+    if (ch) {
+        const size_t got = (bytes - ajm_out_remaining(&sout)) / ((size_t)ch * ss);
+        if (!ajm_rs_push(inst, scratch, got, ch)) result |= ORBIS_AJM_RESULT_FATAL;
+        ajm_rs_produce(inst, out, ch);
+    }
+    free(scratch);
+    // Room in the scratch buffer is not room in the job's output: that is not reported.
+    return result & ~ORBIS_AJM_RESULT_NOT_ENOUGH_ROOM;
+}
+
+// sceAjmBatchJobSetGaplessDecode: reset restarts the counters (nothing decoded, nothing skipped);
+// otherwise the new total / skip apply to what this segment already produced and skipped.
+static void ajm5_set_gapless(AjmInstance *inst, const OrbisAjmSidebandGaplessDecode *p, bool reset) {
+    AjmGapless *g = &inst->gapless;
+    if (reset) {
+        g->init.total_samples = p->total_samples;
+        g->init.skip_samples = p->skip_samples;
+        g->init.skipped_samples = 0;
+        g->current = g->init;
+        inst->total_samples = 0;
+        return;
+    }
+    uint64_t produced = g->init.total_samples != 0
+                            ? (uint64_t)(g->init.total_samples - g->current.total_samples)
+                            : inst->total_samples;
+    uint32_t skipped = g->init.skip_samples >= g->current.skip_samples
+                           ? (uint32_t)(g->init.skip_samples - g->current.skip_samples) : 0;
+    g->init.total_samples = p->total_samples;
+    g->current.total_samples = (uint64_t)p->total_samples > produced
+                                   ? (uint32_t)((uint64_t)p->total_samples - produced) : 0;
+    g->init.skip_samples = p->skip_samples;
+    g->current.skip_samples = p->skip_samples > skipped ? (uint16_t)(p->skip_samples - skipped) : 0;
+}
+
 // Runs one job. Returns 0, or the ORBIS_AJM_ERROR_* code for a job the engine could not run at
 // all (decode problems are not errors here: they are reported in the job's result sideband).
 static int32_t process_single_job(AjmParsedJob *job) {
@@ -678,6 +917,38 @@ static int32_t process_single_job(AjmParsedJob *job) {
     uint32_t frames_run = 0;
     uint64_t samples_run = 0;
 
+    // PS5 builder settings jobs (SetGaplessDecode / SetResampleParametersEx / GetResampleInfo):
+    // their parameters were copied into the batch, their sideband is Result [+ ResampleInfo].
+    if (job->flags & AJM5_PRIV_KINDS) {
+        const uint8_t *pin = (const uint8_t *)job->control_in_buf;
+        const size_t pn = pin ? job->control_in_size : 0;
+        if (job->flags & AJM5_PRIV_SET_GAPLESS) {
+            OrbisAjmSidebandGaplessDecode gp;
+            memset(&gp, 0, sizeof(gp));
+            if (pn >= sizeof(gp)) memcpy(&gp, pin, sizeof(gp));
+            ajm5_set_gapless(inst, &gp, (job->flags & AJM5_PRIV_GAPLESS_RESET) != 0);
+        }
+        if (job->flags & AJM5_PRIV_SET_RESAMPLE) {
+            float prm[2] = { 1.0f, 0.0f };
+            if (pn >= sizeof(prm)) memcpy(prm, pin, sizeof(prm));
+            inst->rs_set = true;
+            inst->rs_ratio = prm[0];
+            inst->rs_change = prm[1];
+        }
+        if ((job->flags & AJM5_PRIV_RESAMPLE_INFO) && sb_cur &&
+            sb_cur + sizeof(OrbisAjmSidebandResampleInfo) <= sb_end) {
+            OrbisAjmSidebandResampleInfo ri;
+            memset(&ri, 0, sizeof(ri));
+            ri.ratio = ajm_rs_ratio(inst);
+            ri.held_samples = (int32_t)ajm_rs_held(inst);
+            memcpy(sb_cur, &ri, sizeof(ri));
+        }
+        inst->stats.jobs++;
+        pthread_mutex_unlock(&g_ajm_lock);
+        if (p_result) memset(p_result, 0, sizeof(*p_result));
+        return 0;
+    }
+
     // Control flags
     if (control_flags & AJM_CONTROL_RESET) {
         ajm_instance_reset(inst);
@@ -714,40 +985,92 @@ static int32_t process_single_job(AjmParsedJob *job) {
                 mp3dec_init(&inst->mp3d);
                 inst->mp3_inited = true;
                 inst->is_initialized = true;
+            } else if ((uint32_t)inst->codec_type == AJM_CODEC_OPUS_DEC) {
+                size_t used = 0;
+                result_code |= ajm_opus_initialize(inst, in_cur, rem, &used);
+                in_cur += used;
+                rem = 0;
             }
             in_cur += rem < 8 ? rem : 8;
         }
     }
 
-    // Run data
-    if (job->input_buf && job->input_size > 0 && job->num_outputs > 0) {
-        uint8_t *in_data = (uint8_t *)job->input_buf;
-        size_t in_rem = job->input_size;
+    // Run data. A PS5 split decode hands its input buffers in as one bitstream.
+    uint8_t *run_in = (uint8_t *)job->input_buf;
+    size_t run_in_size = job->input_size;
+    uint8_t *joined = NULL;
+    if ((job->flags & AJM5_PRIV_JOIN_INPUTS) && job->num_inputs > 1) {
+        size_t total = 0;
+        for (uint32_t i = 0; i < job->num_inputs; i++) total += job->input_sizes[i];
+        joined = (uint8_t *)malloc(total);
+        if (joined) {
+            size_t at = 0;
+            for (uint32_t i = 0; i < job->num_inputs; i++) {
+                memcpy(joined + at, job->input_bufs[i], job->input_sizes[i]);
+                at += job->input_sizes[i];
+            }
+            run_in = joined;
+            run_in_size = total;
+        } else {
+            result_code |= ORBIS_AJM_RESULT_FATAL;
+        }
+    }
+    if (run_in && run_in_size > 0 && job->num_outputs > 0) {
+        uint8_t *in_data = run_in;
+        size_t in_rem = run_in_size;
         AjmOut out = { .job = job, .idx = 0, .off = 0 };
         size_t out_total = ajm_out_remaining(&out);
         uint32_t frames = 0;
+        uint32_t dec_flags = run_flags;
+        bool mframe_like = p_mframe != NULL;
+        if ((job->flags & AJM5_PRIV_ALL_FRAMES) && inst->codec_type == AJM_CODEC_AT9_DEC) {
+            dec_flags |= AJM_RUN_MULTIPLE_FRAMES;
+            mframe_like = true;
+        }
+        // A PS5 builder job on an Opus instance decodes its whole input, packet after packet, while
+        // the output has room for the next one; a caller may pass several packets and not resubmit
+        // the rest. A resampling instance keeps one packet per job, a PS4 batch job (no private
+        // flag) one packet unless it asks for MULTIPLE_FRAMES. Hand port of AnyPS5 #28046.
+        if ((job->flags & AJM5_PRIV_ALL_FRAMES) && (uint32_t)inst->codec_type == AJM_CODEC_OPUS_DEC &&
+            !ajm_rs_active(inst)) {
+            dec_flags |= AJM_RUN_MULTIPLE_FRAMES;
+            mframe_like = true;
+        }
 
-        if (inst->codec_type == AJM_CODEC_AT9_DEC) {
-            result_code |= at9_decode(inst, job, &in_data, &in_rem, &out, run_flags, p_mframe != NULL,
+        if (ajm_rs_active(inst)) {
+            result_code |= ajm_rs_decode(inst, job, &in_data, &in_rem, &out, dec_flags, mframe_like, &frames,
+                                         &internal_result);
+        } else if (inst->codec_type == AJM_CODEC_AT9_DEC) {
+            result_code |= at9_decode(inst, job, &in_data, &in_rem, &out, dec_flags, mframe_like,
                                       &frames, &internal_result);
         } else if (inst->codec_type == AJM_CODEC_MP3_DEC) {
-            result_code |= mp3_decode(inst, &in_data, &in_rem, &out, run_flags, p_mframe != NULL, &frames);
+            result_code |= mp3_decode(inst, &in_data, &in_rem, &out, dec_flags, mframe_like, &frames);
+        } else if ((uint32_t)inst->codec_type == AJM_CODEC_OPUS_DEC) {
+            if (!g_ajm_opus_logged_framing) { // title-gated: only runs with NPS5_AJM_OPUS=1
+                g_ajm_opus_logged_framing = true;
+                fprintf(stderr, "[AJM] opus first run: %zu input bytes in %u buffer(s), head %02x %02x %02x %02x %02x %02x, "
+                        "flags 0x%llx\n", run_in_size, job->num_inputs, run_in[0], run_in_size > 1 ? run_in[1] : 0,
+                        run_in_size > 2 ? run_in[2] : 0, run_in_size > 3 ? run_in[3] : 0,
+                        run_in_size > 4 ? run_in[4] : 0, run_in_size > 5 ? run_in[5] : 0, (unsigned long long)job->flags);
+            }
+            result_code |= opus_decode_run(inst, &in_data, &in_rem, &out, dec_flags, mframe_like, &frames,
+                                           &internal_result);
         }
 
         if (p_mframe) p_mframe->num_frames = frames;
         const size_t written = out_total - ajm_out_remaining(&out);
         if (p_stream) {
-            p_stream->input_consumed = (int32_t)(job->input_size - in_rem);
+            p_stream->input_consumed = (int32_t)(run_in_size - in_rem);
             p_stream->output_written = (int32_t)written;
             p_stream->total_decoded_samples = inst->total_samples;
         }
-        const uint32_t out_ch = inst->codec_type == AJM_CODEC_AT9_DEC ? (uint32_t)inst->at9_info.channels
-                                                                       : inst->mp3_channels;
+        const uint32_t out_ch = ajm_out_channels(inst);
         frames_run = frames;
         if (out_ch > 0) samples_run = written / (out_ch * ajm_sample_size(inst->format));
     } else if (p_stream) {
         p_stream->total_decoded_samples = inst->total_samples;
     }
+    free(joined);
 
     if (p_format) {
         memset(p_format, 0, sizeof(*p_format));
@@ -759,6 +1082,11 @@ static int32_t process_single_job(AjmParsedJob *job) {
             p_format->sample_encoding = inst->format;
             uint64_t denom = (uint64_t)ci->framesInSuperframe * (uint64_t)ci->frameSamples;
             p_format->bitrate = denom ? (uint32_t)(((uint64_t)ci->samplingRate * ci->superframeSize * 8) / denom) : 0;
+        } else if ((uint32_t)inst->codec_type == AJM_CODEC_OPUS_DEC && inst->is_initialized) {
+            p_format->num_channels = inst->opus_ch;
+            p_format->channel_mask = ajm_channel_mask(inst->opus_ch);
+            p_format->sample_freq = 48000;
+            p_format->sample_encoding = inst->format;
         } else if (inst->codec_type == AJM_CODEC_MP3_DEC) {
             p_format->num_channels = inst->mp3_channels;
             p_format->channel_mask = ajm_channel_mask(inst->mp3_channels);
@@ -771,7 +1099,10 @@ static int32_t process_single_job(AjmParsedJob *job) {
         *p_gapless = inst->gapless.current;
     }
     if (p_codec_info) {
-        if (inst->codec_type == AJM_CODEC_AT9_DEC) {
+        if ((uint32_t)inst->codec_type == AJM_CODEC_OPUS_DEC) {
+            if (codec_info_room >= 4) memcpy(p_codec_info, &inst->opus_frames_last, 4);
+            else truncated = true;
+        } else if (inst->codec_type == AJM_CODEC_AT9_DEC) {
             if (codec_info_room >= sizeof(OrbisAjmSidebandDecAt9CodecInfo)) {
                 OrbisAjmSidebandDecAt9CodecInfo info;
                 info.super_frame_size = (uint32_t)inst->at9_info.superframeSize;
@@ -854,10 +1185,31 @@ static void *ajm_worker_thread(void *arg) {
     return NULL;
 }
 
+// sceAjmInitialize(int64 reserved, uint32 *context). A nonzero first argument is refused with
+// INVALID_PARAMETER (PS4 behaviour, as shadPS4), and that stays the default. Some PS5 titles pass a
+// nonzero value there and treat the refusal as "no AJM", so their sound engine never starts (no
+// codec registered, no decode job, no audio output). NPS5_AJM_INIT_ANY_RESERVED=1 (title profile
+// switch, default off) accepts any value, as AnyPS5 (libSceAjm.native sceAjmInitialize) and rps5e
+// (audio/ajm cb_initialize) do: both ignore the argument. One stderr line names a refused value.
+static bool ajm_init_any_reserved(void) {
+    const char *e = getenv("NPS5_AJM_INIT_ANY_RESERVED");
+    return e && e[0] == '1' && e[1] == '\0';
+}
+
 void shim_sceAjmInitialize(GuestContext *ctx) {
     uint64_t reserved = ctx->rdi;
     uint64_t out_context_gaddr = ctx->rsi;
 
+    if (reserved != 0) {
+        static _Atomic int logged;
+        const bool accept = ajm_init_any_reserved();
+        if (atomic_exchange(&logged, 1) == 0) {
+            fprintf(stderr, "[AJM] sceAjmInitialize: first argument 0x%llx %s\n", (unsigned long long)reserved,
+                    accept ? "accepted (NPS5_AJM_INIT_ANY_RESERVED=1)"
+                           : "refused with INVALID_PARAMETER (NPS5_AJM_INIT_ANY_RESERVED=1 accepts it)");
+        }
+        if (accept) reserved = 0;
+    }
     if (reserved != 0 || out_context_gaddr == 0) {
         ctx->rax = ORBIS_AJM_ERROR_INVALID_PARAMETER;
         SHIM_RETURN();
@@ -929,7 +1281,7 @@ void shim_sceAjmModuleRegister(GuestContext *ctx) {
     uint32_t codec_type = (uint32_t)ctx->rsi;
     uint64_t reserved = ctx->rdx;
 
-    if (reserved != 0 || codec_type >= AJM_CODEC_MAX) {
+    if (reserved != 0 || !ajm_codec_ok(codec_type)) {
         ctx->rax = ORBIS_AJM_ERROR_INVALID_PARAMETER;
         SHIM_RETURN();
     }
@@ -962,7 +1314,7 @@ void shim_sceAjmModuleUnregister(GuestContext *ctx) {
     uint32_t context_id = (uint32_t)ctx->rdi;
     uint32_t codec_type = (uint32_t)ctx->rsi;
 
-    if (codec_type >= AJM_CODEC_MAX) {
+    if (!ajm_codec_ok(codec_type)) {
         ctx->rax = ORBIS_AJM_ERROR_INVALID_PARAMETER;
         SHIM_RETURN();
     }
@@ -987,7 +1339,7 @@ void shim_sceAjmInstanceCreate(GuestContext *ctx) {
     uint64_t flags = ctx->rdx;
     uint64_t out_instance_gaddr = ctx->rcx;
 
-    if (codec_type >= AJM_CODEC_MAX || out_instance_gaddr == 0) {
+    if (!ajm_codec_ok(codec_type) || out_instance_gaddr == 0) {
         ctx->rax = ORBIS_AJM_ERROR_INVALID_PARAMETER;
         SHIM_RETURN();
     }
@@ -1035,6 +1387,7 @@ void shim_sceAjmInstanceCreate(GuestContext *ctx) {
     inst->channels = (uint32_t)((flags >> 3) & 0xF);
     inst->flags = flags;
     inst->codec_flags = (uint32_t)((flags >> 32) & 0x0FFFFFFF);
+    inst->opus_ch = 0;
 
     if (inst->codec_type == AJM_CODEC_AT9_DEC) {
         inst->at9_handle = Atrac9GetHandle();
@@ -1076,6 +1429,11 @@ void shim_sceAjmInstanceDestroy(GuestContext *ctx) {
         free(inst->pcm_buffer);
         inst->pcm_buffer = NULL;
     }
+    free(inst->rs_frames);
+    inst->rs_frames = NULL;
+    ajm_opus_close(inst);
+    free(inst->opus_f);
+    inst->opus_f = NULL;
     inst->in_use = false;
     pthread_mutex_unlock(&g_ajm_lock);
 
@@ -1454,6 +1812,11 @@ static uint64_t ajm_batch_start(GuestContext *ctx, uint32_t context_id, uint64_t
                         pj->input_buf = buf->p_address;
                         pj->input_size = buf->size;
                     }
+                    if (buf && buf->p_address && buf->size > 0 && pj->num_inputs < MAX_AJM_OUTPUT_BUFS) {
+                        pj->input_bufs[pj->num_inputs] = buf->p_address;
+                        pj->input_sizes[pj->num_inputs] = buf->size;
+                        pj->num_inputs++;
+                    }
                 } else if (sub_ident == AjmIdentOutputRunBuf) {
                     AjmChunkBuffer *buf = (AjmChunkBuffer *)stream_consume(&sub, sizeof(AjmChunkBuffer));
                     if (buf && buf->p_address && buf->size > 0 && pj->num_outputs < MAX_AJM_OUTPUT_BUFS) {
@@ -1778,40 +2141,94 @@ void shim_sceAjmStrError(GuestContext *ctx) {
 #define AJM5_CONTROL_RESET_FLAGS ((uint64_t)AJM_CONTROL_RESET << 13)
 #define AJM5_CONTROL_INIT_FLAGS ((uint64_t)AJM_CONTROL_INITIALIZE << 13)
 #define AJM5_DECODE_FLAGS ((uint64_t)AJM_SIDEBAND_STREAM << 45)
+#define AJM5_RESULT_SIZE 8                 // SidebandResult
+#define AJM5_DECODE_SIDEBAND_SIZE (8 + 16) // SidebandResult + SidebandStream
+#define AJM5_MAX_INLINE 256
 
-// Appends one job to the batch described by info (guest address). run != 0: a run job (decode),
-// otherwise a control job. Returns 0 or an ORBIS_AJM_ERROR_*.
-static uint64_t ajm5_append_job(GuestContext *ctx, uint64_t info_gaddr, uint32_t instance, int run,
-                                uint64_t flags, uint64_t in_gaddr, uint64_t in_size,
-                                uint64_t out_gaddr, uint64_t out_size, uint64_t sb_gaddr,
-                                uint64_t sb_size) {
+// NPS5_AJM5_STRICT=1 (default off; title profile switch): sceAjmBatchJobDecode writes its whole
+// 24-byte Result + Stream sideband and decodes every ATRAC9 frame / Opus packet that fits, as the
+// PS5 library does (default: 16 bytes, one frame, the behaviour titles were validated with), and
+// sceAjmBatchJobInitialize copies its codec parameters into the batch at build time.
+static bool ajm5_strict(void) {
+    const char *v = getenv("NPS5_AJM5_STRICT");
+    return v && v[0] == '1';
+}
+
+// The four builders below were unbound imports before 2026-12. A title that runs with
+// NPS5_UNRESOLVED_RET0=1 was validated with them answering 0 and appending nothing; it keeps that
+// unless NPS5_HLE2612=1 opts it in. Every other title (unbound = abort) gets the builders.
+static bool ajm5_legacy_ret0(void) {
+    const char *on = getenv("NPS5_HLE2612");
+    if (on && on[0] == '1') return false;
+    const char *r0 = getenv("NPS5_UNRESOLVED_RET0");
+    return r0 && r0[0] == '1';
+}
+#define AJM5_LEGACY_RET0()                         \
+    do {                                           \
+        if (ajm5_legacy_ret0()) {                  \
+            ctx->rax = 0;                          \
+            SHIM_RETURN();                         \
+        }                                          \
+    } while (0)
+
+typedef struct {
+    uint64_t gaddr;
+    uint64_t size;
+} Ajm5Buf; // guest SceAjmBuffer {void *p; size_t size}
+
+// Appends one job to the batch described by info (guest address). run != 0: a run job with the
+// given input and output run buffers; otherwise a control job with ins[0] as its control input.
+// inline_data (copied now, into an inline chunk ahead of the job) replaces ins for a control job:
+// parameters the caller may free or reuse before the batch runs. Returns 0 or an ORBIS_AJM_ERROR_*.
+static uint64_t ajm5_append(GuestContext *ctx, uint64_t info_gaddr, uint32_t instance, int run,
+                            uint64_t flags, const Ajm5Buf *ins, size_t nin, const Ajm5Buf *outs,
+                            size_t nout, const void *inline_data, size_t inline_size,
+                            uint64_t sb_gaddr, uint64_t sb_size) {
     AjmBatchInfo *info = (AjmBatchInfo *)guest_to_host(ctx, info_gaddr);
     if (!info || !info->p_buffer) return ORBIS_AJM_ERROR_INVALID_PARAMETER;
-    size_t need = sizeof(AjmChunkJob) + sizeof(AjmChunkBuffer) + sizeof(AjmChunkFlags) +
-                  (run ? sizeof(AjmChunkBuffer) : 0) + sizeof(AjmChunkBuffer);
+    const size_t inline_room = inline_data ? sizeof(AjmChunkJob) + ((inline_size + 7) & ~(size_t)7) : 0;
+    const size_t need = inline_room + sizeof(AjmChunkJob) + nin * sizeof(AjmChunkBuffer) +
+                        sizeof(AjmChunkFlags) + nout * sizeof(AjmChunkBuffer) + sizeof(AjmChunkBuffer);
     if (info->offset > info->size || need > info->size - info->offset) {
         return ORBIS_AJM_ERROR_JOB_CREATION;
     }
     uint8_t *base = (uint8_t *)guest_to_host(ctx, info->p_buffer);
     if (!base) return ORBIS_AJM_ERROR_INVALID_PARAMETER;
     uint8_t *p = base + info->offset;
+    void *inline_copy = NULL;
+    if (inline_data) {
+        AjmChunkJob *il = (AjmChunkJob *)p;
+        il->header = make_chunk_header(AjmIdentInlineBuf, 0);
+        il->size = (uint32_t)(inline_room - sizeof(AjmChunkJob));
+        inline_copy = p + sizeof(AjmChunkJob);
+        memset(inline_copy, 0, il->size);
+        memcpy(inline_copy, inline_data, inline_size);
+        p += inline_room;
+    }
     AjmChunkJob *job = (AjmChunkJob *)p;
     job->header = make_chunk_header(AjmIdentJob, instance);
     uint8_t *cur = p + sizeof(AjmChunkJob);
-    AjmChunkBuffer *in = (AjmChunkBuffer *)cur;
-    in->header = make_chunk_header(run ? AjmIdentInputRunBuf : AjmIdentInputControlBuf, 0);
-    in->size = (uint32_t)in_size;
-    in->p_address = guest_to_host(ctx, in_gaddr);
-    cur += sizeof(AjmChunkBuffer);
+    for (size_t i = 0; i < nin; i++) {
+        AjmChunkBuffer *in = (AjmChunkBuffer *)cur;
+        in->header = make_chunk_header(run ? AjmIdentInputRunBuf : AjmIdentInputControlBuf, 0);
+        if (!run && inline_copy) {
+            in->size = (uint32_t)inline_size;
+            in->p_address = inline_copy;
+        } else {
+            in->size = (uint32_t)ins[i].size;
+            in->p_address = guest_to_host(ctx, ins[i].gaddr);
+        }
+        cur += sizeof(AjmChunkBuffer);
+    }
     AjmChunkFlags *fl = (AjmChunkFlags *)cur;
     fl->header = make_chunk_header(run ? AjmIdentRunFlags : AjmIdentControlFlags, (uint32_t)(flags >> 32));
     fl->flags_low = (uint32_t)flags;
     cur += sizeof(AjmChunkFlags);
-    if (run) {
+    for (size_t i = 0; run && i < nout; i++) {
         AjmChunkBuffer *out = (AjmChunkBuffer *)cur;
         out->header = make_chunk_header(AjmIdentOutputRunBuf, 0);
-        out->size = (uint32_t)out_size;
-        out->p_address = guest_to_host(ctx, out_gaddr);
+        out->size = (uint32_t)outs[i].size;
+        out->p_address = guest_to_host(ctx, outs[i].gaddr);
         cur += sizeof(AjmChunkBuffer);
     }
     AjmChunkBuffer *sb = (AjmChunkBuffer *)cur;
@@ -1820,8 +2237,18 @@ static uint64_t ajm5_append_job(GuestContext *ctx, uint64_t info_gaddr, uint32_t
     sb->p_address = guest_to_host(ctx, sb_gaddr);
     cur += sizeof(AjmChunkBuffer);
     job->size = (uint32_t)(cur - (p + sizeof(AjmChunkJob)));
-    info->offset += (uint64_t)(cur - p);
+    info->offset = (uint64_t)(cur - base);
     return 0;
+}
+
+// One input / one output (run) or one control input (control) job.
+static uint64_t ajm5_append_job(GuestContext *ctx, uint64_t info_gaddr, uint32_t instance, int run,
+                                uint64_t flags, uint64_t in_gaddr, uint64_t in_size,
+                                uint64_t out_gaddr, uint64_t out_size, uint64_t sb_gaddr,
+                                uint64_t sb_size) {
+    const Ajm5Buf in = { in_gaddr, in_size }, out = { out_gaddr, out_size };
+    return ajm5_append(ctx, info_gaddr, instance, run, flags, &in, 1, &out, run ? 1 : 0, NULL, 0,
+                       sb_gaddr, sb_size);
 }
 
 // int sceAjmBatchInitialize(void *buffer, size_t size, SceAjmBatchInfo *info)
@@ -1840,8 +2267,15 @@ void shim_sceAjmBatchInitialize(GuestContext *ctx) {
 
 // int sceAjmBatchJobInitialize(info, instance, const void *codecParams, size_t size, void *result)
 void shim_sceAjmBatchJobInitialize(GuestContext *ctx) {
-    ctx->rax = ajm5_append_job(ctx, ctx->rdi, (uint32_t)ctx->rsi, 0, AJM5_CONTROL_INIT_FLAGS,
-                               ctx->rdx, ctx->rcx, 0, 0, ctx->r8, 8);
+    const void *prm = guest_to_host(ctx, ctx->rdx);
+    if (ajm5_strict() && prm && ctx->rcx > 0 && ctx->rcx <= AJM5_MAX_INLINE) {
+        const Ajm5Buf none = { 0, 0 };
+        ctx->rax = ajm5_append(ctx, ctx->rdi, (uint32_t)ctx->rsi, 0, AJM5_CONTROL_INIT_FLAGS, &none, 1,
+                               NULL, 0, prm, (size_t)ctx->rcx, ctx->r8, AJM5_RESULT_SIZE);
+    } else {
+        ctx->rax = ajm5_append_job(ctx, ctx->rdi, (uint32_t)ctx->rsi, 0, AJM5_CONTROL_INIT_FLAGS,
+                                   ctx->rdx, ctx->rcx, 0, 0, ctx->r8, 8);
+    }
     SHIM_RETURN();
 }
 
@@ -1856,8 +2290,79 @@ void shim_sceAjmBatchJobClearContext(GuestContext *ctx) {
 //                          void *result)   result is the 7th argument, on the stack
 void shim_sceAjmBatchJobDecode(GuestContext *ctx) {
     uint64_t result = NPS5_GUEST_STACK_ARG(ctx, 0);
-    ctx->rax = ajm5_append_job(ctx, ctx->rdi, (uint32_t)ctx->rsi, 1, AJM5_DECODE_FLAGS, ctx->rdx,
-                               ctx->rcx, ctx->r8, ctx->r9, result, 16);
+    if (ajm5_strict()) {
+        ctx->rax = ajm5_append_job(ctx, ctx->rdi, (uint32_t)ctx->rsi, 1, AJM5_DECODE_FLAGS | AJM5_PRIV_ALL_FRAMES,
+                                   ctx->rdx, ctx->rcx, ctx->r8, ctx->r9, result, AJM5_DECODE_SIDEBAND_SIZE);
+    } else {
+        ctx->rax = ajm5_append_job(ctx, ctx->rdi, (uint32_t)ctx->rsi, 1, AJM5_DECODE_FLAGS, ctx->rdx,
+                                   ctx->rcx, ctx->r8, ctx->r9, result, 16);
+    }
+    SHIM_RETURN();
+}
+
+// int sceAjmBatchJobDecodeSplit(info, instance, const SceAjmBuffer *in, size_t inCount,
+//                               const SceAjmBuffer *out, size_t outCount, void *result)
+// result (7th argument, on the stack) receives Result + Stream (24 bytes). The input buffers are
+// one bitstream (a ring buffer's tail and head); the PCM is spread over the outputs in order.
+void shim_sceAjmBatchJobDecodeSplit(GuestContext *ctx) {
+    AJM5_LEGACY_RET0();
+    const uint64_t result = NPS5_GUEST_STACK_ARG(ctx, 0);
+    const uint64_t nin = ctx->rcx, nout = ctx->r9;
+    const uint64_t *in_arr = (const uint64_t *)guest_to_host(ctx, ctx->rdx);
+    const uint64_t *out_arr = (const uint64_t *)guest_to_host(ctx, ctx->r8);
+    if (nin > MAX_AJM_OUTPUT_BUFS || nout > MAX_AJM_OUTPUT_BUFS || (nin && !in_arr) || (nout && !out_arr)) {
+        ctx->rax = ORBIS_AJM_ERROR_INVALID_PARAMETER;
+        SHIM_RETURN();
+    }
+    Ajm5Buf ins[MAX_AJM_OUTPUT_BUFS], outs[MAX_AJM_OUTPUT_BUFS];
+    for (uint64_t i = 0; i < nin; i++) { ins[i].gaddr = in_arr[2 * i]; ins[i].size = in_arr[2 * i + 1]; }
+    for (uint64_t i = 0; i < nout; i++) { outs[i].gaddr = out_arr[2 * i]; outs[i].size = out_arr[2 * i + 1]; }
+    ctx->rax = ajm5_append(ctx, ctx->rdi, (uint32_t)ctx->rsi, 1,
+                           AJM5_DECODE_FLAGS | AJM5_PRIV_ALL_FRAMES | AJM5_PRIV_JOIN_INPUTS, ins, (size_t)nin,
+                           outs, (size_t)nout, NULL, 0, result, AJM5_DECODE_SIDEBAND_SIZE);
+    SHIM_RETURN();
+}
+
+// int sceAjmBatchJobSetGaplessDecode(info, instance, const SceAjmSidebandGaplessDecode *gapless,
+//                                    int reset, void *result)
+// The 8-byte {total, skip, skipped} is copied into the batch now (NULL reads as zeros).
+void shim_sceAjmBatchJobSetGaplessDecode(GuestContext *ctx) {
+    AJM5_LEGACY_RET0();
+    OrbisAjmSidebandGaplessDecode gp;
+    memset(&gp, 0, sizeof(gp));
+    const void *src = guest_to_host(ctx, ctx->rdx);
+    if (src) memcpy(&gp, src, sizeof(gp));
+    const uint64_t flags = AJM5_PRIV_SET_GAPLESS | (((int32_t)ctx->rcx != 0) ? AJM5_PRIV_GAPLESS_RESET : 0);
+    const Ajm5Buf none = { 0, 0 };
+    ctx->rax = ajm5_append(ctx, ctx->rdi, (uint32_t)ctx->rsi, 0, flags, &none, 1, NULL, 0, &gp, sizeof(gp),
+                           ctx->r8, AJM5_RESULT_SIZE);
+    SHIM_RETURN();
+}
+
+// int sceAjmBatchJobSetResampleParametersEx(info, instance, float ratioStart,
+//                                           float ratioChangePerSample, uint32_t flags, void *result)
+// The floats arrive in xmm0 / xmm1, flags in rdx, result in rcx. ratioStart must be finite and
+// > 0, the change finite (else SCE_AJM_ERROR_INVALID_PARAMETER, as the PS5 library answers).
+void shim_sceAjmBatchJobSetResampleParametersEx(GuestContext *ctx) {
+    AJM5_LEGACY_RET0();
+    const float prm[2] = { ctx->xmm[0].f32[0], ctx->xmm[1].f32[0] };
+    if (!isfinite(prm[0]) || prm[0] <= 0.0f || !isfinite(prm[1])) {
+        ctx->rax = ORBIS_AJM_ERROR_INVALID_PARAMETER;
+        SHIM_RETURN();
+    }
+    const Ajm5Buf none = { 0, 0 };
+    ctx->rax = ajm5_append(ctx, ctx->rdi, (uint32_t)ctx->rsi, 0, AJM5_PRIV_SET_RESAMPLE, &none, 1, NULL, 0, prm,
+                           sizeof(prm), ctx->rcx, AJM5_RESULT_SIZE);
+    SHIM_RETURN();
+}
+
+// int sceAjmBatchJobGetResampleInfo(info, instance, void *result)
+// result receives Result + SidebandResampleInfo {ratio, held samples} (48 bytes).
+void shim_sceAjmBatchJobGetResampleInfo(GuestContext *ctx) {
+    AJM5_LEGACY_RET0();
+    const Ajm5Buf none = { 0, 0 };
+    ctx->rax = ajm5_append(ctx, ctx->rdi, (uint32_t)ctx->rsi, 0, AJM5_PRIV_RESAMPLE_INFO, &none, 1, NULL, 0, NULL,
+                           0, ctx->rdx, AJM5_RESULT_SIZE + sizeof(OrbisAjmSidebandResampleInfo));
     SHIM_RETURN();
 }
 
@@ -1900,6 +2405,11 @@ void ps4_ajm_destroy(void) {
                 free(g_ajm_instances[i].pcm_buffer);
                 g_ajm_instances[i].pcm_buffer = NULL;
             }
+            free(g_ajm_instances[i].rs_frames);
+            g_ajm_instances[i].rs_frames = NULL;
+            ajm_opus_close(&g_ajm_instances[i]);
+            free(g_ajm_instances[i].opus_f);
+            g_ajm_instances[i].opus_f = NULL;
             g_ajm_instances[i].in_use = false;
         }
     }

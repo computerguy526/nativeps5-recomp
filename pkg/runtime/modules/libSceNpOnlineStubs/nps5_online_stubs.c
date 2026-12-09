@@ -27,6 +27,10 @@ ON_FIXED(sceHttp2SetRecvTimeOut, 0)
 ON_FIXED(sceHttp2SetSendTimeOut, 0)
 ON_FIXED(sceHttp2SetRedirectCallback, 0)  // accepted, never called
 ON_FIXED(sceHttp2AddRequestHeader, 0)
+ON_FIXED(sceHttp2SetAutoRedirect, 0)
+ON_FIXED(sceHttp2SetAuthEnabled, 0)
+ON_FIXED(sceHttp2SslEnableOption, 0)
+ON_FIXED(sceHttp2SetSslCallback, 0)  // accepted, never called: no TLS handshake happens offline
 ON_FIXED(sceHttp2SendRequestAsync, ON_HTTP_ERROR_NETWORK)
 ON_FIXED(sceHttp2ReadDataAsync, ON_HTTP_ERROR_NETWORK)
 ON_FIXED(sceHttp2WaitAsync, ON_HTTP_ERROR_NETWORK)
@@ -222,6 +226,9 @@ void shim_sceNpEntitlementAccessRequestServiceEntitlementInfoList(GuestContext *
   on_put64(ctx, ctx->r9, 0);
   ON_RET("sceNpEntitlementAccessRequestServiceEntitlementInfoList", ON_NP_ERROR_SIGNED_OUT);
 }
+// (int64_t requestId): no request is ever created (the Request calls above answer SIGNED_OUT), so
+// there is none to abort, as for DeleteRequest.
+ON_FIXED(sceNpEntitlementAccessAbortRequest, ON_ENTITLEMENT_ERROR_NOT_FOUND)
 
 // =============================================================== libSceGameUpdate
 ON_FIXED(sceGameUpdateInitialize, 0)
@@ -252,6 +259,25 @@ ON_FIXED(sceNpGameIntentReceiveIntent, ON_GAMEINTENT_ERROR_INTENT_NOT_FOUND)  //
 void shim_sceNpGameIntentGetPropertyValueString(GuestContext *ctx) {
   if (ctx->rdx && ctx->rcx) memset(NPS5_G2H(ctx, ctx->rdx), 0, 1);
   ON_RET("sceNpGameIntentGetPropertyValueString", ON_GAMEINTENT_ERROR_VALUE_NOT_FOUND);
+}
+// sceNpAppLauncher (AnyPS5 libSceNpGameIntent): Initialize / Terminate keep the state; launching
+// another application is not available, LaunchApp(userId, const char *appId, const char *arg)
+// answers NOT_INITIALIZED once its arguments are valid (as AnyPS5), INVALID_ARGUMENT for no appId.
+static volatile int g_on_applauncher;
+void shim_sceNpAppLauncherInitialize(GuestContext *ctx) {
+  __atomic_store_n(&g_on_applauncher, 1, __ATOMIC_RELAXED);
+  ON_RET("sceNpAppLauncherInitialize", 0);
+}
+void shim_sceNpAppLauncherTerminate(GuestContext *ctx) {
+  __atomic_store_n(&g_on_applauncher, 0, __ATOMIC_RELAXED);
+  ON_RET("sceNpAppLauncherTerminate", 0);
+}
+void shim_sceNpAppLauncherLaunchApp(GuestContext *ctx) {
+  if (!__atomic_load_n(&g_on_applauncher, __ATOMIC_RELAXED))
+    ON_RET("sceNpAppLauncherLaunchApp", ON_APPLAUNCHER_ERROR_NOT_INITIALIZED);
+  if (!ctx->rsi || *(const char *)NPS5_G2H(ctx, ctx->rsi) == 0)
+    ON_RET("sceNpAppLauncherLaunchApp", ON_APPLAUNCHER_ERROR_INVALID_ARGUMENT);
+  ON_RET("sceNpAppLauncherLaunchApp", ON_APPLAUNCHER_ERROR_NOT_INITIALIZED);
 }
 
 // =============================================================== libSceShare
@@ -364,5 +390,12 @@ void shim_sceAcmContextCreate(GuestContext *ctx) {
 ACM_GATED(sceAcmContextDestroy)
 ACM_GATED(sceAcmBatchWait)
 ACM_GATED(sceAcmBatchStartBuffers)
+// sceAcm_Panner(batch, ...) appends a panner job to a batch: accepted with the context (the batch computes
+// nothing, as the other ACM jobs here and AnyPS5 / Kyty / rps5e, which advance past it silently), else
+// BAD_CONTEXT like the batch it would go into. (NPS5_UNRESOLVED_RET0 titles: 0 unless NPS5_HLE2612=1.)
+void shim_sceAcm_Panner(GuestContext *ctx) {
+    if (on_legacy_ret0()) ON_RET("sceAcm_Panner", 0);
+    ON_RET("sceAcm_Panner", acm_ok() ? 0 : ON_ACM_ERROR_BAD_CONTEXT);
+}
 ON_FIXED(sceAcm_ConvReverb_SharedInput, ON_ACM_ERROR_BAD_CONTEXT)
 ON_FIXED(sceAcm_FFT, ON_ACM_ERROR_BAD_CONTEXT)

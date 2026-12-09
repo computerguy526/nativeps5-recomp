@@ -44,6 +44,12 @@ func translationStamp(cfg *Config) (string, error) {
 	if cfg.PackedLayout || os.Getenv("NPS5_SEED_AFTER_UD2") == "1" {
 		fmt.Fprintf(h, "packed=1\n") // only when on: other titles keep their stamp
 	}
+	if cfg.CETNop {
+		fmt.Fprintf(h, "cetnop=1\n") // only when on: other titles keep their stamp
+	}
+	if cfg.MwaitxPause {
+		fmt.Fprintf(h, "mwaitx=1\n") // only when on: other titles keep their stamp
+	}
 	if cfg.ROLoads || cfg.RedZoneLeaf || cfg.BMIPeep {
 		fmt.Fprintf(h, "lift2=%t|%t|%t\n", cfg.ROLoads, cfg.RedZoneLeaf, cfg.BMIPeep)
 	}
@@ -77,9 +83,10 @@ func translationStamp(cfg *Config) (string, error) {
 		}
 		fmt.Fprintf(h, "patches=%x\n", sha256.Sum256(pb))
 	}
-	if cfg.HLEReplace != "" {
-		// the replacement table decides which functions become shims or wraps: a changed table is a different translation
-		rb, err := os.ReadFile(cfg.HLEReplace)
+	// the replacement tables decide which functions become shims or wraps: a changed table is a different translation
+	// (one line per table, in order: a single table stamps exactly as before)
+	for _, path := range emitter.ReplacementFiles(cfg.HLEReplace) {
+		rb, err := os.ReadFile(path)
 		if err != nil {
 			return "", err
 		}

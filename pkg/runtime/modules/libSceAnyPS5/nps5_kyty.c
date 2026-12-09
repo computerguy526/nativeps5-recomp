@@ -42,6 +42,7 @@
 #include "nps5_log.h"
 #include "nps5_hostcall.h"
 #include "nps5_kyty.h"
+#include "nps5_kyty_ranges_logic.h"
 #include "nps5_kyty_watch.h"
 #include "nps5_mem.h"
 #include "nps5_trophy_host.h"
@@ -78,16 +79,13 @@ static void (*p_publish_pad_motion)(int port, const float *motion); // 6 floats:
 static int (*p_start_pad_script)(void);
 static void (*p_request_exit)(int code);
 
-// Registered ranges: sorted, disjoint. The alias is a second mapping of the same pages that no watch ever protects.
-typedef struct {
-  uint64_t lo, hi;
-  uint32_t flags;
-  uint8_t *alias; // host address of the alias of [lo, hi), or NULL
-} KRange;
+// Registered ranges (KRange in nps5_kyty_ranges_logic.h): sorted, disjoint. The alias is a second mapping of the same
+// pages that no watch ever protects. NPS5_KYTY_RANGES_FAST=1 (default off): binary-search lookups (g_ranges_fast).
 static pthread_mutex_t g_mu = PTHREAD_MUTEX_INITIALIZER;
 static KRange *g_ranges;
 static size_t g_nranges, g_capranges;
 static bool g_want_alias = true;
+static int g_ranges_fast, g_ranges_degraded; // degraded: an empty range was registered once (logic header: linear from then on)
 
 // A copy of the range table the fault handler can read without a lock (it may interrupt a thread that holds g_mu):
 // a sequence lock around a fixed array, rewritten under g_mu after every change of g_ranges.
@@ -158,6 +156,24 @@ bool nps5_kyty_route_keeps_anyps5(const char *nid) {
     return false;
 }
 
+// Opt-in routes: exports the table did not have that a later title imports and calls under NPS5_GPU=kyty. They are
+// bound to the library only with NPS5_KYTY_OPTIN_ROUTES=1 (the title's profile sets it); without it the thunk keeps
+// AnyPS5's function, as before the route existed, so the titles already on this runtime see no change. Kyty implements
+// all four, but only kyty_gpu builds with seam rows 142-145 (the PPSA34056 Kyty line) export them: with an older
+// library the route is unbound and a call stops the process (the start-up line names the NID).
+//   2026-12: sceAgcGetPacketSize, sceAgcJumpPatchSetTarget_0300, sceAgcUpdatePrimState,
+//            sceVideoOutLatencyControlWaitBeforeInput (AnyPS5's starts AnyPS5's own presentation device beside Kyty's)
+bool nps5_kyty_route_optin(const char *nid) {
+    static const char *const optin[] = {"Lkf86B98qPc", "Ikfdt-rIqCE", "Y3ymLfZ1384", "eb-gvTYQcoY"};
+    for (size_t i = 0; nid && i < sizeof optin / sizeof *optin; i++)
+        if (strcmp(nid, optin[i]) == 0) return true;
+    return false;
+}
+static bool optin_routes_on(void) {
+    const char *e = getenv("NPS5_KYTY_OPTIN_ROUTES");
+    return e && atoi(e) > 0;
+}
+
 // A route the library lacks whose thunk keeps AnyPS5's function (bound at load); says so.
 static bool keep_anyps5(const Nps5KytyRoute *r) {
     if (!nps5_kyty_route_keeps_anyps5(r->nid) || !*r->slot || *r->slot == r->raw) return false;
@@ -201,48 +217,6 @@ static void alias_free(uint8_t *alias, uint64_t bytes) {
   if (alias) mach_vm_deallocate(mach_task_self(), (mach_vm_address_t)(uintptr_t)alias, bytes);
 }
 
-static int range_insert(size_t at, KRange r) {
-  if (g_nranges == g_capranges) {
-    const size_t c = g_capranges ? g_capranges * 2 : 64;
-    KRange *n = realloc(g_ranges, c * sizeof *n);
-    if (!n) return -1;
-    g_ranges = n;
-    g_capranges = c;
-  }
-  memmove(g_ranges + at + 1, g_ranges + at, (g_nranges - at) * sizeof *g_ranges);
-  g_ranges[at] = r;
-  g_nranges++;
-  return 0;
-}
-
-// Removes [lo, hi) from the table (under g_mu). A range that sticks out keeps its outer parts, each with a fresh alias
-// (an alias cannot be split: the parts are re-reported to the library by the caller through `keep`).
-static void ranges_cut(uint64_t lo, uint64_t hi, KRange *keep, size_t *nkeep, size_t maxkeep) {
-  for (size_t i = 0; i < g_nranges;) {
-    const KRange r = g_ranges[i];
-    if (r.hi <= lo || r.lo >= hi) { i++; continue; }
-    memmove(g_ranges + i, g_ranges + i + 1, (g_nranges - i - 1) * sizeof *g_ranges);
-    g_nranges--;
-    // The range leaves the lock-free snapshot before its alias is unmapped: a fault handler that looks it up from
-    // now on does not find it (one that already holds the pointer is not waited for).
-    snap_publish();
-    alias_free(r.alias, r.hi - r.lo);
-    if (r.lo < lo && *nkeep < maxkeep) keep[(*nkeep)++] = (KRange){r.lo, lo, r.flags, NULL};
-    if (hi < r.hi && *nkeep < maxkeep) keep[(*nkeep)++] = (KRange){hi, r.hi, r.flags, NULL};
-  }
-}
-
-static void range_add(uint64_t lo, uint64_t hi, uint32_t flags) {
-  size_t at = 0;
-  while (at < g_nranges && g_ranges[at].lo < lo) at++;
-  KRange r = {lo, hi, flags, alias_make(lo, hi)};
-  if (range_insert(at, r) != 0) { alias_free(r.alias, hi - lo); return; }
-  snap_publish();
-  const int rc = g_api->register_memory(lo, hi - lo, flags, r.alias);
-  if (rc != KYTY_GPU_OK) KLOG("register_memory(0x%llx, 0x%llx, 0x%x) -> %d", (unsigned long long)lo, (unsigned long long)(hi - lo), flags, rc);
-  KTRACE("register 0x%llx +0x%llx flags 0x%x alias %p", (unsigned long long)lo, (unsigned long long)(hi - lo), flags, (void *)r.alias);
-}
-
 // What the GPU may see, as nps5_anyps5.c decides it for AnyPS5's driver: committed direct, flexible and mmap memory of
 // the application area. 0 = not registered.
 static uint32_t flags_for(uint64_t g, uint64_t size, int prot, int kind, const char *name) {
@@ -267,34 +241,43 @@ static uint32_t flags_for(uint64_t g, uint64_t size, int prot, int kind, const c
   return f;
 }
 
-// Takes [lo, hi) away from the library and the tables. The library disarms its watches inside unregister_memory (it is
-// called first, while the pages still exist); whatever it left is dropped.
+// ---- range table side effects (the table logic is nps5_kyty_ranges_logic.h; all under g_mu) ----
+static uint8_t *ops_alias_make(void *u, uint64_t lo, uint64_t hi) { (void)u; return alias_make(lo, hi); }
+static void ops_alias_free(void *u, uint8_t *alias, uint64_t bytes) { (void)u; alias_free(alias, bytes); }
+static void ops_publish(void *u) { (void)u; snap_publish(); }
+static void ops_reg(void *u, uint64_t lo, uint64_t size, uint32_t flags, uint8_t *alias) {
+  (void)u;
+  const int rc = g_api->register_memory(lo, size, flags, alias);
+  if (rc != KYTY_GPU_OK) KLOG("register_memory(0x%llx, 0x%llx, 0x%x) -> %d", (unsigned long long)lo, (unsigned long long)size, flags, rc);
+  KTRACE("register 0x%llx +0x%llx flags 0x%x alias %p", (unsigned long long)lo, (unsigned long long)size, flags, (void *)alias);
+}
+static void ops_unreg(void *u, uint64_t lo, uint64_t size) {
+  (void)u;
+  const int rc = g_api->unregister_memory(lo, size);
+  if (rc != KYTY_GPU_OK) KLOG("unregister_memory(0x%llx, 0x%llx) -> %d", (unsigned long long)lo, (unsigned long long)size, rc);
+  KTRACE("unregister 0x%llx +0x%llx", (unsigned long long)lo, (unsigned long long)size);
+}
+static void ops_forget(void *u, uint64_t lo, uint64_t size) { (void)u; nps5_kyty_watch_forget(lo, size); }
+static KRangeOps ranges_ops(void) {
+  return (KRangeOps){.v = &g_ranges, .n = &g_nranges, .cap = &g_capranges, .fast = g_ranges_fast, .degraded = &g_ranges_degraded, .u = NULL,
+                     .alias_make = ops_alias_make, .alias_free = ops_alias_free, .publish = ops_publish, .reg = ops_reg,
+                     .unreg = ops_unreg, .forget = ops_forget};
+}
+static void range_add(uint64_t lo, uint64_t hi, uint32_t flags) {
+  const KRangeOps o = ranges_ops();
+  kr_range_add(&o, lo, hi, flags);
+}
 static void drop_span(uint64_t lo, uint64_t hi) {
-  bool any = false;
-  for (size_t i = 0; i < g_nranges; i++)
-    if (g_ranges[i].hi > lo && g_ranges[i].lo < hi) { any = true; break; }
-  if (!any) return;
-  const int rc = g_api->unregister_memory(lo, hi - lo);
-  if (rc != KYTY_GPU_OK) KLOG("unregister_memory(0x%llx, 0x%llx) -> %d", (unsigned long long)lo, (unsigned long long)(hi - lo), rc);
-  nps5_kyty_watch_forget(lo, hi - lo);
-  KRange keep[2];
-  size_t nkeep = 0;
-  ranges_cut(lo, hi, keep, &nkeep, 2);
-  snap_publish();
-  KTRACE("unregister 0x%llx +0x%llx", (unsigned long long)lo, (unsigned long long)(hi - lo));
-  // The outer parts of a range that was cut in the middle lost their alias with it: report them again (the library
-  // replaces what it has for them and learns the new alias).
-  for (size_t i = 0; i < nkeep; i++) range_add(keep[i].lo, keep[i].hi, keep[i].flags);
+  const KRangeOps o = ranges_ops();
+  kr_drop_span(&o, lo, hi);
 }
 
 static void hook_map(void *user, uint64_t addr, uint64_t size, int prot, int kind, const char *name) {
   (void)user;
   const uint32_t f = flags_for(addr, size, prot, kind, name);
   pthread_mutex_lock(&g_mu);
-  for (size_t i = 0; i < g_nranges; i++) // a replayed range that is already registered as it is
-    if (g_ranges[i].lo == addr && g_ranges[i].hi == addr + size && g_ranges[i].flags == f) { pthread_mutex_unlock(&g_mu); return; }
-  drop_span(addr, addr + size);
-  if (f) range_add(addr, addr + size, f);
+  const KRangeOps o = ranges_ops();
+  kr_map(&o, addr, size, f);
   pthread_mutex_unlock(&g_mu);
 }
 
@@ -317,9 +300,10 @@ static void hook_protect(void *user, uint64_t addr, uint64_t size, int prot, int
   }
   // Fully inside one registered range: a protection change the library is told about; the alias stays. Anything
   // else (parts were inaccessible and never registered): register the whole span afresh.
-  for (size_t i = 0; i < g_nranges; i++) {
-    KRange *r = &g_ranges[i];
-    if (r->lo > addr || r->hi < hi) continue;
+  const KRangeOps o = ranges_ops();
+  const ptrdiff_t at = kr_find_containing(&o, addr, hi);
+  if (at >= 0) {
+    KRange *r = &g_ranges[at];
     if (r->lo == addr && r->hi == hi) r->flags = f; // a partial change keeps the range's flags as registered
     if (g_api->protect_memory) {
       const int rc = g_api->protect_memory(addr, size, f);
@@ -364,15 +348,15 @@ static int cb_query_memory(void *user, uint64_t address, uint64_t *base, uint64_
   (void)user;
   int rc = -1;
   pthread_mutex_lock(&g_mu);
-  for (size_t i = 0; i < g_nranges; i++) {
-    const KRange *r = &g_ranges[i];
-    if (address < r->lo || address >= r->hi) continue;
+  const KRangeOps o = ranges_ops();
+  const ptrdiff_t at = kr_find_addr(&o, address);
+  if (at >= 0) {
+    const KRange *r = &g_ranges[at];
     if (base) *base = r->lo;
     if (size) *size = r->hi - r->lo;
     if (flags) *flags = r->flags;
     if (alias) *alias = r->alias;
     rc = 0;
-    break;
   }
   pthread_mutex_unlock(&g_mu);
   return rc;
@@ -585,6 +569,18 @@ static void write_begin(void *host, size_t len) { if (g_trim_on) alias_user_ente
 static void write_end(void *host, size_t len) { (void)host; (void)len; } // the pages stay open and are known written
 static void read_prepare(const void *host, size_t len) { if (g_trim_on) alias_user_enter(); nps5_kyty_watch_prepare(host, len, 0); if (g_trim_on) alias_user_leave(); }
 
+// ABI 1.9 discard_memory (NPS5_AMPR_KYTY_DISCARD, libSceAmpr/nps5_ampr_discard.h): the caller overwrites every byte of
+// the guest range [addr, addr + size) next. The library hands the whole tracker pages inside it to the CPU without
+// reading back what the GPU wrote there. 1 when it did; 0 when Kyty is not the back end, the library predates 1.9, or
+// nothing in the range was watched. The write itself still goes through the kernel-I/O prepare (nps5_kio.h).
+int nps5_kyty_discard_for_overwrite(uint64_t addr, uint64_t size) {
+    if (!g_api || size == 0 || g_api->struct_size < KYTY_GPU_API_SIZE_1_8 + sizeof(void *) || !g_api->discard_memory) return 0;
+    if (g_trim_on) alias_user_enter();
+    const int rc = g_api->discard_memory(addr, size);
+    if (g_trim_on) alias_user_leave();
+    return rc == 1;
+}
+
 // NPS5_KYTY_FAULT_LOG=<n> (diagnostic, default off): the first n handle_fault calls that take longer than 1 ms, with the
 // thread's call stack (who touches a GPU-owned page), and the first n instructions next to an access-watched page that
 // the emulator does not cover. Written from the signal handler with stdio: for diagnosis runs only.
@@ -616,6 +612,27 @@ static void on_declined(void *uctx, uint64_t guest, int is_write) {
           is_write ? "store" : "load", (unsigned long long)guest);
 }
 
+// NPS5_KYTY_WATCH_REPAIR=<bits> (default 0; ryoverlap 2026-12-09): see Nps5KytyWatchConfig.repair. 1 = a guest access
+// that faults on a page the watch table does not arm, while the kernel forbids it and the guest allows it, gets the
+// table's protection when the page lost a watch to forget while armed (else it stays the crash it was); every such
+// fault is printed (first 16, from the signal handler: diagnosis). 2 = forget re-applies the guest protection of the
+// pages it drops while armed. 3 = both.
+static _Atomic int g_stale_log_left = 16;
+static bool watch_mapped(uint64_t host) {
+  Nps5FaultInfo fi;
+  nps5_mem_classify(host, &fi); // async-signal-safe
+  return fi.cls == NPS5_FA_MAPPED;
+}
+static void on_stale(uint64_t guest, int is_write, unsigned gbyte, unsigned wbyte, int kernel_prot, int repaired, int mapped) {
+  if (atomic_fetch_sub(&g_stale_log_left, 1) <= 0) return;
+  char name[64] = "";
+  pthread_getname_np(pthread_self(), name, sizeof name);
+  fprintf(stderr, "[kyty-seam] stale protection: %s of guest 0x%llx on a page the watch table leaves open (watch 0x%02x, guest record 0x%02x%s, "
+          "kernel prot %d, %s) on %s thread '%s': %s\n", is_write ? "store" : "load", (unsigned long long)guest, wbyte, gbyte,
+          (gbyte & 0x40) ? " = dropped by forget while armed" : "", kernel_prot, mapped ? "live guest mapping" : "not a live guest mapping",
+          recomp_get_current_ctx() ? "guest" : "library/host", name, repaired ? "repaired, retried" : "not repaired (crash report follows)");
+}
+
 static void print_stats(const char *when, const Nps5KytyWatchStats *p, uint64_t pg, uint64_t po, uint64_t pr, double seconds) {
   Nps5KytyWatchStats s;
   nps5_kyty_watch_stats(&s);
@@ -636,6 +653,10 @@ static void print_stats(const char *when, const Nps5KytyWatchStats *p, uint64_t 
     if (c) KLOG("watch %s:   %-28s %6llu calls, %8.1f us avg, %8.2f ms total", when, kind[i], (unsigned long long)c, (double)ns / 1000.0 / (double)c, (double)ns / 1e6);
   }
   if (seconds > 0 && faults) KLOG("watch %s: %.0f faults/s, %.1f ms/s inside handle_fault", when, (double)faults / seconds, (double)ons / 1e6 / seconds);
+  if (s.forget_armed != p->forget_armed || s.stale_faults != p->stale_faults)
+    KLOG("watch %s: %llu host pages dropped while armed (%llu protections restored at the drop), %llu stale-protection faults (%llu repaired)", when,
+         (unsigned long long)(s.forget_armed - p->forget_armed), (unsigned long long)(s.forget_restored - p->forget_restored),
+         (unsigned long long)(s.stale_faults - p->stale_faults), (unsigned long long)(s.stale_repaired - p->stale_repaired));
 }
 
 // NPS5_KYTY_STATS=<n> with n > 1: a line every n seconds with the numbers of that interval (a run that ends by a signal
@@ -651,6 +672,10 @@ static void *stats_thread(void *arg) {
     if (nps5_log_rl_pass_in(nps5_log_config(), &rl_interval, &hid_)) {
       if (hid_) KLOG("(x%llu repeated; %llu not shown)", hid_ + 1, hid_);
       print_stats("interval", &prev, pg, po, pr, (double)every);
+      pthread_mutex_lock(&g_mu);
+      const size_t nr = g_nranges;
+      pthread_mutex_unlock(&g_mu);
+      KLOG("range table: %zu registered ranges (NPS5_KYTY_RANGES_FAST=%d%s)", nr, g_ranges_fast, g_ranges_degraded ? ", degraded to linear" : "");
     }
     if (g_trim_on && nps5_log_rl_pass_in(nps5_log_config(), &rl_trim, &hid_))
       KLOG("alias trim: %llu passes (%llu skipped: no quiet instant), %.1f ms in total, %llu accesses retried", (unsigned long long)atomic_load(&g_trim_passes),
@@ -742,6 +767,9 @@ bool nps5_kyty_startup(GuestContext *ctx, void *gpu_image) {
   g_trace = getenv("NPS5_KYTY_TRACE") && atoi(getenv("NPS5_KYTY_TRACE")) > 0;
   const char *al = getenv("NPS5_KYTY_ALIAS");
   g_want_alias = !(al && strcmp(al, "0") == 0);
+  const char *rf = getenv("NPS5_KYTY_RANGES_FAST");
+  g_ranges_fast = rf && strcmp(rf, "1") == 0;
+  if (g_ranges_fast) KLOG("range table: binary search (NPS5_KYTY_RANGES_FAST=1)");
 
   const char *path = getenv("NPS5_KYTY_GPU_LIB");
   // An explicit path, or the copy next to the binary: never a bare name (that would search the working directory
@@ -801,8 +829,13 @@ bool nps5_kyty_startup(GuestContext *ctx, void *gpu_image) {
                                     .on_slow = atomic_load(&g_fault_log_left) > 0 ? on_slow : NULL,
                                     .on_declined = atomic_load(&g_declined_log_left) > 0 ? on_declined : NULL,
                                     .progress_verdict = getenv("NPS5_KYTY_PROGRESS_VERDICT") &&
-                                                        atoi(getenv("NPS5_KYTY_PROGRESS_VERDICT")) > 0};
+                                                        atoi(getenv("NPS5_KYTY_PROGRESS_VERDICT")) > 0,
+                                    .repair = getenv("NPS5_KYTY_WATCH_REPAIR") ? (atoi(getenv("NPS5_KYTY_WATCH_REPAIR")) & 3) : 0,
+                                    .mapped = watch_mapped,
+                                    .on_stale = on_stale};
     if (nps5_kyty_watch_init(&wc) != 0) fatal("cannot reserve the page watch table");
+    if (wc.repair) KLOG("watch repair: NPS5_KYTY_WATCH_REPAIR=%d (%s%s%s)", wc.repair, (wc.repair & NPS5_KW_REPAIR_FAULT) ? "stale protections repaired at the fault" : "",
+                        wc.repair == 3 ? ", " : "", (wc.repair & NPS5_KW_REPAIR_FORGET) ? "guest protection restored when an armed page is dropped" : "");
   }
 
   int rc = g_api->init(&g_host);
@@ -812,13 +845,19 @@ bool nps5_kyty_startup(GuestContext *ctx, void *gpu_image) {
 
   // Routes. A NID the library lacks is fatal only when the game calls it, except a route added after libraries that
   // lack it shipped (nps5_kyty_route_keeps_anyps5): that thunk keeps calling AnyPS5's function, as it did before the
-  // route existed.
+  // route existed. An opt-in route (nps5_kyty_route_optin) without NPS5_KYTY_OPTIN_ROUTES=1 is not looked up at all: its
+  // thunk keeps AnyPS5's function.
   g_entries = calloc(nps5_kyty_route_count ? nps5_kyty_route_count : 1, sizeof *g_entries);
   if (!g_entries) fatal("out of memory");
-  unsigned bound = 0, kept = 0;
+  unsigned bound = 0, kept = 0, optin_kept = 0;
   const bool host_pointers = g_api->pointer_mode == KYTY_GPU_POINTERS_HOST;
+  const bool optin = optin_routes_on();
   for (unsigned i = 0; i < nps5_kyty_route_count; i++) {
     const Nps5KytyRoute *r = &nps5_kyty_routes[i];
+    if (!optin && nps5_kyty_route_optin(r->nid)) {
+        optin_kept++;
+        continue;
+    }
     void *entry = g_api->nid_entry ? g_api->nid_entry(r->nid) : NULL;
     if (!entry) entry = dlsym(g_lib, r->nid);
     g_entries[i] = entry;
@@ -836,6 +875,8 @@ bool nps5_kyty_startup(GuestContext *ctx, void *gpu_image) {
        g_api->build ? g_api->build : "?", g_api->abi_version >> 16, g_api->abi_version & 0xffff, bound,
        nps5_kyty_route_count, kept ? " (others kept on AnyPS5)" : "", host_pointers ? "host" : "guest",
        (unsigned long long)g_info.guest_bias, g_info.host_page_size, g_want_alias ? "on" : "off");
+  if (optin_kept) KLOG("%u opt-in routes kept on AnyPS5 (NPS5_KYTY_OPTIN_ROUTES=1 binds them)", optin_kept);
+  else if (optin) KLOG("opt-in routes bound (NPS5_KYTY_OPTIN_ROUTES=1)");
 
   // Guest memory: the watch owner of the GPU-visible ranges is the library, through the runtime's one resolver chain
   // and one set of host access hooks. AnyPS5's registry and write watch are not installed by the caller.

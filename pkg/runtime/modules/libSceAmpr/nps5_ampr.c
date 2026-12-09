@@ -46,6 +46,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #include "nps5_kio.h"
+#include "nps5_ampr_discard.h"
 
 #define AMPR_EPERM ((int32_t)0x80020001)
 #define AMPR_EFAULT ((int32_t)0x8002000E)
@@ -316,6 +317,28 @@ static void out_remove(uint32_t id) {
 
 static ssize_t apr_kpread(int fd, void *buf, size_t n, off_t off) { return nps5_kpread(fd, buf, n, off); }
 
+// NPS5_AMPR_KYTY_DISCARD=1 (nps5_ampr_discard.h): the destination's whole pages go to Kyty's CPU side before the read.
+// Weak: a runtime without the Kyty seam links (the call is then never made).
+int nps5_kyty_discard_for_overwrite(uint64_t addr, uint64_t size) __attribute__((weak));
+static pthread_once_t g_discard_once = PTHREAD_ONCE_INIT; // the worker and async jobs (own threads) read files
+static int g_discard_on;
+static _Atomic uint64_t g_discard_calls, g_discard_done; // reads handed over / of them, ones the library acted on
+static void apr_discard_init(void) {
+  g_discard_on = nps5_ampr_discard_parse(getenv("NPS5_AMPR_KYTY_DISCARD"));
+  if (g_discard_on)
+    fprintf(stderr, "[apr] NPS5_AMPR_KYTY_DISCARD=1: read destinations are handed to the GPU library before the read%s\n",
+            nps5_kyty_discard_for_overwrite ? "" : " (no Kyty seam in this runtime: off)");
+}
+static void apr_discard_before_read(uint64_t dst, uint64_t size, int file_open) {
+  pthread_once(&g_discard_once, apr_discard_init);
+  if (!nps5_ampr_discard_wanted(g_discard_on, nps5_kyty_discard_for_overwrite != NULL, file_open, size)) return;
+  const uint64_t n = atomic_fetch_add_explicit(&g_discard_calls, 1, memory_order_relaxed) + 1;
+  if (nps5_kyty_discard_for_overwrite(dst, size)) atomic_fetch_add_explicit(&g_discard_done, 1, memory_order_relaxed);
+  if ((n & (n - 1)) == 0 && n >= 64)
+    fprintf(stderr, "[apr] discard before read: %llu reads, %llu with pages handed over\n", (unsigned long long)n,
+            (unsigned long long)atomic_load_explicit(&g_discard_done, memory_order_relaxed));
+}
+
 static void apr_read_file(uint32_t id, uint64_t dst, uint64_t size, uint64_t off) {
   char path[1024];
   pthread_mutex_lock(&g_files_lock);
@@ -335,6 +358,7 @@ static void apr_read_file(uint32_t id, uint64_t dst, uint64_t size, uint64_t off
   }
   int fd = open(path, O_RDONLY);
   nps5_segfile *sf = (fd < 0 && errno == ENOENT) ? nps5_segfile_lookup(path) : NULL;
+  { const int e = errno; apr_discard_before_read(dst, size, sf != NULL || fd >= 0); errno = e; } // errno: the open's, logged below
   if (sf) {
       uint8_t *sout = (uint8_t *)NPS5_G2H(&g_xlat, dst);
       const ssize_t n = nps5_segfile_pread(sf, sout, (size_t)size, off, apr_kpread);

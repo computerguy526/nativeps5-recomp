@@ -29,6 +29,9 @@ void *nps5_kyty_entry(unsigned index);
 // True for a route added after Kyty libraries without it were in use: when the library lacks the NID, the thunk keeps
 // AnyPS5's function (what it called before the route existed) instead of stopping the process at the first call.
 bool nps5_kyty_route_keeps_anyps5(const char *nid);
+// True for an opt-in route: bound to the library only with NPS5_KYTY_OPTIN_ROUTES=1 (set by a title's profile); without
+// it the thunk keeps AnyPS5's function, so titles that do not set the switch are unchanged.
+bool nps5_kyty_route_optin(const char *nid);
 // The guest context of the calling thread (inside a routed thunk).
 GuestContext *nps5_kyty_ctx(void);
 
@@ -41,5 +44,8 @@ bool nps5_kyty_active(void);
 // Launch thread, after the guest image, static TLS and preloaded modules and before the guest entry (ABI 1.8 guest_ready).
 // No-op when kyty is off or the library predates 1.8.
 void nps5_kyty_guest_ready(GuestContext *ctx);
+// ABI 1.9: hand the whole tracker pages of a range the caller overwrites next to the CPU without a GPU readback (see
+// nps5_kyty.c). 1 when the library did; 0 otherwise.
+int nps5_kyty_discard_for_overwrite(uint64_t addr, uint64_t size);
 
 #endif

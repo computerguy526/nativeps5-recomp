@@ -59,6 +59,10 @@ typedef enum {
     AJM_CODEC_MAX = 23,
 } OrbisAjmCodecType;
 
+// Opus decoder (codec id 24): accepted only with NPS5_AJM_OPUS=1 (default off, see ps4_ajm_opus.inc.h).
+#define AJM_CODEC_OPUS_DEC 24
+bool ps4_ajm_opus_enabled(void);
+
 typedef enum {
     AJM_FORMAT_S16 = 0,
     AJM_FORMAT_S32 = 1,
@@ -109,6 +113,14 @@ typedef struct {
     uint16_t skip_samples;
     uint16_t skipped_samples;
 } OrbisAjmSidebandGaplessDecode;
+
+// PS5 sceAjmBatchJobGetResampleInfo: follows the 8-byte result. held_samples = decoded frames
+// the resampler holds that no output has consumed yet.
+typedef struct {
+    float ratio;
+    int32_t held_samples;
+    uint32_t reserved[8];
+} OrbisAjmSidebandResampleInfo;
 
 typedef struct {
     uint32_t num_frames;

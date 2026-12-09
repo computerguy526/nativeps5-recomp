@@ -480,19 +480,21 @@ func ownAutoSlots(t *testing.T, profile string) map[string]bool {
 		if a != "-hle-replace" || i+1 >= len(p.Translate.Args) {
 			continue
 		}
-		raw, err := os.ReadFile("../../" + p.Translate.Args[i+1])
-		if err != nil {
-			t.Fatal(err)
-		}
-		var tab struct {
-			Params []struct{ Key, Value string } `json:"params"`
-		}
-		if err := json.Unmarshal(raw, &tab); err != nil {
-			t.Fatal(err)
-		}
-		for _, x := range tab.Params {
-			if strings.HasPrefix(x.Key, "physsub.dtclamp.addr.") {
-				out["a"+strings.TrimPrefix(strings.ToLower(x.Value), "0x")] = true
+		for _, path := range ReplacementFiles(p.Translate.Args[i+1]) { // one table or a comma list
+			raw, err := os.ReadFile("../../" + path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var tab struct {
+				Params []struct{ Key, Value string } `json:"params"`
+			}
+			if err := json.Unmarshal(raw, &tab); err != nil {
+				t.Fatal(err)
+			}
+			for _, x := range tab.Params {
+				if strings.HasPrefix(x.Key, "physsub.dtclamp.addr.") {
+					out["a"+strings.TrimPrefix(strings.ToLower(x.Value), "0x")] = true
+				}
 			}
 		}
 	}

@@ -38,6 +38,10 @@ DECL(scePlayGoGetInstallChunkId); DECL(scePlayGoGetOptionalChunk);
 DECL(scePlayGoDialogInitialize); DECL(scePlayGoDialogOpen); DECL(scePlayGoDialogUpdateStatus); DECL(scePlayGoDialogGetResult);
 DECL(scePlayGoDialogTerminate);
 DECL(sceSystemServiceInitializePlayerDialogParam); DECL(sceSystemServiceLaunchPlayerDialog);
+DECL(sceHttp2SetAutoRedirect); DECL(sceHttp2SetAuthEnabled); DECL(sceHttp2SslEnableOption); DECL(sceHttp2SetSslCallback);
+DECL(sceNpEntitlementAccessAbortRequest); DECL(sceAcm_Panner);
+DECL(_ZNK3sce2Np9CppWebApi11UserProfile2V16Avatar6getUrlEv); DECL(npcppwebapi_nid_5wh8e_M_c9A7c);
+DECL(sceNpAppLauncherInitialize); DECL(sceNpAppLauncherLaunchApp); DECL(sceNpAppLauncherTerminate);
 DECL(sceUserServiceGetAgeLevel);
 DECL(sceAcmContextCreate);
 DECL(sceAcmBatchWait);
@@ -236,10 +240,44 @@ int main(void) {
   CHECK((uint32_t)RET32 == 0x81940002u);
   clear(); CALL(shim_sceShareInitialize); CHECK(RET32 == 0);
 
+  // ---- 2026-12 additions: Http2 options accepted, entitlement abort finds no request, app launcher
+  clear(); CALL(shim_sceHttp2SetAutoRedirect); CHECK(RET32 == 0);
+  clear(); CALL(shim_sceHttp2SetAuthEnabled); CHECK(RET32 == 0);
+  clear(); CALL(shim_sceHttp2SslEnableOption); CHECK(RET32 == 0);
+  clear(); CALL(shim_sceHttp2SetSslCallback); CHECK(RET32 == 0);
+  clear(); C->rdi = 7; CALL(shim_sceNpEntitlementAccessAbortRequest); CHECK((uint32_t)RET32 == 0x817D0005u);
+  clear(); CALL(shim_sceAcm_Panner); CHECK((uint32_t)RET32 == 0x81940002u);
+  setenv("NPS5_ACM_CONTEXT_OK", "1", 1);
+  clear(); CALL(shim_sceAcm_Panner); CHECK(RET32 == 0);
+  unsetenv("NPS5_ACM_CONTEXT_OK");
+  clear(); CALL(shim_npcppwebapi_nid_5wh8e_M_c9A7c); CHECK((uint32_t)RET32 == 0x80552907u);
+  // NPS5_UNRESOLVED_RET0 titles keep the unbound answer 0 for imports first bound 2026-12 ...
+  setenv("NPS5_UNRESOLVED_RET0", "1", 1);
+  clear(); CALL(shim_sceAcm_Panner); CHECK(RET32 == 0);
+  clear(); CALL(shim_npcppwebapi_nid_5wh8e_M_c9A7c); CHECK(RET32 == 0);
+  setenv("NPS5_HLE2612", "1", 1); // ... unless opted in
+  clear(); CALL(shim_sceAcm_Panner); CHECK((uint32_t)RET32 == 0x81940002u);
+  clear(); CALL(shim_npcppwebapi_nid_5wh8e_M_c9A7c); CHECK((uint32_t)RET32 == 0x80552907u);
+  unsetenv("NPS5_HLE2612");
+  unsetenv("NPS5_UNRESOLVED_RET0");
+  uint64_t app = R + 64;
+  memcpy(H(app), "APP00001", 9);
+  clear(); C->rsi = app; CALL(shim_sceNpAppLauncherLaunchApp); CHECK((uint32_t)RET32 == 0x80553a02u); // not initialised
+  clear(); CALL(shim_sceNpAppLauncherInitialize); CHECK(RET32 == 0);
+  clear(); CALL(shim_sceNpAppLauncherLaunchApp); CHECK((uint32_t)RET32 == 0x80553a04u);              // no app id
+  H(app + 16)[0] = 0; clear(); C->rsi = app + 16; CALL(shim_sceNpAppLauncherLaunchApp); CHECK((uint32_t)RET32 == 0x80553a04u);
+  clear(); C->rsi = app; CALL(shim_sceNpAppLauncherLaunchApp); CHECK((uint32_t)RET32 == 0x80553a02u); // launching: not available
+  clear(); CALL(shim_sceNpAppLauncherTerminate); CHECK(RET32 == 0);
+  clear(); C->rsi = app; CALL(shim_sceNpAppLauncherLaunchApp); CHECK((uint32_t)RET32 == 0x80553a02u);
+
   // ---- generated NpCppWebApi: IntrusivePtr<T>::IntrusivePtr() zeroes the pointer and returns this
   memset(H(R), 0x5A, 16); clear(); C->rdi = R;
   CALL(shim__ZN3sce2Np9CppWebApi6Common12IntrusivePtrINS1_14SessionManager2V132RequestPlayerSessionMemberPlayerEEC1Ev);
   CHECK(C->rax == R && *(uint64_t *)H(R) == 0 && H(R)[8] == 0x5A);
+  // a 2026-12 row: a getter of the UserProfile API answers 0 (null)
+  clear(); C->rdi = R; C->rax = 0x77;
+  CALL(shim__ZNK3sce2Np9CppWebApi11UserProfile2V16Avatar6getUrlEv);
+  CHECK(C->rax == 0);
 
   CHECK(g_logs > 0);
   if (!fails) printf("online_unit: all passed\n");

@@ -1,0 +1,47 @@
+{
+    "name": "vp9host/PPSA34056-01.000.000",
+    "funcs": [
+        {
+            "name": "libvpx 1.11 VP9 decoder_init (vpx_codec_vp9_dx_algo.init, slot 3): allocates the 0x220-byte private block",
+            "addr": "0x51f9640",
+            "size": 135,
+            "sha256": "12a4b427fd9dba9c08714f7edb32f7c874e201bc34f0bb0c0fe0ad8d5ca8d9e8",
+            "shim": "nps5_vp9host_init",
+            "wrap": true
+        },
+        {
+            "name": "libvpx 1.11 VP9 decoder_destroy (vpx_codec_vp9_dx_algo.destroy, slot 4)",
+            "addr": "0x51f96d0",
+            "size": 93,
+            "sha256": "b7b795957df3d6ea3723feb04735d8fb5c86181bce3a285790631befaab4afdc",
+            "shim": "nps5_vp9host_destroy",
+            "wrap": true
+        },
+        {
+            "name": "libvpx 1.11 VP9 decoder_decode (vpx_codec_vp9_dx_algo.dec.decode, slot 8)",
+            "addr": "0x51f9760",
+            "size": 1183,
+            "sha256": "b2aa408d4f439dff9a490c2cff41e65d172b2cbc3ed6497a574f44950864be7d",
+            "shim": "nps5_vp9host_decode",
+            "wrap": true
+        },
+        {
+            "name": "libvpx 1.11 VP9 decoder_get_frame (vpx_codec_vp9_dx_algo.dec.get_frame, slot 9): image at private block + 0x148",
+            "addr": "0x51f9c00",
+            "size": 265,
+            "sha256": "d7b2fbe06ef2590663783f0166899c3920176280dc9b24dda820d8cf7e5202ef",
+            "shim": "nps5_vp9host_get_frame",
+            "wrap": true
+        }
+    ],
+    "vtable_checks": [
+        {"vtable": "0x72a9180", "slot": 3, "func": "0x51f9640"},
+        {"vtable": "0x72a9180", "slot": 4, "func": "0x51f96d0"},
+        {"vtable": "0x72a9180", "slot": 8, "func": "0x51f9760"},
+        {"vtable": "0x72a9180", "slot": 9, "func": "0x51f9c00"}
+    ],
+    "params": [
+        {"key": "vp9host.libvpx", "value": "0x10b00"},
+        {"key": "vp9host.cfg_size", "value": "0x30"}
+    ]
+}

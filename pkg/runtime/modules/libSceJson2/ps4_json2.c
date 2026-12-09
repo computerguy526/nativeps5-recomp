@@ -560,6 +560,29 @@ void shim__ZN3sce4Json12MemAllocatorD2Ev(GuestContext *ctx) { RET(0); }
 void shim__ZN3sce4Json14InitParameter2C1Ev(GuestContext *ctx) { RET(ctx->rdi); }
 void shim__ZN3sce4Json14InitParameter212setAllocatorEPNS0_12MemAllocatorEPv(GuestContext *ctx) { RET(0); }
 void shim__ZN3sce4Json14InitParameter217setFileBufferSizeEm(GuestContext *ctx) { RET(0); }
+// InitParameter2 (0x28 bytes; rps5e json.rs layout): the base-object constructor zeroes it. The
+// allocator (+0 allocator, +8 user data) and the special-float format (+0x18) are recorded in the
+// object only: this library allocates on the host and writes NaN / Inf as the default format.
+void shim__ZN3sce4Json14InitParameter2C2Ev(GuestContext *ctx) {
+    if (ctx->rdi) memset(ctx->mem_base + ctx->rdi, 0, 0x28);
+    RET(ctx->rdi);
+}
+// InitParameterRtti2::setAllocatorRtti(AllocParamRtti *, void *userData)
+void shim__ZN3sce4Json18InitParameterRtti216setAllocatorRttiEPNS0_14AllocParamRttiEPv(GuestContext *ctx) {
+    if (ctx->rdi) {
+        memcpy(ctx->mem_base + ctx->rdi, &ctx->rsi, 8);
+        memcpy(ctx->mem_base + ctx->rdi + 8, &ctx->rdx, 8);
+    }
+    RET(0);
+}
+// InitParameter2::setSpecialFloatFormatType(SpecialFloatFormatType)
+void shim__ZN3sce4Json14InitParameter225setSpecialFloatFormatTypeENS0_22SpecialFloatFormatTypeE(GuestContext *ctx) {
+    if (ctx->rdi) {
+        const uint32_t t = (uint32_t)ctx->rsi;
+        memcpy(ctx->mem_base + ctx->rdi + 0x18, &t, 4);
+    }
+    RET(0);
+}
 void shim__ZN3sce4Json11InitializerC1Ev(GuestContext *ctx) { RET(ctx->rdi); }
 void shim__ZN3sce4Json11InitializerD1Ev(GuestContext *ctx) { RET(0); }
 void shim__ZN3sce4Json11Initializer10initializeEPKNS0_14InitParameter2E(GuestContext *ctx) { RET(0); }

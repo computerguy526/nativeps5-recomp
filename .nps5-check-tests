@@ -6,10 +6,12 @@ bash tools/kernelfs_unit.sh
 bash tools/diag_unit.sh
 bash tools/hlesys_unit.sh
 GOFLAGS=-mod=vendor go test ./pkg/runtime -run TestHostAccessHooks -count=1
-GOFLAGS=-mod=vendor go test ./pkg/emitter/ -run 'Patch|Shipped|Physsub|SkipStore' -count=1
+GOFLAGS=-mod=vendor go test ./pkg/emitter/ -run 'Patch|Shipped|Physsub|SkipStore|VP9Host|RyFog|ReplacementFiles|TwoReplacementTables' -count=1
 GOFLAGS=-mod=vendor go test ./pkg/lifter/ -run 'PatchValue|PatchSkip|PatchGodmode|PatchLoadZero' -count=1
 bash tools/framerate_unit.sh
+bash tools/tickclamp_unit.sh
 bash tools/scene_prepare_unit.sh
+bash tools/guest_args_unit.sh
 bash tools/haptics_unit.sh
 bash tools/avsync_unit.sh
 bash tools/avloop_unit.sh
@@ -20,3 +22,7 @@ GOFLAGS=-mod=vendor go test ./pkg/pack/ -count=1
 bash tools/physlive_unit.sh
 bash tools/physsub_unit.sh
 bash tools/cheatturbo_unit.sh
+bash tools/vp9host_unit.sh
+bash tools/ryfog_unit.sh
+GOFLAGS=-mod=vendor go test ./pkg/runtime -run 'TestFastmapDifferential|TestAstroMapsFastmap' -short -count=1
+bash tools/kyty_ranges_unit.sh

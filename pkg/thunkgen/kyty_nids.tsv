@@ -123,3 +123,8 @@ GIIW2J37e70	libSceAgc.prx	AgcDcbSetIndexSize	KYTY
 IxYiarKlXxM	libSceAgc.prx	AgcDmaDataPatchSetDstAddressOrOffset	KYTY
 cdDRpqcFGbU	libSceAgc.prx	AgcDmaDataPatchSetSrcAddressOrOffsetOrImmediate	KYTY
 nApJjpKNBl4	libSceAgc.prx	AgcFuseShaderHalves	KYTY
+# opt-in routes (nps5_kyty.c nps5_kyty_route_optin): bound to kyty_gpu only with NPS5_KYTY_OPTIN_ROUTES=1, else AnyPS5 as before
+Lkf86B98qPc	libSceAgc.prx	AgcGetPacketSize	KYTY
+Ikfdt-rIqCE	libSceAgc.prx	AgcJumpPatchSetTarget_0300	KYTY
+Y3ymLfZ1384	libSceAgc.prx	AgcUpdatePrimState	KYTY
+eb-gvTYQcoY	libSceVideoOut.prx	VideoOutLatencyControlWaitBeforeInput	KYTY

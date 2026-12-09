@@ -96,6 +96,43 @@ What an extent *is* (free, reservation, pool, flexible, direct, main stack, stac
 
 `munmap` decommits. A virtual range reservation holds address space without pages until something is mapped into it.
 
+### Fast map bookkeeping (`NPS5_DMEM_FASTMAP=1`, default off)
+
+The extent list and the direct-memory mapping list are linked lists, and every map, unmap, protect and query walked
+them from the head (several passes per call), while `recomp_vm_note_change` copied the whole list into the
+crash-handler snapshot after every change. A title that maps its heaps as 64 KiB direct pages (Snowdrop: ~55k
+extents, ~470 `sceKernelMapDirectMemory` calls/s) spent 45 % of its main graphics thread there (850 us per
+`MAP_FIXED` remap at 40k pages in `fastmap_test bench`).
+
+With the switch on (read once):
+- `core/nps5_ordidx.h` (header-only AVL tree with interval end per entry) indexes the extent list by start address
+  (`core/nps5_vm.c`, built from the list on first use, kept in step by every list change of that file) and the
+  direct mappings by guest address and by physical address (`kernel/memory/ps4_direct_mem.c`). Walks start at the
+  entry the index names and stop past their range; their bodies are unchanged. The direct-memory block list stays
+  linear (one entry per allocation).
+- The lists stay the truth and keep their order. Matches from the mapping indexes are visited in list order
+  (newest mapping first, pieces of one mapping by address: the order `ps4_direct_mem_on_unmap` keeps), so every
+  `on_alias`, `on_unmap`, release and `ps4_gnm_guest_remapped` call comes in the linear walk's order.
+- Any index failure (no memory, a list that is not sorted/disjoint or not in that order, a list rebuilt outside
+  `nps5_vm.c`) drops the index for good with one stderr line; the linear walks then run, same results.
+- The crash-handler snapshot is republished at most every `NPS5_DMEM_FASTMAP_SNAP_MS` (default 100; 0 = after
+  every change as before) and whenever a reader needs it: `nps5_mem_classify` and `nps5_mem_dump_map` call a flush
+  hook that publishes pending changes if `vm_mutex` is free (`trylock`, never blocks) and the buffer is large
+  enough (never allocates: it may run in the crash handler; the writer keeps the buffer at twice its fill). The
+  refused-fixed-mapping log calls `recomp_vm_snapshot_sync` (blocking) first. So a crash report taken while
+  another thread (or the crashing one) holds `vm_mutex` may show the mappings as of the last publish.
+  Known difference: a thread stack split by `mprotect` (no snapshot republish in either mode) shows up as two
+  entries at the next lazy publish, where the old code showed it at the next change anywhere.
+
+Tests (`pkg/runtime/mem_vm_darwin_test.go`): `TestFastmapDifferential` runs `tests/memory_vm_test/fastmap_test.c`
+(randomized synthetic map / unmap / protect / query / rename / alias / release sequences over the real arena, printed
+with every result, every hook call in order and periodic dumps of the extent list, the blocks and the snapshot)
+with the switch off and on (snapshot interval default, 0 and 60 s) and requires identical transcripts; the fast runs
+check both indexes against their lists after every call. `TestGuestVMFastmap`, `TestAstroMapsFastmap` and
+`TestMemVMAdversarialFastmap` (vm_adv, conc_adv) rerun the existing suites with the switch on. Shared by all
+titles: default off; a title turns it on in its profile after an A-B-A, and a mainline default needs the ASTRO +
+SAROS regression.
+
 ### Protection
 
 `sceKernelMprotect` and `sceKernelMtypeprotect` share `recomp_vm_protect` (core/nps5_vm.c):

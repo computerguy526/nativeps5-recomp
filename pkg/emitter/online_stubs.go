@@ -19,6 +19,7 @@ var onlineStubShims = map[string][]string{
 		"sceAcmContextDestroy",
 		"sceAcm_ConvReverb_SharedInput",
 		"sceAcm_FFT",
+		"sceAcm_Panner",
 	},
 	"libSceGameUpdate": {
 		"sceGameUpdateCheck",
@@ -40,11 +41,15 @@ var onlineStubShims = map[string][]string{
 		"sceHttp2GetStatusCode",
 		"sceHttp2ReadDataAsync",
 		"sceHttp2SendRequestAsync",
+		"sceHttp2SetAuthEnabled",
+		"sceHttp2SetAutoRedirect",
 		"sceHttp2SetConnectTimeOut",
 		"sceHttp2SetRecvTimeOut",
 		"sceHttp2SetRedirectCallback",
 		"sceHttp2SetResolveTimeOut",
 		"sceHttp2SetSendTimeOut",
+		"sceHttp2SetSslCallback",
+		"sceHttp2SslEnableOption",
 		"sceHttp2WaitAsync",
 	},
 	"libSceNpAuth": {
@@ -52,6 +57,7 @@ var onlineStubShims = map[string][]string{
 		"sceNpAuthGetIdTokenV3",
 	},
 	"libSceNpEntitlementAccess": {
+		"sceNpEntitlementAccessAbortRequest",
 		"sceNpEntitlementAccessDeleteRequest",
 		"sceNpEntitlementAccessInitialize",
 		"sceNpEntitlementAccessPollServiceEntitlementInfoList",
@@ -60,6 +66,9 @@ var onlineStubShims = map[string][]string{
 		"sceNpEntitlementAccessRequestUnifiedEntitlementInfoList",
 	},
 	"libSceNpGameIntent": {
+		"sceNpAppLauncherInitialize",
+		"sceNpAppLauncherLaunchApp",
+		"sceNpAppLauncherTerminate",
 		"sceNpGameIntentGetPropertyValueString",
 		"sceNpGameIntentReceiveIntent",
 	},

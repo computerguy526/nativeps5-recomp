@@ -83,6 +83,18 @@ size_t recomp_vm_unmapped_ranges(GuestContext *ctx, uint64_t (*out)[2], size_t m
 // with vm_mutex held by every such change).
 uint64_t recomp_vm_generation(void);
 void recomp_vm_note_change(void);
+// NPS5_DMEM_FASTMAP=1 (default off; docs/m1/memory.md "Fast map bookkeeping"): the extent list and the direct-memory
+// block and mapping lists each get an ordered index (core/nps5_ordidx.h), so map, unmap, protect and query start at
+// the right node instead of walking the whole list, and the crash-handler snapshot (nps5_mem_map_*) is republished
+// at most every NPS5_DMEM_FASTMAP_SNAP_MS (default 100) ms and whenever a reader asks for it. Results, errors and
+// the order of every hook call are the linear walk's. Read once.
+bool recomp_vm_fastmap_enabled(void);
+// Tests: the index of ctx's extent list against the list (order, keys, nodes, tree shape); takes vm_mutex.
+// Returns the number of mismatches, 0 when consistent, -1 when the index is not in use.
+int recomp_vm_fastmap_check(GuestContext *ctx);
+// Fast map mode: publishes the crash-handler snapshot now if a change is not published yet (blocks on vm_mutex,
+// may allocate; the caller must not hold vm_mutex). Nothing to do with the switch off.
+void recomp_vm_snapshot_sync(void);
 
 // Observers of guest mappings (the AGC driver's allocation registry, docs/m3/gpu-followups.md). Hooks may be NULL.
 // Ranges are guest addresses, page aligned, one call per extent. A hook must not call back into the VM.

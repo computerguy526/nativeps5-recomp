@@ -8,6 +8,7 @@
 //   KYTY_STUB_MISSING=<nid>[,<nid>...]  nid_entry returns null for these NIDs
 //   KYTY_STUB_ABI=<minor>       report ABI 1.<minor> (to test the host's version check)
 //   KYTY_STUB_NO_NID_ENTRY=1    nid_entry is null: the host falls back to dlsym(nid) (only "t7PlZ9nt5Lc" is exported)
+//   KYTY_STUB_API18=1           a 1.8 library: struct_size ends before discard_memory (the host must not call it)
 
 #include <pthread.h>
 #include <stdio.h>
@@ -158,6 +159,13 @@ static int api_invalidate(uint64_t base, uint64_t size) {
     c->a[1] = size;
     return KYTY_GPU_OK;
 }
+// ABI 1.9: what the real library answers when it handed pages over (1); 0 for a range below one page.
+static int api_discard(uint64_t base, uint64_t size) {
+    KytyStubCall *c = record(STUB_DISCARD);
+    c->a[0] = base;
+    c->a[1] = size;
+    return size >= 0x1000 ? 1 : 0;
+}
 static int api_protect(uint64_t base, uint64_t size, uint32_t flags) {
   KytyStubCall *c = record(STUB_PROTECT);
   c->a[0] = base; c->a[1] = size; c->a[2] = flags;
@@ -209,6 +217,7 @@ static KytyGpuApi g_api = {
     .handle_fault = api_fault,
     .protect_memory = api_protect,
     .guest_ready = api_guest_ready,
+    .discard_memory = api_discard,
 };
 
 KYTY_GPU_EXPORT const KytyGpuApi *KytyGpuGetApi(uint32_t abi_version) {
@@ -220,6 +229,7 @@ KYTY_GPU_EXPORT const KytyGpuApi *KytyGpuGetApi(uint32_t abi_version) {
   if ((e = getenv("KYTY_STUB_ABI"))) g_api.abi_version = (KYTY_GPU_ABI_VERSION_MAJOR << 16) | (uint32_t)atoi(e);
   if (getenv("KYTY_STUB_NO_NID_ENTRY")) g_api.nid_entry = NULL;
   if (getenv("KYTY_STUB_NO_GUEST_READY")) g_api.guest_ready = NULL; // a 1.8 library without guest_ready
+  if (getenv("KYTY_STUB_API18")) g_api.struct_size = KYTY_GPU_API_SIZE_1_8; // no discard_memory field
   if (getenv("KYTY_STUB_API17"))
       g_api.struct_size = KYTY_GPU_API_SIZE_1_7; // a 1.7 library: no guest_ready field at all
   return &g_api;
