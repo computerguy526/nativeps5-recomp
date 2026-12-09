@@ -310,11 +310,11 @@ static bool vm_split(GuestContext *proc, uint64_t at, bool include_free) {
         if (!e || (e->is_free && !include_free) || e->busy || at <= e->addr || at >= e->addr + e->size) return true;
         return vm_split_at(proc, e, at);
     }
-  for (GuestVMExtent *e = proc->vm_extents; e; e = e->next) {
-    if ((e->is_free && !include_free) || e->busy || at <= e->addr || at >= e->addr + e->size) continue;
-    return vm_split_at(proc, e, at);
-  }
-  return true; // no extent to split: the boundary already exists (or is in a hole)
+    for (GuestVMExtent *e = proc->vm_extents; e; e = e->next) {
+        if ((e->is_free && !include_free) || e->busy || at <= e->addr || at >= e->addr + e->size) continue;
+        return vm_split_at(proc, e, at);
+    }
+    return true; // no extent to split: the boundary already exists (or is in a hole)
 }
 
 bool recomp_vm_split_extent_at(GuestContext *proc, uint64_t at) { return vm_split(proc, at, false); }
