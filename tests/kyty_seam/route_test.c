@@ -61,10 +61,11 @@ bool nps5_diag_add_context_resolver(Nps5ContextResolver fn) { t_resolver = fn; t
 void nps5_mem_set_host_access_hooks(const Nps5HostAccessHooks *h) { if (h) { t_access = *h; t_naccess++; } }
 // NPS5_KYTY_WATCH_REPAIR's mapping check (nps5_kyty.c watch_mapped): the whole fake arena is one live mapping.
 void nps5_mem_classify(uint64_t host, Nps5FaultInfo *out) {
-  memset(out, 0, sizeof *out);
-  const bool in = g_nps5_arena.host_len && host >= g_nps5_arena.host_lo && host - g_nps5_arena.host_lo < g_nps5_arena.host_len;
-  out->cls = in ? NPS5_FA_MAPPED : NPS5_FA_NOT_GUEST;
-  out->guest = in ? g_nps5_arena.guest_org + (host - g_nps5_arena.host_lo) : 0;
+    memset(out, 0, sizeof *out);
+    const bool in =
+        g_nps5_arena.host_len && host >= g_nps5_arena.host_lo && host - g_nps5_arena.host_lo < g_nps5_arena.host_len;
+    out->cls = in ? NPS5_FA_MAPPED : NPS5_FA_NOT_GUEST;
+    out->guest = in ? g_nps5_arena.guest_org + (host - g_nps5_arena.host_lo) : 0;
 }
 void nps5_anyps5_enter(GuestContext *ctx, const char *name) { (void)name; t_ctx = ctx; t_in_call++; }
 void nps5_anyps5_leave(GuestContext *ctx, const char *name) { (void)ctx; (void)name; t_in_call--; }
@@ -163,32 +164,35 @@ static const uint64_t REGS[6] = {G0 + 0x100000, 0x22, 0x33, G0 + 0x4000, 0x55, 0
 
 // ABI 1.9 discard_memory (NPS5_AMPR_KYTY_DISCARD): the APR gate, and the seam call forwarded with guest addresses as
 // given; a 1.8 library (struct_size without the field) is never called.
-static const struct { uint64_t base, size; } k_discard[] = {{G0 + 0x10010, 0x3000}, {G0 + 0x20000, 0x800}, {G0 + 0x30000, 0}};
+static const struct {
+    uint64_t base, size;
+} k_discard[] = {{G0 + 0x10010, 0x3000}, {G0 + 0x20000, 0x800}, {G0 + 0x30000, 0}};
 static void test_discard(bool api19) {
-  // The switch: "1" only.
-  CHECK(nps5_ampr_discard_parse("1") && !nps5_ampr_discard_parse(NULL) && !nps5_ampr_discard_parse("") &&
-        !nps5_ampr_discard_parse("0") && !nps5_ampr_discard_parse("11") && !nps5_ampr_discard_parse("on"));
-  // A read hands its destination over only when on, in a Kyty runtime, with the file open, for a non-empty range.
-  CHECK(nps5_ampr_discard_wanted(1, 1, 1, 0x1000) && !nps5_ampr_discard_wanted(0, 1, 1, 0x1000) &&
-        !nps5_ampr_discard_wanted(1, 0, 1, 0x1000) && !nps5_ampr_discard_wanted(1, 1, 0, 0x1000) &&
-        !nps5_ampr_discard_wanted(1, 1, 1, 0));
-  const uint32_t before = count_stub(STUB_DISCARD);
-  CHECK(nps5_kyty_discard_for_overwrite(k_discard[0].base, k_discard[0].size) == (api19 ? 1 : 0));
-  CHECK(nps5_kyty_discard_for_overwrite(k_discard[1].base, k_discard[1].size) == 0); // the library acted on nothing
-  CHECK(nps5_kyty_discard_for_overwrite(k_discard[2].base, k_discard[2].size) == 0); // empty: never called
-  if (!api19) {
-    CHECK(count_stub(STUB_DISCARD) == before);
-    return;
-  }
-  CHECK(count_stub(STUB_DISCARD) == before + 2);
-  uint32_t seen = 0;
-  for (uint32_t i = 0; i < g_stub->ncalls; i++) {
-    const KytyStubCall *c = &g_stub->calls[i];
-    if (c->kind != STUB_DISCARD) continue;
-    CHECK(seen < 2 && c->a[0] == k_discard[seen].base && c->a[1] == k_discard[seen].size); // guest values, untouched
-    seen++;
-  }
-  CHECK(seen == 2);
+    // The switch: "1" only.
+    CHECK(nps5_ampr_discard_parse("1") && !nps5_ampr_discard_parse(NULL) && !nps5_ampr_discard_parse("") &&
+          !nps5_ampr_discard_parse("0") && !nps5_ampr_discard_parse("11") && !nps5_ampr_discard_parse("on"));
+    // A read hands its destination over only when on, in a Kyty runtime, with the file open, for a non-empty range.
+    CHECK(nps5_ampr_discard_wanted(1, 1, 1, 0x1000) && !nps5_ampr_discard_wanted(0, 1, 1, 0x1000) &&
+          !nps5_ampr_discard_wanted(1, 0, 1, 0x1000) && !nps5_ampr_discard_wanted(1, 1, 0, 0x1000) &&
+          !nps5_ampr_discard_wanted(1, 1, 1, 0));
+    const uint32_t before = count_stub(STUB_DISCARD);
+    CHECK(nps5_kyty_discard_for_overwrite(k_discard[0].base, k_discard[0].size) == (api19 ? 1 : 0));
+    CHECK(nps5_kyty_discard_for_overwrite(k_discard[1].base, k_discard[1].size) == 0); // the library acted on nothing
+    CHECK(nps5_kyty_discard_for_overwrite(k_discard[2].base, k_discard[2].size) == 0); // empty: never called
+    if (!api19) {
+        CHECK(count_stub(STUB_DISCARD) == before);
+        return;
+    }
+    CHECK(count_stub(STUB_DISCARD) == before + 2);
+    uint32_t seen = 0;
+    for (uint32_t i = 0; i < g_stub->ncalls; i++) {
+        const KytyStubCall *c = &g_stub->calls[i];
+        if (c->kind != STUB_DISCARD) continue;
+        CHECK(seen < 2 && c->a[0] == k_discard[seen].base &&
+              c->a[1] == k_discard[seen].size); // guest values, untouched
+        seen++;
+    }
+    CHECK(seen == 2);
 }
 
 // The default path: the switch is off.
@@ -240,18 +244,19 @@ static void test_all_routes_reach_kyty(bool host_pointers) {
   CHECK(nps5_kyty_active() && t_nhooks == 1 && t_nresolvers == 1 && t_naccess == 1 && nps5_kyty_watch_ready());
   CHECK(g_stub && g_stub->host && g_stub->calls[0].kind == STUB_INIT);
   const bool optin = optin_on();
-  CHECK(count_stub(STUB_NID_ENTRY) == (optin ? 129u : 125u) && count_stub(STUB_START) == 1 && g_stub->in_main_thread == 1);
-  CHECK(nps5_kyty_route_optin("eb-gvTYQcoY") && nps5_kyty_route_optin("Lkf86B98qPc") && !nps5_kyty_route_optin("Yw0jKSqop+E") &&
-        !nps5_kyty_route_optin(NULL));
+  CHECK(count_stub(STUB_NID_ENTRY) == (optin ? 129u : 125u) && count_stub(STUB_START) == 1 &&
+        g_stub->in_main_thread == 1);
+  CHECK(nps5_kyty_route_optin("eb-gvTYQcoY") && nps5_kyty_route_optin("Lkf86B98qPc") &&
+        !nps5_kyty_route_optin("Yw0jKSqop+E") && !nps5_kyty_route_optin(NULL));
   const KytyGpuHostInfo *info = g_stub->host->host_info(g_stub->host->user);
   CHECK(info->struct_size == sizeof *info && info->guest_bias == g_bias && info->host_page_size == 16384 && info->tracker_page_size == 4096 &&
         (info->flags & KYTY_GPU_HOST_HOSTED_MEMORY) && (info->flags & KYTY_GPU_HOST_MAIN_QUEUE) && info->guest_hi == G0 + ARENA);
   CHECK(g_stub->host->struct_size == sizeof(KytyGpuHostCallbacks) && g_stub->host->abi_version == KYTY_GPU_ABI_VERSION && g_stub->host->donate_guest_range == NULL);
   int optins = 0;
   for (unsigned i = 0; i < nps5_kyty_route_count; i++) {
-    const Nps5KytyRoute *r = &nps5_kyty_routes[i];
-    optins += is_optin(r->name);
-    if (!optin && is_optin(r->name)) check_optin_kept(r);
+      const Nps5KytyRoute *r = &nps5_kyty_routes[i];
+      optins += is_optin(r->name);
+      if (!optin && is_optin(r->name)) check_optin_kept(r);
   }
   CHECK(optins == 4);
   const uint64_t direct0 = fake_direct.calls, gpu0 = fake_gpu->calls;

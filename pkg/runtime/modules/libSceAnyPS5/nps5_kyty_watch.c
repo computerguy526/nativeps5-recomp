@@ -108,17 +108,19 @@ void nps5_kyty_watch_shutdown(void) {
 static int apply(uint64_t first, uint64_t end, int prot) {
   atomic_fetch_add_explicit(&s_protects, 1, memory_order_relaxed);
   const int saved = errno;
-  const int rc = g_cfg.host_protect((void *)(uintptr_t)(g_cfg.bias + (first << NPS5_KW_HOST_SHIFT)), (size_t)((end - first) << NPS5_KW_HOST_SHIFT), prot);
+  const int rc = g_cfg.host_protect((void *)(uintptr_t)(g_cfg.bias + (first << NPS5_KW_HOST_SHIFT)),
+                                    (size_t)((end - first) << NPS5_KW_HOST_SHIFT), prot);
   if (rc != 0) {
-    const int e = errno;
-    atomic_fetch_add_explicit(&s_protect_failed, 1, memory_order_relaxed);
-    for (uint64_t p = first; p < end; p++) {
-      const uint8_t g = g_gprot[p]; // a never-recorded page is recorded read-write (what guest_prot() reads anyway)
-      g_gprot[p] = (uint8_t)((g & (GP_RECORDED | GP_STALE)) ? (g | GP_STALE) : (GP_RECORDED | GP_STALE | PROT_READ | PROT_WRITE));
-    }
-    errno = e;
+      const int e = errno;
+      atomic_fetch_add_explicit(&s_protect_failed, 1, memory_order_relaxed);
+      for (uint64_t p = first; p < end; p++) {
+          const uint8_t g = g_gprot[p]; // a never-recorded page is recorded read-write (what guest_prot() reads anyway)
+          g_gprot[p] = (uint8_t)((g & (GP_RECORDED | GP_STALE)) ? (g | GP_STALE)
+                                                                : (GP_RECORDED | GP_STALE | PROT_READ | PROT_WRITE));
+      }
+      errno = e;
   } else {
-    errno = saved;
+      errno = saved;
   }
   return rc;
 }
@@ -205,19 +207,20 @@ void nps5_kyty_watch_forget(uint64_t guest, uint64_t size) {
     if (atomic_load_explicit(&g_watch[page], memory_order_relaxed) == 0 && g_gprot[page] == 0) continue; // untouched: do not commit the array
     lock_for(page << NPS5_KW_HOST_SHIFT);
     const uint8_t w = atomic_load_explicit(&g_watch[page], memory_order_relaxed), g = g_gprot[page];
-    const int gp = (g & (GP_RECORDED | GP_STALE)) ? (g & 3) : (PROT_READ | PROT_WRITE); // recorded, or carried by a note
+    const int gp =
+        (g & (GP_RECORDED | GP_STALE)) ? (g & 3) : (PROT_READ | PROT_WRITE); // recorded, or carried by a note
     atomic_store_explicit(&g_watch[page], 0, memory_order_release);
     if (w != 0) {
-      // The host page may keep the watch's protection (the caller unmaps it, or it does not: a guest protection
-      // change that drops the GPU range keeps the pages). Noted for the fault path (NPS5_KW_REPAIR_FAULT).
-      atomic_fetch_add_explicit(&s_forget_armed, 1, memory_order_relaxed);
-      g_gprot[page] = (uint8_t)(GP_STALE | (unsigned)gp);
-      if ((g_cfg.repair & NPS5_KW_REPAIR_FORGET) && effective(w, gp) != gp && apply(page, page + 1, gp) == 0)
-        atomic_fetch_add_explicit(&s_forget_restored, 1, memory_order_relaxed);
+        // The host page may keep the watch's protection (the caller unmaps it, or it does not: a guest protection
+        // change that drops the GPU range keeps the pages). Noted for the fault path (NPS5_KW_REPAIR_FAULT).
+        atomic_fetch_add_explicit(&s_forget_armed, 1, memory_order_relaxed);
+        g_gprot[page] = (uint8_t)(GP_STALE | (unsigned)gp);
+        if ((g_cfg.repair & NPS5_KW_REPAIR_FORGET) && effective(w, gp) != gp && apply(page, page + 1, gp) == 0)
+            atomic_fetch_add_explicit(&s_forget_restored, 1, memory_order_relaxed);
     } else {
-      // the record is reset as always; an earlier note stays (with the guest protection it carried) until the guest
-      // protection is set again
-      g_gprot[page] = (g & GP_STALE) ? (uint8_t)(GP_STALE | (unsigned)gp) : 0;
+        // the record is reset as always; an earlier note stays (with the guest protection it carried) until the guest
+        // protection is set again
+        g_gprot[page] = (g & GP_STALE) ? (uint8_t)(GP_STALE | (unsigned)gp) : 0;
     }
     unlock_for(page << NPS5_KW_HOST_SHIFT);
   }
@@ -247,17 +250,19 @@ static int kernel_allows(uint64_t host, int is_write) {
 // The kernel's protection of the host page (PROT_READ|PROT_WRITE bits), -1 nothing mapped / unknown.
 static int kernel_prot(uint64_t host) {
 #if defined(__APPLE__)
-  mach_vm_address_t addr = (mach_vm_address_t)host;
-  mach_vm_size_t size = 0;
-  vm_region_basic_info_data_64_t info;
-  mach_msg_type_number_t count = VM_REGION_BASIC_INFO_COUNT_64;
-  mach_port_t object = MACH_PORT_NULL;
-  if (mach_vm_region(mach_task_self(), &addr, &size, VM_REGION_BASIC_INFO_64, (vm_region_info_t)&info, &count, &object) != KERN_SUCCESS) return -1;
-  if (addr > host) return -1;
-  return ((info.protection & VM_PROT_READ) ? PROT_READ : 0) | ((info.protection & VM_PROT_WRITE) ? PROT_WRITE : 0);
+    mach_vm_address_t addr = (mach_vm_address_t)host;
+    mach_vm_size_t size = 0;
+    vm_region_basic_info_data_64_t info;
+    mach_msg_type_number_t count = VM_REGION_BASIC_INFO_COUNT_64;
+    mach_port_t object = MACH_PORT_NULL;
+    if (mach_vm_region(mach_task_self(), &addr, &size, VM_REGION_BASIC_INFO_64, (vm_region_info_t)&info, &count,
+                       &object) != KERN_SUCCESS)
+        return -1;
+    if (addr > host) return -1;
+    return ((info.protection & VM_PROT_READ) ? PROT_READ : 0) | ((info.protection & VM_PROT_WRITE) ? PROT_WRITE : 0);
 #else
-  (void)host;
-  return -1;
+    (void)host;
+    return -1;
 #endif
 }
 
@@ -266,31 +271,33 @@ static int kernel_prot(uint64_t host) {
 // guest mapping kept the dropped watch's protection: it gets the protection the table says and the access is retried.
 // Anything else stays a crash. Every such fault is reported to on_stale. Signal handler; one Mach call.
 static bool stale_repair(uint64_t guest, uint64_t host, int is_write) {
-  if (!(g_cfg.repair & NPS5_KW_REPAIR_FAULT)) return false;
-  const uint64_t page = guest >> NPS5_KW_HOST_SHIFT;
-  const int need = is_write ? PROT_WRITE : PROT_READ;
-  const int mapped = g_cfg.mapped ? (g_cfg.mapped(host) ? 1 : 0) : 1;
-  bool repaired = false;
-  lock_for(guest);
-  const uint8_t w = atomic_load_explicit(&g_watch[page], memory_order_acquire), g = g_gprot[page];
-  if (byte_traps(w, is_write)) { // armed again meanwhile: the ordinary watch fault on the retry
-    unlock_for(guest);
-    return true;
-  }
-  const int kp = kernel_prot(host);
-  const int gp = (g & (GP_RECORDED | GP_STALE)) ? (g & 3) : (PROT_READ | PROT_WRITE);
-  if ((g & GP_STALE) && mapped && kp >= 0 && (kp & need) == 0) {
-    const int eff = effective(w, gp); // w does not trap this access: eff allows it exactly when the guest does
-    if ((eff & need) && apply(page, page + 1, eff) == 0) {
-      g_gprot[page] = (uint8_t)(GP_RECORDED | (unsigned)gp); // consistent again: the guest protection is what it was at the drop
-      repaired = true;
+    if (!(g_cfg.repair & NPS5_KW_REPAIR_FAULT)) return false;
+    const uint64_t page = guest >> NPS5_KW_HOST_SHIFT;
+    const int need = is_write ? PROT_WRITE : PROT_READ;
+    const int mapped = g_cfg.mapped ? (g_cfg.mapped(host) ? 1 : 0) : 1;
+    bool repaired = false;
+    lock_for(guest);
+    const uint8_t w = atomic_load_explicit(&g_watch[page], memory_order_acquire), g = g_gprot[page];
+    if (byte_traps(w, is_write)) { // armed again meanwhile: the ordinary watch fault on the retry
+        unlock_for(guest);
+        return true;
     }
-  }
-  unlock_for(guest);
-  atomic_fetch_add_explicit(&s_stale_faults, 1, memory_order_relaxed);
-  if (repaired) atomic_fetch_add_explicit(&s_stale_repaired, 1, memory_order_relaxed);
-  if (g_cfg.on_stale) g_cfg.on_stale(guest, is_write, g, w, kp, repaired ? 1 : 0, mapped);
-  return repaired;
+    const int kp = kernel_prot(host);
+    const int gp = (g & (GP_RECORDED | GP_STALE)) ? (g & 3) : (PROT_READ | PROT_WRITE);
+    if ((g & GP_STALE) && mapped && kp >= 0 && (kp & need) == 0) {
+        const int eff = effective(w, gp); // w does not trap this access: eff allows it exactly when the guest does
+        if ((eff & need) && apply(page, page + 1, eff) == 0) {
+            g_gprot[page] =
+                (uint8_t)(GP_RECORDED |
+                          (unsigned)gp); // consistent again: the guest protection is what it was at the drop
+            repaired = true;
+        }
+    }
+    unlock_for(guest);
+    atomic_fetch_add_explicit(&s_stale_faults, 1, memory_order_relaxed);
+    if (repaired) atomic_fetch_add_explicit(&s_stale_repaired, 1, memory_order_relaxed);
+    if (g_cfg.on_stale) g_cfg.on_stale(guest, is_write, g, w, kp, repaired ? 1 : 0, mapped);
+    return repaired;
 }
 
 // A fault on a page with no armed tracker page. Either it is not a watch fault at all, or the access raced with a

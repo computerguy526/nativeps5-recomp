@@ -197,37 +197,42 @@ void shim_sceAudioOut2ContextQueryMemory(GuestContext *ctx) {
 }
 
 static void ao2_context_create(GuestContext *ctx) {
-  const Ao2ContextParam *p = (const Ao2ContextParam *)NPS5_G2H(ctx, ctx->rdi);
-  uint64_t *out = (uint64_t *)NPS5_G2H(ctx, ctx->rcx); // (params, buffer, bufferSize, ctx*)
-  if (!p || !out) RET32(ctx, AO2_ERR_INVALID_ARGUMENT);
-  uint32_t grain = p->num_grains ? p->num_grains : AO2_DEFAULT_GRAIN;
-  uint32_t chunk = grain <= 2048 ? grain : 2048;
-  if (grain > 12000 || grain % chunk != 0) RET32(ctx, AO2_ERR_INVALID_ARGUMENT);
-  pthread_mutex_lock(&g_lock);
-  int idx = -1;
-  for (int i = 0; i < AO2_MAX_CTX; i++) if (!g_ctx[i].used) { idx = i; break; }
-  if (idx < 0) {
+    const Ao2ContextParam *p = (const Ao2ContextParam *)NPS5_G2H(ctx, ctx->rdi);
+    uint64_t *out = (uint64_t *)NPS5_G2H(ctx, ctx->rcx); // (params, buffer, bufferSize, ctx*)
+    if (!p || !out) RET32(ctx, AO2_ERR_INVALID_ARGUMENT);
+    uint32_t grain = p->num_grains ? p->num_grains : AO2_DEFAULT_GRAIN;
+    uint32_t chunk = grain <= 2048 ? grain : 2048;
+    if (grain > 12000 || grain % chunk != 0) RET32(ctx, AO2_ERR_INVALID_ARGUMENT);
+    pthread_mutex_lock(&g_lock);
+    int idx = -1;
+    for (int i = 0; i < AO2_MAX_CTX; i++)
+        if (!g_ctx[i].used) {
+            idx = i;
+            break;
+        }
+    if (idx < 0) {
+        pthread_mutex_unlock(&g_lock);
+        ao2_once("ContextCreate", "more than 8 contexts");
+        RET32(ctx, AO2_ERR_INVALID_ARGUMENT);
+    }
+    Ao2Ctx *c = &g_ctx[idx];
+    memset(c, 0, sizeof(*c));
+    c->grain = grain;
+    c->chunk = chunk;
+    c->queue_depth = p->queue_depth ? p->queue_depth : 1;
+    c->max_ports = p->max_ports;
+    int32_t h =
+        ps4_audioout_port_open(0xFF, PS4_AUDIO_OUT_PORT_MAIN, 0, chunk, AO2_RATE, PS4_AUDIO_OUT_FMT_FLOAT_STEREO);
+    if (h <= 0) {
+        pthread_mutex_unlock(&g_lock);
+        ao2_once("ContextCreate", "cannot open the output port");
+        RET32(ctx, AO2_ERR_INVALID_ARGUMENT);
+    }
+    c->out_port = h;
+    c->used = 1;
     pthread_mutex_unlock(&g_lock);
-    ao2_once("ContextCreate", "more than 8 contexts");
-    RET32(ctx, AO2_ERR_INVALID_ARGUMENT);
-  }
-  Ao2Ctx *c = &g_ctx[idx];
-  memset(c, 0, sizeof(*c));
-  c->grain = grain;
-  c->chunk = chunk;
-  c->queue_depth = p->queue_depth ? p->queue_depth : 1;
-  c->max_ports = p->max_ports;
-  int32_t h = ps4_audioout_port_open(0xFF, PS4_AUDIO_OUT_PORT_MAIN, 0, chunk, AO2_RATE, PS4_AUDIO_OUT_FMT_FLOAT_STEREO);
-  if (h <= 0) {
-    pthread_mutex_unlock(&g_lock);
-    ao2_once("ContextCreate", "cannot open the output port");
-    RET32(ctx, AO2_ERR_INVALID_ARGUMENT);
-  }
-  c->out_port = h;
-  c->used = 1;
-  pthread_mutex_unlock(&g_lock);
-  *out = (uint64_t)idx + 1;
-  RET32(ctx, AO2_OK);
+    *out = (uint64_t)idx + 1;
+    RET32(ctx, AO2_OK);
 }
 
 static void port_release(Ao2Port *p) {
@@ -236,88 +241,110 @@ static void port_release(Ao2Port *p) {
 }
 
 static void ao2_context_destroy(GuestContext *ctx) {
-  pthread_mutex_lock(&g_lock);
-  Ao2Ctx *c = ctx_from_handle(ctx->rdi);
-  if (!c) { pthread_mutex_unlock(&g_lock); RET32(ctx, AO2_ERR_INVALID_HANDLE); }
-  int idx = (int)(c - g_ctx);
-  for (int i = 0; i < AO2_MAX_PORTS; i++) if (g_ports[i].used && g_ports[i].ctx_idx == idx) port_release(&g_ports[i]);
-  for (int i = 0; i < c->nadv; i++) free(c->adv[i]);
-  int out = c->out_port;
-  memset(c, 0, sizeof(*c));
-  pthread_mutex_unlock(&g_lock);
-  ps4_audioout_port_close(out);
-  RET32(ctx, AO2_OK);
+    pthread_mutex_lock(&g_lock);
+    Ao2Ctx *c = ctx_from_handle(ctx->rdi);
+    if (!c) {
+        pthread_mutex_unlock(&g_lock);
+        RET32(ctx, AO2_ERR_INVALID_HANDLE);
+    }
+    int idx = (int)(c - g_ctx);
+    for (int i = 0; i < AO2_MAX_PORTS; i++)
+        if (g_ports[i].used && g_ports[i].ctx_idx == idx) port_release(&g_ports[i]);
+    for (int i = 0; i < c->nadv; i++)
+        free(c->adv[i]);
+    int out = c->out_port;
+    memset(c, 0, sizeof(*c));
+    pthread_mutex_unlock(&g_lock);
+    ps4_audioout_port_close(out);
+    RET32(ctx, AO2_OK);
 }
 
 static void ao2_context_set_attributes(GuestContext *ctx) {
-  pthread_mutex_lock(&g_lock);
-  Ao2Ctx *c = ctx_from_handle(ctx->rdi);
-  pthread_mutex_unlock(&g_lock);
-  if (!c) RET32(ctx, AO2_ERR_INVALID_HANDLE);
-  if (!ctx->rsi && ctx->rdx) RET32(ctx, AO2_ERR_INVALID_ARGUMENT);
-  if (ctx->rdx) ao2_once("ContextSetAttributes", "context attributes are not modelled and are ignored");
-  RET32(ctx, AO2_OK);
+    pthread_mutex_lock(&g_lock);
+    Ao2Ctx *c = ctx_from_handle(ctx->rdi);
+    pthread_mutex_unlock(&g_lock);
+    if (!c) RET32(ctx, AO2_ERR_INVALID_HANDLE);
+    if (!ctx->rsi && ctx->rdx) RET32(ctx, AO2_ERR_INVALID_ARGUMENT);
+    if (ctx->rdx) ao2_once("ContextSetAttributes", "context attributes are not modelled and are ignored");
+    RET32(ctx, AO2_OK);
 }
 
 static void ao2_port_create(GuestContext *ctx) {
-  const Ao2PortParam *pp = (const Ao2PortParam *)NPS5_G2H(ctx, ctx->rsi);
-  uint64_t *out = (uint64_t *)NPS5_G2H(ctx, ctx->rdx);
-  pthread_mutex_lock(&g_lock);
-  Ao2Ctx *c = ctx_from_handle(ctx->rdi);
-  if (!c) { pthread_mutex_unlock(&g_lock); RET32(ctx, AO2_ERR_INVALID_HANDLE); }
-  if (!pp || !out) { pthread_mutex_unlock(&g_lock); RET32(ctx, AO2_ERR_INVALID_ARGUMENT); }
-  uint32_t channels = (pp->data_format >> 8) & 0xF;
-  uint32_t stype = pp->data_format & 0x7F;
-  const Fold *f = fold_for(channels);
-  if (pp->port_type == 0) {
-    if ((pp->data_format & 0x80u) != 0 && channels != 8) {
-      *out = (uint64_t)-1;
-      pthread_mutex_unlock(&g_lock);
-      RET32(ctx, AO2_ERR_INVALID_PARAM);
+    const Ao2PortParam *pp = (const Ao2PortParam *)NPS5_G2H(ctx, ctx->rsi);
+    uint64_t *out = (uint64_t *)NPS5_G2H(ctx, ctx->rdx);
+    pthread_mutex_lock(&g_lock);
+    Ao2Ctx *c = ctx_from_handle(ctx->rdi);
+    if (!c) {
+        pthread_mutex_unlock(&g_lock);
+        RET32(ctx, AO2_ERR_INVALID_HANDLE);
     }
-    if (!f || channels == 6 || stype > 1) {
-      *out = (uint64_t)-1;
-      pthread_mutex_unlock(&g_lock);
-      RET32(ctx, AO2_ERR_UNSUPPORTED_FORMAT);
+    if (!pp || !out) {
+        pthread_mutex_unlock(&g_lock);
+        RET32(ctx, AO2_ERR_INVALID_ARGUMENT);
     }
-  }
-  if (!f || stype > 1) {
+    uint32_t channels = (pp->data_format >> 8) & 0xF;
+    uint32_t stype = pp->data_format & 0x7F;
+    const Fold *f = fold_for(channels);
+    if (pp->port_type == 0) {
+        if ((pp->data_format & 0x80u) != 0 && channels != 8) {
+            *out = (uint64_t)-1;
+            pthread_mutex_unlock(&g_lock);
+            RET32(ctx, AO2_ERR_INVALID_PARAM);
+        }
+        if (!f || channels == 6 || stype > 1) {
+            *out = (uint64_t)-1;
+            pthread_mutex_unlock(&g_lock);
+            RET32(ctx, AO2_ERR_UNSUPPORTED_FORMAT);
+        }
+    }
+    if (!f || stype > 1) {
+        pthread_mutex_unlock(&g_lock);
+        ao2_once("PortCreate", "unsupported data format");
+        *out = (uint64_t)-1;
+        RET32(ctx, AO2_ERR_UNSUPPORTED_FORMAT);
+    }
+    int idx = -1;
+    for (int i = 0; i < AO2_MAX_PORTS; i++)
+        if (!g_ports[i].used) {
+            idx = i;
+            break;
+        }
+    if (idx < 0) {
+        pthread_mutex_unlock(&g_lock);
+        RET32(ctx, AO2_ERR_INVALID_ARGUMENT);
+    }
+    Ao2Port *p = &g_ports[idx];
+    memset(p, 0, sizeof(*p));
+    p->used = 1;
+    p->ctx_idx = (int)(c - g_ctx);
+    p->type = pp->port_type;
+    p->data_format = pp->data_format;
+    p->channels = channels;
+    p->is_int16 = stype == 1;
+    for (int i = 0; i < AO2_MAX_CH; i++)
+        p->volume[i] = 1.0f;
+    *out = (uint64_t)idx + 1;
     pthread_mutex_unlock(&g_lock);
-    ao2_once("PortCreate", "unsupported data format");
-    *out = (uint64_t)-1;
-    RET32(ctx, AO2_ERR_UNSUPPORTED_FORMAT);
-  }
-  int idx = -1;
-  for (int i = 0; i < AO2_MAX_PORTS; i++) if (!g_ports[i].used) { idx = i; break; }
-  if (idx < 0) {
-    pthread_mutex_unlock(&g_lock);
-    RET32(ctx, AO2_ERR_INVALID_ARGUMENT);
-  }
-  Ao2Port *p = &g_ports[idx];
-  memset(p, 0, sizeof(*p));
-  p->used = 1;
-  p->ctx_idx = (int)(c - g_ctx);
-  p->type = pp->port_type;
-  p->data_format = pp->data_format;
-  p->channels = channels;
-  p->is_int16 = stype == 1;
-  for (int i = 0; i < AO2_MAX_CH; i++) p->volume[i] = 1.0f;
-  *out = (uint64_t)idx + 1;
-  pthread_mutex_unlock(&g_lock);
-  if (pp->port_type == AO2_PORT_PAD_VIBRATION) {
-    if (nps5_haptics_open()) ao2_once("PortCreate(vibration)", "haptic audio goes to the controller (HD or rumble; NPS5_HAPTICS=0 disables)");
-    else ao2_once("PortCreate(vibration)", "haptic audio is dropped (NPS5_HAPTICS=0)");
-  }
-  RET32(ctx, AO2_OK);
+    if (pp->port_type == AO2_PORT_PAD_VIBRATION) {
+        if (nps5_haptics_open())
+            ao2_once("PortCreate(vibration)",
+                     "haptic audio goes to the controller (HD or rumble; NPS5_HAPTICS=0 disables)");
+        else
+            ao2_once("PortCreate(vibration)", "haptic audio is dropped (NPS5_HAPTICS=0)");
+    }
+    RET32(ctx, AO2_OK);
 }
 
 static void ao2_port_destroy(GuestContext *ctx) {
-  pthread_mutex_lock(&g_lock);
-  Ao2Port *p = port_from_handle(ctx->rdi);
-  if (!p) { pthread_mutex_unlock(&g_lock); RET32(ctx, AO2_ERR_INVALID_HANDLE); }
-  port_release(p);
-  pthread_mutex_unlock(&g_lock);
-  RET32(ctx, AO2_OK);
+    pthread_mutex_lock(&g_lock);
+    Ao2Port *p = port_from_handle(ctx->rdi);
+    if (!p) {
+        pthread_mutex_unlock(&g_lock);
+        RET32(ctx, AO2_ERR_INVALID_HANDLE);
+    }
+    port_release(p);
+    pthread_mutex_unlock(&g_lock);
+    RET32(ctx, AO2_OK);
 }
 
 void shim_sceAudioOut2PortGetState(GuestContext *ctx) {
@@ -338,40 +365,46 @@ void shim_sceAudioOut2PortGetState(GuestContext *ctx) {
 // attribute ids: 0 = PCM data pointer (value -> 8-byte cell holding the guest pointer),
 // 1 = one float gain per channel. Others are logged and ignored.
 static void ao2_port_set_attributes(GuestContext *ctx) {
-  const Ao2Attribute *at = (const Ao2Attribute *)NPS5_G2H(ctx, ctx->rsi);
-  uint32_t n = (uint32_t)ctx->rdx;
-  pthread_mutex_lock(&g_lock);
-  Ao2Port *p = port_from_handle(ctx->rdi);
-  if (!p) { pthread_mutex_unlock(&g_lock); RET32(ctx, AO2_ERR_INVALID_HANDLE); }
-  if (!at && n) { pthread_mutex_unlock(&g_lock); RET32(ctx, AO2_ERR_INVALID_ARGUMENT); }
-  Ao2Ctx *c = &g_ctx[p->ctx_idx];
-  for (uint32_t i = 0; i < n; i++) {
-    const void *val = NPS5_G2H(ctx, at[i].value);
-    if (!val) continue;
-    if (at[i].attribute_id == 0 && at[i].value_size == 8) {
-      uint64_t g;
-      memcpy(&g, val, 8);
-      size_t bytes = port_grain_bytes(c, p);
-      if (g && RECOMP_MEM_OK(ctx) && g < ctx->mem_size && bytes <= ctx->mem_size - g) {
-        void *copy = malloc(bytes);
-        memcpy(copy, NPS5_G2H(ctx, g), bytes);
-        if (p->nqueued == AO2_QUEUED_DATA_MAX) {
-          free(p->queued[0].pcm);
-          memmove(&p->queued[0], &p->queued[1], sizeof(Ao2Queued) * (AO2_QUEUED_DATA_MAX - 1));
-          p->nqueued--;
-        }
-        p->queued[p->nqueued++].pcm = copy;
-        p->repeat_ptr = (p->last_buf == 0) ? g : 0;
-        p->last_buf = g;
-      }
-    } else if (at[i].attribute_id == 1 && p->channels && at[i].value_size == p->channels * 4u) {
-      memcpy(p->volume, val, at[i].value_size);
-    } else {
-      ao2_once("PortSetAttributes", "attribute id not modelled; ignored");
+    const Ao2Attribute *at = (const Ao2Attribute *)NPS5_G2H(ctx, ctx->rsi);
+    uint32_t n = (uint32_t)ctx->rdx;
+    pthread_mutex_lock(&g_lock);
+    Ao2Port *p = port_from_handle(ctx->rdi);
+    if (!p) {
+        pthread_mutex_unlock(&g_lock);
+        RET32(ctx, AO2_ERR_INVALID_HANDLE);
     }
-  }
-  pthread_mutex_unlock(&g_lock);
-  RET32(ctx, AO2_OK);
+    if (!at && n) {
+        pthread_mutex_unlock(&g_lock);
+        RET32(ctx, AO2_ERR_INVALID_ARGUMENT);
+    }
+    Ao2Ctx *c = &g_ctx[p->ctx_idx];
+    for (uint32_t i = 0; i < n; i++) {
+        const void *val = NPS5_G2H(ctx, at[i].value);
+        if (!val) continue;
+        if (at[i].attribute_id == 0 && at[i].value_size == 8) {
+            uint64_t g;
+            memcpy(&g, val, 8);
+            size_t bytes = port_grain_bytes(c, p);
+            if (g && RECOMP_MEM_OK(ctx) && g < ctx->mem_size && bytes <= ctx->mem_size - g) {
+                void *copy = malloc(bytes);
+                memcpy(copy, NPS5_G2H(ctx, g), bytes);
+                if (p->nqueued == AO2_QUEUED_DATA_MAX) {
+                    free(p->queued[0].pcm);
+                    memmove(&p->queued[0], &p->queued[1], sizeof(Ao2Queued) * (AO2_QUEUED_DATA_MAX - 1));
+                    p->nqueued--;
+                }
+                p->queued[p->nqueued++].pcm = copy;
+                p->repeat_ptr = (p->last_buf == 0) ? g : 0;
+                p->last_buf = g;
+            }
+        } else if (at[i].attribute_id == 1 && p->channels && at[i].value_size == p->channels * 4u) {
+            memcpy(p->volume, val, at[i].value_size);
+        } else {
+            ao2_once("PortSetAttributes", "attribute id not modelled; ignored");
+        }
+    }
+    pthread_mutex_unlock(&g_lock);
+    RET32(ctx, AO2_OK);
 }
 
 // Mixes the ports of context idx into out (grain frames, stereo float, master gain and clamp
@@ -431,47 +464,54 @@ static void mix_context(GuestContext *ctx, Ao2Ctx *c, float *out) {
 }
 
 static void ao2_context_advance(GuestContext *ctx) {
-  pthread_mutex_lock(&g_lock);
-  Ao2Ctx *c = ctx_from_handle(ctx->rdi);
-  if (!c) { pthread_mutex_unlock(&g_lock); RET32(ctx, AO2_ERR_INVALID_HANDLE); }
-  if (c->nadv < AO2_ADV_MAX) {
-    float *g = (float *)malloc((size_t)c->grain * 2 * sizeof(float));
-    mix_context(ctx, c, g);
-    c->adv[c->nadv++] = g;
-  } else {
-    ao2_once("ContextAdvance", "more than 4 advanced grains pending; the newest is dropped");
-  }
-  c->advances++;
-  pthread_mutex_unlock(&g_lock);
-  RET32(ctx, AO2_OK);
+    pthread_mutex_lock(&g_lock);
+    Ao2Ctx *c = ctx_from_handle(ctx->rdi);
+    if (!c) {
+        pthread_mutex_unlock(&g_lock);
+        RET32(ctx, AO2_ERR_INVALID_HANDLE);
+    }
+    if (c->nadv < AO2_ADV_MAX) {
+        float *g = (float *)malloc((size_t)c->grain * 2 * sizeof(float));
+        mix_context(ctx, c, g);
+        c->adv[c->nadv++] = g;
+    } else {
+        ao2_once("ContextAdvance", "more than 4 advanced grains pending; the newest is dropped");
+    }
+    c->advances++;
+    pthread_mutex_unlock(&g_lock);
+    RET32(ctx, AO2_OK);
 }
 
 static void ao2_context_push(GuestContext *ctx) {
-  int blocking = (uint32_t)ctx->rsi != 0;
-  pthread_mutex_lock(&g_lock);
-  Ao2Ctx *c = ctx_from_handle(ctx->rdi);
-  if (!c) { pthread_mutex_unlock(&g_lock); RET32(ctx, AO2_ERR_INVALID_HANDLE); }
-  int out = c->out_port;
-  uint32_t grain = c->grain, chunk = c->chunk;
-  if (!blocking && ps4_audioout_port_writable(out) <= 0) {
+    int blocking = (uint32_t)ctx->rsi != 0;
+    pthread_mutex_lock(&g_lock);
+    Ao2Ctx *c = ctx_from_handle(ctx->rdi);
+    if (!c) {
+        pthread_mutex_unlock(&g_lock);
+        RET32(ctx, AO2_ERR_INVALID_HANDLE);
+    }
+    int out = c->out_port;
+    uint32_t grain = c->grain, chunk = c->chunk;
+    if (!blocking && ps4_audioout_port_writable(out) <= 0) {
+        pthread_mutex_unlock(&g_lock);
+        RET32(ctx, AO2_ERR_QUEUE_FULL);
+    }
+    float *buf;
+    if (c->nadv) {
+        buf = c->adv[0];
+        memmove(&c->adv[0], &c->adv[1], sizeof(float *) * (size_t)(c->nadv - 1));
+        c->nadv--;
+    } else {
+        buf = (float *)malloc((size_t)grain * 2 * sizeof(float));
+        mix_context(ctx, c, buf);
+    }
+    c->pushes++;
     pthread_mutex_unlock(&g_lock);
-    RET32(ctx, AO2_ERR_QUEUE_FULL);
-  }
-  float *buf;
-  if (c->nadv) {
-    buf = c->adv[0];
-    memmove(&c->adv[0], &c->adv[1], sizeof(float *) * (size_t)(c->nadv - 1));
-    c->nadv--;
-  } else {
-    buf = (float *)malloc((size_t)grain * 2 * sizeof(float));
-    mix_context(ctx, c, buf);
-  }
-  c->pushes++;
-  pthread_mutex_unlock(&g_lock);
-  // The (possibly blocking) device wait happens outside the module lock.
-  for (uint32_t off = 0; off < grain; off += chunk) ps4_audioout_port_output(out, buf + (size_t)off * 2);
-  free(buf);
-  RET32(ctx, AO2_OK);
+    // The (possibly blocking) device wait happens outside the module lock.
+    for (uint32_t off = 0; off < grain; off += chunk)
+        ps4_audioout_port_output(out, buf + (size_t)off * 2);
+    free(buf);
+    RET32(ctx, AO2_OK);
 }
 
 void shim_sceAudioOut2ContextGetQueueLevel(GuestContext *ctx) {
@@ -517,90 +557,99 @@ void shim_sceAudioOut2Terminate(GuestContext *ctx) {
 // parameters and result (which output the title's sound engine sets up, and whether it ever pushes); pushes, advances
 // and attribute sets: the first 8 and then every 4096th. The shims above do the work (and the stack return).
 static int ao2_trace(void) {
-  static int on = -1;
-  if (on < 0) {
-    const char *e = getenv("NPS5_AO2_TRACE");
-    on = e && e[0] == '1' && e[1] == '\0';
-  }
-  return on;
+    static int on = -1;
+    if (on < 0) {
+        const char *e = getenv("NPS5_AO2_TRACE");
+        on = e && e[0] == '1' && e[1] == '\0';
+    }
+    return on;
 }
 static int ao2_trace_nth(_Atomic uint64_t *n) {
-  const uint64_t k = atomic_fetch_add_explicit(n, 1, memory_order_relaxed);
-  return k < 8 || k % 4096 == 0;
+    const uint64_t k = atomic_fetch_add_explicit(n, 1, memory_order_relaxed);
+    return k < 8 || k % 4096 == 0;
 }
 
 void shim_sceAudioOut2ContextCreate(GuestContext *ctx) {
-  Ao2ContextParam p;
-  memset(&p, 0, sizeof p);
-  const Ao2ContextParam *pp = (const Ao2ContextParam *)NPS5_G2H(ctx, ctx->rdi);
-  if (pp) p = *pp;
-  const uint64_t outg = ctx->rcx;
-  ao2_context_create(ctx);
-  if (!ao2_trace()) return;
-  const uint64_t *out = (const uint64_t *)NPS5_G2H(ctx, outg);
-  fprintf(stderr, "[ao2] ContextCreate max_ports=%u object_ports=%u queue_depth=%u num_grains=%u flags=0x%x -> 0x%x ctx %llu\n",
-          p.max_ports, p.max_object_ports, p.queue_depth, p.num_grains, p.flags, (uint32_t)ctx->rax,
-          out ? (unsigned long long)*out : 0ull);
+    Ao2ContextParam p;
+    memset(&p, 0, sizeof p);
+    const Ao2ContextParam *pp = (const Ao2ContextParam *)NPS5_G2H(ctx, ctx->rdi);
+    if (pp) p = *pp;
+    const uint64_t outg = ctx->rcx;
+    ao2_context_create(ctx);
+    if (!ao2_trace()) return;
+    const uint64_t *out = (const uint64_t *)NPS5_G2H(ctx, outg);
+    fprintf(
+        stderr,
+        "[ao2] ContextCreate max_ports=%u object_ports=%u queue_depth=%u num_grains=%u flags=0x%x -> 0x%x ctx %llu\n",
+        p.max_ports, p.max_object_ports, p.queue_depth, p.num_grains, p.flags, (uint32_t)ctx->rax,
+        out ? (unsigned long long)*out : 0ull);
 }
 void shim_sceAudioOut2ContextDestroy(GuestContext *ctx) {
-  const uint64_t h = ctx->rdi;
-  ao2_context_destroy(ctx);
-  if (ao2_trace()) fprintf(stderr, "[ao2] ContextDestroy ctx %llu -> 0x%x\n", (unsigned long long)h, (uint32_t)ctx->rax);
+    const uint64_t h = ctx->rdi;
+    ao2_context_destroy(ctx);
+    if (ao2_trace())
+        fprintf(stderr, "[ao2] ContextDestroy ctx %llu -> 0x%x\n", (unsigned long long)h, (uint32_t)ctx->rax);
 }
 void shim_sceAudioOut2PortCreate(GuestContext *ctx) {
-  Ao2PortParam p;
-  memset(&p, 0, sizeof p);
-  const Ao2PortParam *pp = (const Ao2PortParam *)NPS5_G2H(ctx, ctx->rsi);
-  if (pp) p = *pp;
-  const uint64_t h = ctx->rdi, outg = ctx->rdx;
-  ao2_port_create(ctx);
-  if (!ao2_trace()) return;
-  const uint64_t *out = (const uint64_t *)NPS5_G2H(ctx, outg);
-  fprintf(stderr, "[ao2] PortCreate ctx %llu type=%u data_format=0x%x (%u ch, sample type %u%s) freq=%u flags=0x%x -> 0x%x port %lld\n",
-          (unsigned long long)h, p.port_type, p.data_format, (p.data_format >> 8) & 0xF, p.data_format & 0x7F,
-          (p.data_format & 0x80u) ? ", std layout" : "", p.sampling_freq, p.flags, (uint32_t)ctx->rax,
-          out ? (long long)*out : -2ll);
+    Ao2PortParam p;
+    memset(&p, 0, sizeof p);
+    const Ao2PortParam *pp = (const Ao2PortParam *)NPS5_G2H(ctx, ctx->rsi);
+    if (pp) p = *pp;
+    const uint64_t h = ctx->rdi, outg = ctx->rdx;
+    ao2_port_create(ctx);
+    if (!ao2_trace()) return;
+    const uint64_t *out = (const uint64_t *)NPS5_G2H(ctx, outg);
+    fprintf(stderr,
+            "[ao2] PortCreate ctx %llu type=%u data_format=0x%x (%u ch, sample type %u%s) freq=%u flags=0x%x -> 0x%x "
+            "port %lld\n",
+            (unsigned long long)h, p.port_type, p.data_format, (p.data_format >> 8) & 0xF, p.data_format & 0x7F,
+            (p.data_format & 0x80u) ? ", std layout" : "", p.sampling_freq, p.flags, (uint32_t)ctx->rax,
+            out ? (long long)*out : -2ll);
 }
 void shim_sceAudioOut2PortDestroy(GuestContext *ctx) {
-  const uint64_t h = ctx->rdi;
-  ao2_port_destroy(ctx);
-  if (ao2_trace()) fprintf(stderr, "[ao2] PortDestroy port %llu -> 0x%x\n", (unsigned long long)h, (uint32_t)ctx->rax);
+    const uint64_t h = ctx->rdi;
+    ao2_port_destroy(ctx);
+    if (ao2_trace())
+        fprintf(stderr, "[ao2] PortDestroy port %llu -> 0x%x\n", (unsigned long long)h, (uint32_t)ctx->rax);
 }
 void shim_sceAudioOut2ContextPush(GuestContext *ctx) {
-  static _Atomic uint64_t n;
-  const uint64_t h = ctx->rdi, blocking = (uint32_t)ctx->rsi;
-  ao2_context_push(ctx);
-  if (ao2_trace() && ao2_trace_nth(&n))
-    fprintf(stderr, "[ao2] ContextPush #%llu ctx %llu blocking=%llu -> 0x%x\n", (unsigned long long)atomic_load(&n),
-            (unsigned long long)h, (unsigned long long)blocking, (uint32_t)ctx->rax);
+    static _Atomic uint64_t n;
+    const uint64_t h = ctx->rdi, blocking = (uint32_t)ctx->rsi;
+    ao2_context_push(ctx);
+    if (ao2_trace() && ao2_trace_nth(&n))
+        fprintf(stderr, "[ao2] ContextPush #%llu ctx %llu blocking=%llu -> 0x%x\n", (unsigned long long)atomic_load(&n),
+                (unsigned long long)h, (unsigned long long)blocking, (uint32_t)ctx->rax);
 }
 void shim_sceAudioOut2ContextAdvance(GuestContext *ctx) {
-  static _Atomic uint64_t n;
-  const uint64_t h = ctx->rdi;
-  ao2_context_advance(ctx);
-  if (ao2_trace() && ao2_trace_nth(&n))
-    fprintf(stderr, "[ao2] ContextAdvance #%llu ctx %llu -> 0x%x\n", (unsigned long long)atomic_load(&n), (unsigned long long)h,
-            (uint32_t)ctx->rax);
+    static _Atomic uint64_t n;
+    const uint64_t h = ctx->rdi;
+    ao2_context_advance(ctx);
+    if (ao2_trace() && ao2_trace_nth(&n))
+        fprintf(stderr, "[ao2] ContextAdvance #%llu ctx %llu -> 0x%x\n", (unsigned long long)atomic_load(&n),
+                (unsigned long long)h, (uint32_t)ctx->rax);
 }
 void shim_sceAudioOut2PortSetAttributes(GuestContext *ctx) {
-  static _Atomic uint64_t n;
-  const uint64_t h = ctx->rdi, ag = ctx->rsi, cnt = (uint32_t)ctx->rdx;
-  char ids[96] = "";
-  const Ao2Attribute *at = (const Ao2Attribute *)NPS5_G2H(ctx, ag);
-  for (uint64_t i = 0; at && i < cnt && i < 8; i++) {
-    const size_t l = strlen(ids);
-    snprintf(ids + l, sizeof ids - l, "%s%u/%llu", i ? "," : "", at[i].attribute_id, (unsigned long long)at[i].value_size);
-  }
-  ao2_port_set_attributes(ctx);
-  if (ao2_trace() && ao2_trace_nth(&n))
-    fprintf(stderr, "[ao2] PortSetAttributes #%llu port %llu n=%llu ids/sizes [%s] -> 0x%x\n", (unsigned long long)atomic_load(&n),
-            (unsigned long long)h, (unsigned long long)cnt, ids, (uint32_t)ctx->rax);
+    static _Atomic uint64_t n;
+    const uint64_t h = ctx->rdi, ag = ctx->rsi, cnt = (uint32_t)ctx->rdx;
+    char ids[96] = "";
+    const Ao2Attribute *at = (const Ao2Attribute *)NPS5_G2H(ctx, ag);
+    for (uint64_t i = 0; at && i < cnt && i < 8; i++) {
+        const size_t l = strlen(ids);
+        snprintf(ids + l, sizeof ids - l, "%s%u/%llu", i ? "," : "", at[i].attribute_id,
+                 (unsigned long long)at[i].value_size);
+    }
+    ao2_port_set_attributes(ctx);
+    if (ao2_trace() && ao2_trace_nth(&n))
+        fprintf(stderr, "[ao2] PortSetAttributes #%llu port %llu n=%llu ids/sizes [%s] -> 0x%x\n",
+                (unsigned long long)atomic_load(&n), (unsigned long long)h, (unsigned long long)cnt, ids,
+                (uint32_t)ctx->rax);
 }
 void shim_sceAudioOut2ContextSetAttributes(GuestContext *ctx) {
-  static _Atomic uint64_t n;
-  const uint64_t h = ctx->rdi, cnt = ctx->rdx;
-  ao2_context_set_attributes(ctx);
-  if (ao2_trace() && ao2_trace_nth(&n))
-    fprintf(stderr, "[ao2] ContextSetAttributes #%llu ctx %llu n=%llu -> 0x%x\n", (unsigned long long)atomic_load(&n),
-            (unsigned long long)h, (unsigned long long)cnt, (uint32_t)ctx->rax);
+    static _Atomic uint64_t n;
+    const uint64_t h = ctx->rdi, cnt = ctx->rdx;
+    ao2_context_set_attributes(ctx);
+    if (ao2_trace() && ao2_trace_nth(&n))
+        fprintf(stderr, "[ao2] ContextSetAttributes #%llu ctx %llu n=%llu -> 0x%x\n",
+                (unsigned long long)atomic_load(&n), (unsigned long long)h, (unsigned long long)cnt,
+                (uint32_t)ctx->rax);
 }

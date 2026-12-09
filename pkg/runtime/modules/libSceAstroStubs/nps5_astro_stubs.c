@@ -322,45 +322,48 @@ static pthread_cond_t g_soa_cv = PTHREAD_COND_INITIALIZER;
 static uint64_t g_soa_gen;
 // The word as wide as the wait (1, 2, 4 or 8 bytes).
 static uint64_t soa_load(const volatile void *p, int size) {
-  switch (size) {
-  case 1: return *(const volatile uint8_t *)p;
-  case 2: return *(const volatile uint16_t *)p;
-  case 8: return *(const volatile uint64_t *)p;
-  default: return *(const volatile uint32_t *)p;
-  }
+    switch (size) {
+        case 1: return *(const volatile uint8_t *)p;
+        case 2: return *(const volatile uint16_t *)p;
+        case 8: return *(const volatile uint64_t *)p;
+        default: return *(const volatile uint32_t *)p;
+    }
 }
 // sceKernelSyncOnAddressWait{,8,16,32,64}(addr, expected, const u32 *timeout_us, name): the
 // comparand is passed by value in the size of the wait; the name is not used. Waits of every size
 // share the one condition variable, so a wake of any address releases them to re-check.
 static int soa_wait(GuestContext *ctx, int size) {
-  const volatile void *addr = (const volatile void *)P(ctx, ctx->rdi);
-  const uint64_t expected = size == 8 ? ctx->rsi : ctx->rsi & ((1ULL << (size * 8)) - 1);
-  const uint32_t *tmo = ctx->rdx ? (const uint32_t *)P(ctx, ctx->rdx) : NULL;
-  if (!addr) return (int)0x8002000e; // EFAULT
-  int rc = 0;
-  pthread_mutex_lock(&g_soa_mu);
-  if (soa_load(addr, size) != expected) {
-    rc = (int)0x80020023; // EAGAIN
-  } else {
-    const uint64_t gen = g_soa_gen;
-    struct timespec ts;
-    if (tmo) {
-      clock_gettime(CLOCK_REALTIME, &ts);
-      ts.tv_sec += *tmo / 1000000u;
-      ts.tv_nsec += (long)(*tmo % 1000000u) * 1000;
-      if (ts.tv_nsec >= 1000000000L) { ts.tv_sec++; ts.tv_nsec -= 1000000000L; }
+    const volatile void *addr = (const volatile void *)P(ctx, ctx->rdi);
+    const uint64_t expected = size == 8 ? ctx->rsi : ctx->rsi & ((1ULL << (size * 8)) - 1);
+    const uint32_t *tmo = ctx->rdx ? (const uint32_t *)P(ctx, ctx->rdx) : NULL;
+    if (!addr) return (int)0x8002000e; // EFAULT
+    int rc = 0;
+    pthread_mutex_lock(&g_soa_mu);
+    if (soa_load(addr, size) != expected) {
+        rc = (int)0x80020023; // EAGAIN
+    } else {
+        const uint64_t gen = g_soa_gen;
+        struct timespec ts;
+        if (tmo) {
+            clock_gettime(CLOCK_REALTIME, &ts);
+            ts.tv_sec += *tmo / 1000000u;
+            ts.tv_nsec += (long)(*tmo % 1000000u) * 1000;
+            if (ts.tv_nsec >= 1000000000L) {
+                ts.tv_sec++;
+                ts.tv_nsec -= 1000000000L;
+            }
+        }
+        while (g_soa_gen == gen && soa_load(addr, size) == expected) {
+            if (!tmo) {
+                pthread_cond_wait(&g_soa_cv, &g_soa_mu);
+            } else if (pthread_cond_timedwait(&g_soa_cv, &g_soa_mu, &ts) == ETIMEDOUT) {
+                rc = (int)0x8002003c; // ETIMEDOUT
+                break;
+            }
+        }
     }
-    while (g_soa_gen == gen && soa_load(addr, size) == expected) {
-      if (!tmo) {
-        pthread_cond_wait(&g_soa_cv, &g_soa_mu);
-      } else if (pthread_cond_timedwait(&g_soa_cv, &g_soa_mu, &ts) == ETIMEDOUT) {
-        rc = (int)0x8002003c; // ETIMEDOUT
-        break;
-      }
-    }
-  }
-  pthread_mutex_unlock(&g_soa_mu);
-  return rc;
+    pthread_mutex_unlock(&g_soa_mu);
+    return rc;
 }
 void shim_nps5_sync_on_address_wait(GuestContext *ctx) { RET32(ctx, soa_wait(ctx, 4)); }
 // The sized variants (NIDs dFym5b41JLU, XgVs4jRehcY, B2n8aDorSH4, PZQhiiLXRFs), bound by name.

@@ -19,27 +19,32 @@ typedef struct Job {
     const char **stolen; // the request's array when it was taken over
 } Job;
 
-static const char s_def[] = "GFX_DEFERRED_COMPUTE", s_noin[] = "TEST_NO_INDOOR", s_nowave[] = "TEST_NO_WAVE", s_cust[] = "TEST_CUSTOM",
-                  s_custsw[] = "TEST_CUSTOM_SW", s_cells[] = "TEST_CELLS", s_portal[] = "TEST_PORTAL", s_fog[] = "TEST_FOG_ONLY",
-                  s_cloud[] = "TEST_CLOUD_PASS";
+static const char s_def[] = "GFX_DEFERRED_COMPUTE", s_noin[] = "TEST_NO_INDOOR", s_nowave[] = "TEST_NO_WAVE",
+                  s_cust[] = "TEST_CUSTOM", s_custsw[] = "TEST_CUSTOM_SW", s_cells[] = "TEST_CELLS",
+                  s_portal[] = "TEST_PORTAL", s_fog[] = "TEST_FOG_ONLY", s_cloud[] = "TEST_CLOUD_PASS";
 
 static long g_stolen, g_copied, g_freed, g_badfree;
 static const char *g_pool[8][16]; // the "heap" the builder's owned arrays come from
 
 // the factory (wrapped by the script): moves the request's list into the job like the title's list move constructor
 T_NOINLINE void calc_job(Job *out, Req *req, void *zero) {
-    if (zero) { out->n = 0xffff; return; }
+    if (zero) {
+        out->n = 0xffff;
+        return;
+    }
     out->key = req->key;
     out->n = req->count;
     out->stolen = 0;
     if ((int32_t)req->cap >= 0) { // owned: take it over, the request is left empty
-        for (uint32_t i = 0; i < req->count && i < 64; i++) out->names[i] = req->ptr[i];
+        for (uint32_t i = 0; i < req->count && i < 64; i++)
+            out->names[i] = req->ptr[i];
         out->stolen = req->ptr;
         req->ptr = 0;
         req->count = 0;
         g_stolen++;
     } else { // not owned: copy
-        for (uint32_t i = 0; i < req->count && i < 64; i++) out->names[i] = req->ptr[i];
+        for (uint32_t i = 0; i < req->count && i < 64; i++)
+            out->names[i] = req->ptr[i];
         g_copied++;
     }
 }
@@ -47,8 +52,10 @@ void (*volatile g_factory)(Job *, Req *, void *) = calc_job;
 
 static void destroy(Req *r, const char **orig) {
     if (r->ptr && (int32_t)r->cap >= 0) {
-        if (r->ptr == orig) g_freed++;
-        else g_badfree++;
+        if (r->ptr == orig)
+            g_freed++;
+        else
+            g_badfree++;
     }
     r->ptr = 0;
     r->count = 0;
@@ -68,11 +75,14 @@ static void print_job(const char *label, const Job *j) {
 
 static int run(int slot, const char **names, uint32_t n, uint32_t key, int via_ptr, Job *job) {
     const char **a = g_pool[slot];
-    for (uint32_t i = 0; i < n; i++) a[i] = names[i];
+    for (uint32_t i = 0; i < n; i++)
+        a[i] = names[i];
     Req r = {a, n, n, key, 0, (void *)0x1234};
     volatile uint64_t canary[4] = {0x1111, 0x2222, 0x3333, 0x4444};
-    if (via_ptr) g_factory(job, &r, 0);
-    else calc_job(job, &r, 0);
+    if (via_ptr)
+        g_factory(job, &r, 0);
+    else
+        calc_job(job, &r, 0);
     int ok = canary[0] == 0x1111 && canary[1] == 0x2222 && canary[2] == 0x3333 && canary[3] == 0x4444 && r.key == key &&
              r.owner == (void *)0x1234;
     // the request is either empty (taken over) or exactly as it was (copied / restored by the shim)

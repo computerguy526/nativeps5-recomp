@@ -79,7 +79,8 @@ typedef struct Nps5KytyWatchConfig {
   // noted stale: with bit 7 clear dropped by forget while armed, with bit 7 set a failed host protection call; bits 0-1
   // PROT_READ|PROT_WRITE), wbyte = the watch byte, kernel_prot = the host
   // protection now (-1 unknown), repaired = 1 when the page was opened and the access is retried.
-  void (*on_stale)(uint64_t guest, int is_write, unsigned gbyte, unsigned wbyte, int kernel_prot, int repaired, int mapped);
+  void (*on_stale)(uint64_t guest, int is_write, unsigned gbyte, unsigned wbyte, int kernel_prot, int repaired,
+                   int mapped);
 } Nps5KytyWatchConfig;
 
 #define NPS5_KW_REPAIR_FAULT 1
@@ -105,11 +106,11 @@ typedef struct Nps5KytyWatchStats {
   uint64_t loads_served;     // loads the owner completed with its own bytes (nps5_kyty_watch_fault_load_apply)
   uint64_t emu_declined;     // such accesses the emulator could not carry out (instruction not covered, no alias): reported the old way
   uint64_t straddles;        // such accesses that reach into an armed tracker page: that page was offered as the faulting one
-  uint64_t forget_armed;     // host pages nps5_kyty_watch_forget dropped while a tracker page of theirs was armed
-  uint64_t forget_restored;  // of those, host pages whose protection forget re-applied (NPS5_KW_REPAIR_FORGET)
-  uint64_t stale_faults;     // faults on an unarmed page the kernel forbids and the guest allows (NPS5_KW_REPAIR_FAULT)
-  uint64_t stale_repaired;   // of those, pages opened and retried (noted stale, mapped, guest allows)
-  uint64_t protect_failed;   // host protection calls that failed (their pages are noted stale)
+  uint64_t forget_armed; // host pages nps5_kyty_watch_forget dropped while a tracker page of theirs was armed
+  uint64_t forget_restored; // of those, host pages whose protection forget re-applied (NPS5_KW_REPAIR_FORGET)
+  uint64_t stale_faults; // faults on an unarmed page the kernel forbids and the guest allows (NPS5_KW_REPAIR_FAULT)
+  uint64_t stale_repaired; // of those, pages opened and retried (noted stale, mapped, guest allows)
+  uint64_t protect_failed; // host protection calls that failed (their pages are noted stale)
 } Nps5KytyWatchStats;
 
 // 0, or -1 when the state arrays cannot be reserved. Call once before any other function.

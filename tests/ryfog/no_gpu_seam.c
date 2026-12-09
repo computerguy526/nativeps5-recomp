@@ -6,8 +6,8 @@
 void *nps5_kyty_lib_handle(void) { return 0; }
 bool nps5_kyty_active(void) { return false; }
 int nps5_kyty_discard_for_overwrite(uint64_t addr, uint64_t size) {
-  (void)addr;
-  (void)size;
-  return 0;
+    (void)addr;
+    (void)size;
+    return 0;
 }
 void nps5_framerate_hotkey(void) {}

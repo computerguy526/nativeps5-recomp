@@ -30,7 +30,7 @@ ON_FIXED(sceHttp2AddRequestHeader, 0)
 ON_FIXED(sceHttp2SetAutoRedirect, 0)
 ON_FIXED(sceHttp2SetAuthEnabled, 0)
 ON_FIXED(sceHttp2SslEnableOption, 0)
-ON_FIXED(sceHttp2SetSslCallback, 0)  // accepted, never called: no TLS handshake happens offline
+ON_FIXED(sceHttp2SetSslCallback, 0) // accepted, never called: no TLS handshake happens offline
 ON_FIXED(sceHttp2SendRequestAsync, ON_HTTP_ERROR_NETWORK)
 ON_FIXED(sceHttp2ReadDataAsync, ON_HTTP_ERROR_NETWORK)
 ON_FIXED(sceHttp2WaitAsync, ON_HTTP_ERROR_NETWORK)
@@ -265,19 +265,19 @@ void shim_sceNpGameIntentGetPropertyValueString(GuestContext *ctx) {
 // answers NOT_INITIALIZED once its arguments are valid (as AnyPS5), INVALID_ARGUMENT for no appId.
 static volatile int g_on_applauncher;
 void shim_sceNpAppLauncherInitialize(GuestContext *ctx) {
-  __atomic_store_n(&g_on_applauncher, 1, __ATOMIC_RELAXED);
-  ON_RET("sceNpAppLauncherInitialize", 0);
+    __atomic_store_n(&g_on_applauncher, 1, __ATOMIC_RELAXED);
+    ON_RET("sceNpAppLauncherInitialize", 0);
 }
 void shim_sceNpAppLauncherTerminate(GuestContext *ctx) {
-  __atomic_store_n(&g_on_applauncher, 0, __ATOMIC_RELAXED);
-  ON_RET("sceNpAppLauncherTerminate", 0);
+    __atomic_store_n(&g_on_applauncher, 0, __ATOMIC_RELAXED);
+    ON_RET("sceNpAppLauncherTerminate", 0);
 }
 void shim_sceNpAppLauncherLaunchApp(GuestContext *ctx) {
-  if (!__atomic_load_n(&g_on_applauncher, __ATOMIC_RELAXED))
+    if (!__atomic_load_n(&g_on_applauncher, __ATOMIC_RELAXED))
+        ON_RET("sceNpAppLauncherLaunchApp", ON_APPLAUNCHER_ERROR_NOT_INITIALIZED);
+    if (!ctx->rsi || *(const char *)NPS5_G2H(ctx, ctx->rsi) == 0)
+        ON_RET("sceNpAppLauncherLaunchApp", ON_APPLAUNCHER_ERROR_INVALID_ARGUMENT);
     ON_RET("sceNpAppLauncherLaunchApp", ON_APPLAUNCHER_ERROR_NOT_INITIALIZED);
-  if (!ctx->rsi || *(const char *)NPS5_G2H(ctx, ctx->rsi) == 0)
-    ON_RET("sceNpAppLauncherLaunchApp", ON_APPLAUNCHER_ERROR_INVALID_ARGUMENT);
-  ON_RET("sceNpAppLauncherLaunchApp", ON_APPLAUNCHER_ERROR_NOT_INITIALIZED);
 }
 
 // =============================================================== libSceShare

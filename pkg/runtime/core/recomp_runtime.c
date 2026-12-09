@@ -1286,13 +1286,13 @@ void recomp_setup_entry_args(GuestContext *ctx, int argc, char **argv, uint64_t 
   // NPS5_GUEST_ARGS: extra words after the host ones (title profile env row; unset = the block as before).
   const char *guest_words = getenv("NPS5_GUEST_ARGS");
   if (guest_words && *guest_words) {
-    uint64_t off = str_buf - args_addr;
-    const int before = guest_argc;
-    guest_argc = nps5_guest_args_append(ctx->mem_base + args_addr, args_addr, &off, guest_argc, guest_words);
-    for (int i = before; i < guest_argc; i++)
-      fprintf(stderr, "[args] NPS5_GUEST_ARGS argv[%d]='%s'\n", i,
-              (const char *)(ctx->mem_base + MEM_U64(args_addr + 8ULL + (uint64_t)i * 8ULL)));
-    fprintf(stderr, "[args] NPS5_GUEST_ARGS: argc %d -> %d\n", before, guest_argc);
+      uint64_t off = str_buf - args_addr;
+      const int before = guest_argc;
+      guest_argc = nps5_guest_args_append(ctx->mem_base + args_addr, args_addr, &off, guest_argc, guest_words);
+      for (int i = before; i < guest_argc; i++)
+          fprintf(stderr, "[args] NPS5_GUEST_ARGS argv[%d]='%s'\n", i,
+                  (const char *)(ctx->mem_base + MEM_U64(args_addr + 8ULL + (uint64_t)i * 8ULL)));
+      fprintf(stderr, "[args] NPS5_GUEST_ARGS: argc %d -> %d\n", before, guest_argc);
   }
 
   MEM_U64(args_addr + 8ULL + (uint64_t)guest_argc * 8ULL) = 0;

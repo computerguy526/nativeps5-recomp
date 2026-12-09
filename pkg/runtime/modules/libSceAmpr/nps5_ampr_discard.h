@@ -18,7 +18,7 @@ static inline int nps5_ampr_discard_parse(const char *v) { return v && v[0] == '
 // file is open (the read will write the whole destination: bytes past the end of the file are zeroed), and the
 // destination is not empty.
 static inline int nps5_ampr_discard_wanted(int on, int have_seam, int file_open, uint64_t size) {
-  return on && have_seam && file_open && size != 0;
+    return on && have_seam && file_open && size != 0;
 }
 
 #endif

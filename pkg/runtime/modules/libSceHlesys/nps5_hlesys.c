@@ -150,9 +150,21 @@ void shim_inet_ntop(GuestContext *ctx) {
     const socklen_t size = (socklen_t)ctx->rcx;
     const void *src = hs_g2h(ctx, ctx->rsi, af == AF_INET6 ? 16 : 4);
     char *dst = (char *)hs_g2h(ctx, ctx->rdx, size);
-    if (af < 0) { set_guest_errno(ctx, EAFNOSUPPORT); ctx->rax = 0; SHIM_RETURN(); }
-    if (!src || !dst) { set_guest_errno(ctx, EFAULT); ctx->rax = 0; SHIM_RETURN(); }
-    if (!inet_ntop(af, src, dst, size)) { set_guest_errno(ctx, errno); ctx->rax = 0; SHIM_RETURN(); }
+    if (af < 0) {
+        set_guest_errno(ctx, EAFNOSUPPORT);
+        ctx->rax = 0;
+        SHIM_RETURN();
+    }
+    if (!src || !dst) {
+        set_guest_errno(ctx, EFAULT);
+        ctx->rax = 0;
+        SHIM_RETURN();
+    }
+    if (!inet_ntop(af, src, dst, size)) {
+        set_guest_errno(ctx, errno);
+        ctx->rax = 0;
+        SHIM_RETURN();
+    }
     ctx->rax = ctx->rdx;
     SHIM_RETURN();
 }
@@ -167,24 +179,49 @@ void shim_sceNetSendmsg(GuestContext *ctx) {
     int err = 0;
     ssize_t sent = -1;
     uint8_t *buf = NULL;
-    if (!m) { err = EFAULT; goto out; }
+    if (!m) {
+        err = EFAULT;
+        goto out;
+    }
     uint64_t name, iov, control;
     uint32_t namelen, controllen;
     int32_t iovlen;
-    memcpy(&name, m, 8); memcpy(&namelen, m + 8, 4); memcpy(&iov, m + 16, 8); memcpy(&iovlen, m + 24, 4);
-    memcpy(&control, m + 32, 8); memcpy(&controllen, m + 40, 4);
-    if (control && controllen) { err = EOPNOTSUPP; goto out; }
-    if (iovlen < 0 || iovlen > 1024) { err = EMSGSIZE; goto out; }
+    memcpy(&name, m, 8);
+    memcpy(&namelen, m + 8, 4);
+    memcpy(&iov, m + 16, 8);
+    memcpy(&iovlen, m + 24, 4);
+    memcpy(&control, m + 32, 8);
+    memcpy(&controllen, m + 40, 4);
+    if (control && controllen) {
+        err = EOPNOTSUPP;
+        goto out;
+    }
+    if (iovlen < 0 || iovlen > 1024) {
+        err = EMSGSIZE;
+        goto out;
+    }
     const uint64_t *v = iovlen ? (const uint64_t *)hs_g2h(ctx, iov, (uint64_t)iovlen * 16) : NULL;
-    if (iovlen && !v) { err = EFAULT; goto out; }
+    if (iovlen && !v) {
+        err = EFAULT;
+        goto out;
+    }
     size_t total = 0;
     for (int32_t i = 0; i < iovlen; i++) {
-        if (v[2 * i + 1] > (uint64_t)0x7fffffff - total) { err = EINVAL; goto out; }
-        if (v[2 * i + 1] && !hs_g2h(ctx, v[2 * i], v[2 * i + 1])) { err = EFAULT; goto out; }
+        if (v[2 * i + 1] > (uint64_t)0x7fffffff - total) {
+            err = EINVAL;
+            goto out;
+        }
+        if (v[2 * i + 1] && !hs_g2h(ctx, v[2 * i], v[2 * i + 1])) {
+            err = EFAULT;
+            goto out;
+        }
         total += (size_t)v[2 * i + 1];
     }
     buf = (uint8_t *)malloc(total ? total : 1);
-    if (!buf) { err = ENOBUFS; goto out; }
+    if (!buf) {
+        err = ENOBUFS;
+        goto out;
+    }
     size_t at = 0;
     for (int32_t i = 0; i < iovlen; i++) {
         if (v[2 * i + 1]) memcpy(buf + at, hs_g2h(ctx, v[2 * i], v[2 * i + 1]), (size_t)v[2 * i + 1]);
@@ -194,7 +231,10 @@ void shim_sceNetSendmsg(GuestContext *ctx) {
     const int hflags = (int)ctx->rdx & 0x8d;
     if (name) {
         const struct sockaddr *sa = (const struct sockaddr *)hs_g2h(ctx, name, namelen);
-        if (!sa) { err = EFAULT; goto out; }
+        if (!sa) {
+            err = EFAULT;
+            goto out;
+        }
         sent = sendto(s, buf, total, hflags, sa, (socklen_t)namelen);
     } else {
         sent = send(s, buf, total, hflags);
@@ -202,7 +242,11 @@ void shim_sceNetSendmsg(GuestContext *ctx) {
     if (sent < 0) err = errno;
 out:
     free(buf);
-    if (err) { set_guest_errno(ctx, err); ctx->rax = (uint64_t)-1; SHIM_RETURN(); }
+    if (err) {
+        set_guest_errno(ctx, err);
+        ctx->rax = (uint64_t)-1;
+        SHIM_RETURN();
+    }
     ctx->rax = (uint64_t)sent;
     SHIM_RETURN();
 }
@@ -210,9 +254,7 @@ out:
 // int sceSystemGestureUpdateTouchRecognizer(handle, SceSystemGestureTouchRecognizer *recognizer, ...):
 // libSceSystemGesture (ps4_system_gesture.c) delivers no touch events, so a recognizer has nothing to
 // update: 0; a NULL recognizer is SCE_SYSTEM_GESTURE_ERROR_INVALID_ARGUMENT (0x80890001, rps5e).
-void shim_sceSystemGestureUpdateTouchRecognizer(GuestContext *ctx) {
-    RET32(ctx, ctx->rsi ? 0 : (int32_t)0x80890001);
-}
+void shim_sceSystemGestureUpdateTouchRecognizer(GuestContext *ctx) { RET32(ctx, ctx->rsi ? 0 : (int32_t)0x80890001); }
 
 // libSceTextToSpeech2: one session (rps5e text_to_speech2.rs). Initialize(param) then Open(param);
 // Speak(param {const char16_t *text @0; u32 length @8; ...}) is accepted and finishes at once (there
@@ -233,10 +275,14 @@ void shim_sceTextToSpeech2Initialize(GuestContext *ctx) {
 void shim_sceTextToSpeech2Open(GuestContext *ctx) {
     int rc = 0;
     pthread_mutex_lock(&g_tts_mu);
-    if (!g_tts_init) rc = TTS_EPERM;
-    else if (g_tts_open) rc = TTS_EBUSY;
-    else if (!ctx->rdi) rc = TTS_EINVAL;
-    else g_tts_open = 1;
+    if (!g_tts_init)
+        rc = TTS_EPERM;
+    else if (g_tts_open)
+        rc = TTS_EBUSY;
+    else if (!ctx->rdi)
+        rc = TTS_EINVAL;
+    else
+        g_tts_open = 1;
     pthread_mutex_unlock(&g_tts_mu);
     RET32(ctx, rc);
 }
@@ -249,8 +295,10 @@ void shim_sceTextToSpeech2Speak(GuestContext *ctx) {
     } else if (!p) {
         rc = TTS_EINVAL;
     } else {
-        uint64_t text; uint32_t len;
-        memcpy(&text, p, 8); memcpy(&len, p + 8, 4);
+        uint64_t text;
+        uint32_t len;
+        memcpy(&text, p, 8);
+        memcpy(&len, p + 8, 4);
         if (!text || !len) rc = TTS_EINVAL;
     }
     pthread_mutex_unlock(&g_tts_mu);

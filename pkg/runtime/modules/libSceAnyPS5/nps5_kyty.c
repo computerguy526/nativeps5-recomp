@@ -85,7 +85,8 @@ static pthread_mutex_t g_mu = PTHREAD_MUTEX_INITIALIZER;
 static KRange *g_ranges;
 static size_t g_nranges, g_capranges;
 static bool g_want_alias = true;
-static int g_ranges_fast, g_ranges_degraded; // degraded: an empty range was registered once (logic header: linear from then on)
+static int g_ranges_fast,
+    g_ranges_degraded; // degraded: an empty range was registered once (logic header: linear from then on)
 
 // A copy of the range table the fault handler can read without a lock (it may interrupt a thread that holds g_mu):
 // a sequence lock around a fixed array, rewritten under g_mu after every change of g_ranges.
@@ -242,34 +243,59 @@ static uint32_t flags_for(uint64_t g, uint64_t size, int prot, int kind, const c
 }
 
 // ---- range table side effects (the table logic is nps5_kyty_ranges_logic.h; all under g_mu) ----
-static uint8_t *ops_alias_make(void *u, uint64_t lo, uint64_t hi) { (void)u; return alias_make(lo, hi); }
-static void ops_alias_free(void *u, uint8_t *alias, uint64_t bytes) { (void)u; alias_free(alias, bytes); }
-static void ops_publish(void *u) { (void)u; snap_publish(); }
+static uint8_t *ops_alias_make(void *u, uint64_t lo, uint64_t hi) {
+    (void)u;
+    return alias_make(lo, hi);
+}
+static void ops_alias_free(void *u, uint8_t *alias, uint64_t bytes) {
+    (void)u;
+    alias_free(alias, bytes);
+}
+static void ops_publish(void *u) {
+    (void)u;
+    snap_publish();
+}
 static void ops_reg(void *u, uint64_t lo, uint64_t size, uint32_t flags, uint8_t *alias) {
-  (void)u;
-  const int rc = g_api->register_memory(lo, size, flags, alias);
-  if (rc != KYTY_GPU_OK) KLOG("register_memory(0x%llx, 0x%llx, 0x%x) -> %d", (unsigned long long)lo, (unsigned long long)size, flags, rc);
-  KTRACE("register 0x%llx +0x%llx flags 0x%x alias %p", (unsigned long long)lo, (unsigned long long)size, flags, (void *)alias);
+    (void)u;
+    const int rc = g_api->register_memory(lo, size, flags, alias);
+    if (rc != KYTY_GPU_OK)
+        KLOG("register_memory(0x%llx, 0x%llx, 0x%x) -> %d", (unsigned long long)lo, (unsigned long long)size, flags,
+             rc);
+    KTRACE("register 0x%llx +0x%llx flags 0x%x alias %p", (unsigned long long)lo, (unsigned long long)size, flags,
+           (void *)alias);
 }
 static void ops_unreg(void *u, uint64_t lo, uint64_t size) {
-  (void)u;
-  const int rc = g_api->unregister_memory(lo, size);
-  if (rc != KYTY_GPU_OK) KLOG("unregister_memory(0x%llx, 0x%llx) -> %d", (unsigned long long)lo, (unsigned long long)size, rc);
-  KTRACE("unregister 0x%llx +0x%llx", (unsigned long long)lo, (unsigned long long)size);
+    (void)u;
+    const int rc = g_api->unregister_memory(lo, size);
+    if (rc != KYTY_GPU_OK)
+        KLOG("unregister_memory(0x%llx, 0x%llx) -> %d", (unsigned long long)lo, (unsigned long long)size, rc);
+    KTRACE("unregister 0x%llx +0x%llx", (unsigned long long)lo, (unsigned long long)size);
 }
-static void ops_forget(void *u, uint64_t lo, uint64_t size) { (void)u; nps5_kyty_watch_forget(lo, size); }
+static void ops_forget(void *u, uint64_t lo, uint64_t size) {
+    (void)u;
+    nps5_kyty_watch_forget(lo, size);
+}
 static KRangeOps ranges_ops(void) {
-  return (KRangeOps){.v = &g_ranges, .n = &g_nranges, .cap = &g_capranges, .fast = g_ranges_fast, .degraded = &g_ranges_degraded, .u = NULL,
-                     .alias_make = ops_alias_make, .alias_free = ops_alias_free, .publish = ops_publish, .reg = ops_reg,
-                     .unreg = ops_unreg, .forget = ops_forget};
+    return (KRangeOps){.v = &g_ranges,
+                       .n = &g_nranges,
+                       .cap = &g_capranges,
+                       .fast = g_ranges_fast,
+                       .degraded = &g_ranges_degraded,
+                       .u = NULL,
+                       .alias_make = ops_alias_make,
+                       .alias_free = ops_alias_free,
+                       .publish = ops_publish,
+                       .reg = ops_reg,
+                       .unreg = ops_unreg,
+                       .forget = ops_forget};
 }
 static void range_add(uint64_t lo, uint64_t hi, uint32_t flags) {
-  const KRangeOps o = ranges_ops();
-  kr_range_add(&o, lo, hi, flags);
+    const KRangeOps o = ranges_ops();
+    kr_range_add(&o, lo, hi, flags);
 }
 static void drop_span(uint64_t lo, uint64_t hi) {
-  const KRangeOps o = ranges_ops();
-  kr_drop_span(&o, lo, hi);
+    const KRangeOps o = ranges_ops();
+    kr_drop_span(&o, lo, hi);
 }
 
 static void hook_map(void *user, uint64_t addr, uint64_t size, int prot, int kind, const char *name) {
@@ -303,15 +329,17 @@ static void hook_protect(void *user, uint64_t addr, uint64_t size, int prot, int
   const KRangeOps o = ranges_ops();
   const ptrdiff_t at = kr_find_containing(&o, addr, hi);
   if (at >= 0) {
-    KRange *r = &g_ranges[at];
-    if (r->lo == addr && r->hi == hi) r->flags = f; // a partial change keeps the range's flags as registered
-    if (g_api->protect_memory) {
-      const int rc = g_api->protect_memory(addr, size, f);
-      if (rc != KYTY_GPU_OK) KLOG("protect_memory(0x%llx, 0x%llx, 0x%x) -> %d", (unsigned long long)addr, (unsigned long long)size, f, rc);
-    }
-    KTRACE("protect 0x%llx +0x%llx flags 0x%x", (unsigned long long)addr, (unsigned long long)size, f);
-    pthread_mutex_unlock(&g_mu);
-    return;
+      KRange *r = &g_ranges[at];
+      if (r->lo == addr && r->hi == hi) r->flags = f; // a partial change keeps the range's flags as registered
+      if (g_api->protect_memory) {
+          const int rc = g_api->protect_memory(addr, size, f);
+          if (rc != KYTY_GPU_OK)
+              KLOG("protect_memory(0x%llx, 0x%llx, 0x%x) -> %d", (unsigned long long)addr, (unsigned long long)size, f,
+                   rc);
+      }
+      KTRACE("protect 0x%llx +0x%llx flags 0x%x", (unsigned long long)addr, (unsigned long long)size, f);
+      pthread_mutex_unlock(&g_mu);
+      return;
   }
   drop_span(addr, hi);
   range_add(addr, hi, f);
@@ -351,12 +379,12 @@ static int cb_query_memory(void *user, uint64_t address, uint64_t *base, uint64_
   const KRangeOps o = ranges_ops();
   const ptrdiff_t at = kr_find_addr(&o, address);
   if (at >= 0) {
-    const KRange *r = &g_ranges[at];
-    if (base) *base = r->lo;
-    if (size) *size = r->hi - r->lo;
-    if (flags) *flags = r->flags;
-    if (alias) *alias = r->alias;
-    rc = 0;
+      const KRange *r = &g_ranges[at];
+      if (base) *base = r->lo;
+      if (size) *size = r->hi - r->lo;
+      if (flags) *flags = r->flags;
+      if (alias) *alias = r->alias;
+      rc = 0;
   }
   pthread_mutex_unlock(&g_mu);
   return rc;
@@ -574,7 +602,8 @@ static void read_prepare(const void *host, size_t len) { if (g_trim_on) alias_us
 // reading back what the GPU wrote there. 1 when it did; 0 when Kyty is not the back end, the library predates 1.9, or
 // nothing in the range was watched. The write itself still goes through the kernel-I/O prepare (nps5_kio.h).
 int nps5_kyty_discard_for_overwrite(uint64_t addr, uint64_t size) {
-    if (!g_api || size == 0 || g_api->struct_size < KYTY_GPU_API_SIZE_1_8 + sizeof(void *) || !g_api->discard_memory) return 0;
+    if (!g_api || size == 0 || g_api->struct_size < KYTY_GPU_API_SIZE_1_8 + sizeof(void *) || !g_api->discard_memory)
+        return 0;
     if (g_trim_on) alias_user_enter();
     const int rc = g_api->discard_memory(addr, size);
     if (g_trim_on) alias_user_leave();
@@ -620,19 +649,25 @@ static void on_declined(void *uctx, uint64_t guest, int is_write) {
 // pages it drops while armed. 3 = both.
 static _Atomic int g_stale_log_left = 16;
 static bool watch_mapped(uint64_t host) {
-  Nps5FaultInfo fi;
-  nps5_mem_classify(host, &fi); // async-signal-safe
-  return fi.cls == NPS5_FA_MAPPED;
+    Nps5FaultInfo fi;
+    nps5_mem_classify(host, &fi); // async-signal-safe
+    return fi.cls == NPS5_FA_MAPPED;
 }
-static void on_stale(uint64_t guest, int is_write, unsigned gbyte, unsigned wbyte, int kernel_prot, int repaired, int mapped) {
-  if (atomic_fetch_sub(&g_stale_log_left, 1) <= 0) return;
-  char name[64] = "";
-  pthread_getname_np(pthread_self(), name, sizeof name);
-  fprintf(stderr, "[kyty-seam] stale protection: %s of guest 0x%llx on a page the watch table leaves open (watch 0x%02x, guest record 0x%02x%s, "
-          "kernel prot %d, %s) on %s thread '%s': %s\n", is_write ? "store" : "load", (unsigned long long)guest, wbyte, gbyte,
-          (gbyte & 0x40) ? ((gbyte & 0x80) ? " = a host protection call failed" : " = dropped by forget while armed") : "", kernel_prot,
-          mapped ? "live guest mapping" : "not a live guest mapping",
-          recomp_get_current_ctx() ? "guest" : "library/host", name, repaired ? "repaired, retried" : "not repaired (crash report follows)");
+static void on_stale(uint64_t guest, int is_write, unsigned gbyte, unsigned wbyte, int kernel_prot, int repaired,
+                     int mapped) {
+    if (atomic_fetch_sub(&g_stale_log_left, 1) <= 0) return;
+    char name[64] = "";
+    pthread_getname_np(pthread_self(), name, sizeof name);
+    fprintf(stderr,
+            "[kyty-seam] stale protection: %s of guest 0x%llx on a page the watch table leaves open (watch 0x%02x, "
+            "guest record 0x%02x%s, "
+            "kernel prot %d, %s) on %s thread '%s': %s\n",
+            is_write ? "store" : "load", (unsigned long long)guest, wbyte, gbyte,
+            (gbyte & 0x40) ? ((gbyte & 0x80) ? " = a host protection call failed" : " = dropped by forget while armed")
+                           : "",
+            kernel_prot, mapped ? "live guest mapping" : "not a live guest mapping",
+            recomp_get_current_ctx() ? "guest" : "library/host", name,
+            repaired ? "repaired, retried" : "not repaired (crash report follows)");
 }
 
 static void print_stats(const char *when, const Nps5KytyWatchStats *p, uint64_t pg, uint64_t po, uint64_t pr, double seconds) {
@@ -656,11 +691,14 @@ static void print_stats(const char *when, const Nps5KytyWatchStats *p, uint64_t 
   }
   if (seconds > 0 && faults) KLOG("watch %s: %.0f faults/s, %.1f ms/s inside handle_fault", when, (double)faults / seconds, (double)ons / 1e6 / seconds);
   if (s.forget_armed != p->forget_armed || s.stale_faults != p->stale_faults || s.protect_failed != p->protect_failed)
-    KLOG("watch %s: %llu host pages dropped while armed (%llu protections restored at the drop), %llu host protection calls failed, "
-         "%llu stale-protection faults (%llu repaired)", when,
-         (unsigned long long)(s.forget_armed - p->forget_armed), (unsigned long long)(s.forget_restored - p->forget_restored),
-         (unsigned long long)(s.protect_failed - p->protect_failed), (unsigned long long)(s.stale_faults - p->stale_faults),
-         (unsigned long long)(s.stale_repaired - p->stale_repaired));
+      KLOG("watch %s: %llu host pages dropped while armed (%llu protections restored at the drop), %llu host "
+           "protection calls failed, "
+           "%llu stale-protection faults (%llu repaired)",
+           when, (unsigned long long)(s.forget_armed - p->forget_armed),
+           (unsigned long long)(s.forget_restored - p->forget_restored),
+           (unsigned long long)(s.protect_failed - p->protect_failed),
+           (unsigned long long)(s.stale_faults - p->stale_faults),
+           (unsigned long long)(s.stale_repaired - p->stale_repaired));
 }
 
 // NPS5_KYTY_STATS=<n> with n > 1: a line every n seconds with the numbers of that interval (a run that ends by a signal
@@ -679,7 +717,8 @@ static void *stats_thread(void *arg) {
       pthread_mutex_lock(&g_mu);
       const size_t nr = g_nranges;
       pthread_mutex_unlock(&g_mu);
-      KLOG("range table: %zu registered ranges (NPS5_KYTY_RANGES_FAST=%d%s)", nr, g_ranges_fast, g_ranges_degraded ? ", degraded to linear" : "");
+      KLOG("range table: %zu registered ranges (NPS5_KYTY_RANGES_FAST=%d%s)", nr, g_ranges_fast,
+           g_ranges_degraded ? ", degraded to linear" : "");
     }
     if (g_trim_on && nps5_log_rl_pass_in(nps5_log_config(), &rl_trim, &hid_))
       KLOG("alias trim: %llu passes (%llu skipped: no quiet instant), %.1f ms in total, %llu accesses retried", (unsigned long long)atomic_load(&g_trim_passes),
@@ -822,24 +861,27 @@ bool nps5_kyty_startup(GuestContext *ctx, void *gpu_image) {
     const int flog = getenv("NPS5_KYTY_FAULT_LOG") ? atoi(getenv("NPS5_KYTY_FAULT_LOG")) : 0;
     atomic_store(&g_fault_log_left, flog);
     atomic_store(&g_declined_log_left, flog);
-    const Nps5KytyWatchConfig wc = {.guest_lo = a->guest_lo,
-                                    .guest_hi = a->guest_hi,
-                                    .bias = (uint64_t)(uintptr_t)a->bias,
-                                    .host_protect = host_mprotect,
-                                    .handle_fault = api_fault,
-                                    .emulate = em ? atoi(em) : 1,
-                                    .alias_of = g_want_alias ? alias_of : NULL,
-                                    .slow_ns = 1000000,
-                                    .on_slow = atomic_load(&g_fault_log_left) > 0 ? on_slow : NULL,
-                                    .on_declined = atomic_load(&g_declined_log_left) > 0 ? on_declined : NULL,
-                                    .progress_verdict = getenv("NPS5_KYTY_PROGRESS_VERDICT") &&
-                                                        atoi(getenv("NPS5_KYTY_PROGRESS_VERDICT")) > 0,
-                                    .repair = getenv("NPS5_KYTY_WATCH_REPAIR") ? (atoi(getenv("NPS5_KYTY_WATCH_REPAIR")) & 3) : 0,
-                                    .mapped = watch_mapped,
-                                    .on_stale = on_stale};
+    const Nps5KytyWatchConfig wc = {
+        .guest_lo = a->guest_lo,
+        .guest_hi = a->guest_hi,
+        .bias = (uint64_t)(uintptr_t)a->bias,
+        .host_protect = host_mprotect,
+        .handle_fault = api_fault,
+        .emulate = em ? atoi(em) : 1,
+        .alias_of = g_want_alias ? alias_of : NULL,
+        .slow_ns = 1000000,
+        .on_slow = atomic_load(&g_fault_log_left) > 0 ? on_slow : NULL,
+        .on_declined = atomic_load(&g_declined_log_left) > 0 ? on_declined : NULL,
+        .progress_verdict = getenv("NPS5_KYTY_PROGRESS_VERDICT") && atoi(getenv("NPS5_KYTY_PROGRESS_VERDICT")) > 0,
+        .repair = getenv("NPS5_KYTY_WATCH_REPAIR") ? (atoi(getenv("NPS5_KYTY_WATCH_REPAIR")) & 3) : 0,
+        .mapped = watch_mapped,
+        .on_stale = on_stale};
     if (nps5_kyty_watch_init(&wc) != 0) fatal("cannot reserve the page watch table");
-    if (wc.repair) KLOG("watch repair: NPS5_KYTY_WATCH_REPAIR=%d (%s%s%s)", wc.repair, (wc.repair & NPS5_KW_REPAIR_FAULT) ? "stale protections repaired at the fault" : "",
-                        wc.repair == 3 ? ", " : "", (wc.repair & NPS5_KW_REPAIR_FORGET) ? "guest protection restored when an armed page is dropped" : "");
+    if (wc.repair)
+        KLOG("watch repair: NPS5_KYTY_WATCH_REPAIR=%d (%s%s%s)", wc.repair,
+             (wc.repair & NPS5_KW_REPAIR_FAULT) ? "stale protections repaired at the fault" : "",
+             wc.repair == 3 ? ", " : "",
+             (wc.repair & NPS5_KW_REPAIR_FORGET) ? "guest protection restored when an armed page is dropped" : "");
   }
 
   int rc = g_api->init(&g_host);
@@ -879,8 +921,10 @@ bool nps5_kyty_startup(GuestContext *ctx, void *gpu_image) {
        g_api->build ? g_api->build : "?", g_api->abi_version >> 16, g_api->abi_version & 0xffff, bound,
        nps5_kyty_route_count, kept ? " (others kept on AnyPS5)" : "", host_pointers ? "host" : "guest",
        (unsigned long long)g_info.guest_bias, g_info.host_page_size, g_want_alias ? "on" : "off");
-  if (optin_kept) KLOG("%u opt-in routes kept on AnyPS5 (NPS5_KYTY_OPTIN_ROUTES=1 binds them)", optin_kept);
-  else if (optin) KLOG("opt-in routes bound (NPS5_KYTY_OPTIN_ROUTES=1)");
+  if (optin_kept)
+      KLOG("%u opt-in routes kept on AnyPS5 (NPS5_KYTY_OPTIN_ROUTES=1 binds them)", optin_kept);
+  else if (optin)
+      KLOG("opt-in routes bound (NPS5_KYTY_OPTIN_ROUTES=1)");
 
   // Guest memory: the watch owner of the GPU-visible ranges is the library, through the runtime's one resolver chain
   // and one set of host access hooks. AnyPS5's registry and write watch are not installed by the caller.

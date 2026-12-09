@@ -36,23 +36,23 @@ extern "C" {
 
 // ---- error codes (all as int32; the values are the Sony SDK's)
 enum {
-  ON_NP_ERROR_SIGNED_OUT = (int32_t)0x80550006u,          // shadPS4 np_error.h ORBIS_NP_ERROR_SIGNED_OUT
-  ON_HTTP_ERROR_NETWORK = (int32_t)0x80431063u,           // http_error.h ORBIS_HTTP_ERROR_NETWORK
-  ON_HTTP_ERROR_BEFORE_SEND = (int32_t)0x80431065u,       // http_error.h ORBIS_HTTP_ERROR_BEFORE_SEND
-  ON_WEBAPI2_ERROR_USER_CONTEXT_NOT_FOUND = (int32_t)0x80553405u,
-  ON_WEBAPI2_ERROR_REQUEST_NOT_FOUND = (int32_t)0x80553406u,
-  ON_WEBAPI2_ERROR_NOT_SIGNED_IN = (int32_t)0x80553407u,  // np_error.h ORBIS_NP_WEBAPI2_ERROR_*
-  ON_WEBAPI_ERROR_NOT_SIGNED_IN = (int32_t)0x80552907u,   // np_error.h ORBIS_NP_WEBAPI_ERROR_NOT_SIGNED_IN
-  ON_ENTITLEMENT_ERROR_NOT_FOUND = (int32_t)0x817D0005u,  // np_entitlement_access_error.h
-  ON_GAMEINTENT_ERROR_INTENT_NOT_FOUND = (int32_t)0x80553806u,  // AnyPS5 libSceNpGameIntent
-  ON_GAMEINTENT_ERROR_VALUE_NOT_FOUND = (int32_t)0x80553807u,
-  ON_APPLAUNCHER_ERROR_NOT_INITIALIZED = (int32_t)0x80553a02u,  // AnyPS5 libSceNpGameIntent
-  ON_APPLAUNCHER_ERROR_INVALID_ARGUMENT = (int32_t)0x80553a04u,
-  ON_PLAYGO_ERROR_NOT_SUPPORT_PLAYGO = (int32_t)0x80B2000Eu,    // playgo_types.h
-  ON_ACM_ERROR_BAD_CONTEXT = (int32_t)0x81940002u,        // AnyPS5 libSceAcm
-  ON_SYSTEMSERVICE_ERROR_UNAVAILABLE = (int32_t)0x80A10002u,    // AnyPS5 libSceSystemService
-  ON_USERSERVICE_ERROR_INVALID_ARGUMENT = (int32_t)0x80960005u, // userservice_error.h
-  ON_DIALOG_ERROR_INVALID_STATE = (int32_t)0x80B80006u,   // as modules/libSceInvitationDialog
+    ON_NP_ERROR_SIGNED_OUT = (int32_t)0x80550006u, // shadPS4 np_error.h ORBIS_NP_ERROR_SIGNED_OUT
+    ON_HTTP_ERROR_NETWORK = (int32_t)0x80431063u, // http_error.h ORBIS_HTTP_ERROR_NETWORK
+    ON_HTTP_ERROR_BEFORE_SEND = (int32_t)0x80431065u, // http_error.h ORBIS_HTTP_ERROR_BEFORE_SEND
+    ON_WEBAPI2_ERROR_USER_CONTEXT_NOT_FOUND = (int32_t)0x80553405u,
+    ON_WEBAPI2_ERROR_REQUEST_NOT_FOUND = (int32_t)0x80553406u,
+    ON_WEBAPI2_ERROR_NOT_SIGNED_IN = (int32_t)0x80553407u, // np_error.h ORBIS_NP_WEBAPI2_ERROR_*
+    ON_WEBAPI_ERROR_NOT_SIGNED_IN = (int32_t)0x80552907u, // np_error.h ORBIS_NP_WEBAPI_ERROR_NOT_SIGNED_IN
+    ON_ENTITLEMENT_ERROR_NOT_FOUND = (int32_t)0x817D0005u, // np_entitlement_access_error.h
+    ON_GAMEINTENT_ERROR_INTENT_NOT_FOUND = (int32_t)0x80553806u, // AnyPS5 libSceNpGameIntent
+    ON_GAMEINTENT_ERROR_VALUE_NOT_FOUND = (int32_t)0x80553807u,
+    ON_APPLAUNCHER_ERROR_NOT_INITIALIZED = (int32_t)0x80553a02u, // AnyPS5 libSceNpGameIntent
+    ON_APPLAUNCHER_ERROR_INVALID_ARGUMENT = (int32_t)0x80553a04u,
+    ON_PLAYGO_ERROR_NOT_SUPPORT_PLAYGO = (int32_t)0x80B2000Eu, // playgo_types.h
+    ON_ACM_ERROR_BAD_CONTEXT = (int32_t)0x81940002u, // AnyPS5 libSceAcm
+    ON_SYSTEMSERVICE_ERROR_UNAVAILABLE = (int32_t)0x80A10002u, // AnyPS5 libSceSystemService
+    ON_USERSERVICE_ERROR_INVALID_ARGUMENT = (int32_t)0x80960005u, // userservice_error.h
+    ON_DIALOG_ERROR_INVALID_STATE = (int32_t)0x80B80006u, // as modules/libSceInvitationDialog
 };
 
 // Common dialog status values returned by *UpdateStatus.
@@ -122,10 +122,10 @@ uint32_t on_token(void);
 // Imports first bound in 2026-12 that a title running with NPS5_UNRESOLVED_RET0=1 was validated with
 // as unbound (answering 0): such a title keeps 0 unless NPS5_HLE2612=1 opts it in.
 static inline int on_legacy_ret0(void) {
-  const char *on = getenv("NPS5_HLE2612");
-  if (on && on[0] == '1') return 0;
-  const char *r0 = getenv("NPS5_UNRESOLVED_RET0");
-  return r0 && r0[0] == '1';
+    const char *on = getenv("NPS5_HLE2612");
+    if (on && on[0] == '1') return 0;
+    const char *r0 = getenv("NPS5_UNRESOLVED_RET0");
+    return r0 && r0[0] == '1';
 }
 
 #ifdef __cplusplus

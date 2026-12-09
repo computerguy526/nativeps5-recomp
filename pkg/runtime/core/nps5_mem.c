@@ -466,57 +466,58 @@ static _Atomic size_t g_map_n;
 static _Atomic uint64_t g_map_seq;
 static _Atomic bool g_map_truncated; // only when memory ran out or MAP_MAX_CAP was exceeded
 static size_t g_map_fill;            // writer only
-static bool g_map_nogrow;            // writer only: nps5_mem_map_allow_grow(false) (the fastmap flush hook)
+static bool g_map_nogrow; // writer only: nps5_mem_map_allow_grow(false) (the fastmap flush hook)
 static void (*_Atomic g_map_flush)(void); // NPS5_DMEM_FASTMAP=1: brings a lazily published snapshot up to date
 
 void nps5_mem_map_set_flush(void (*fn)(void)) { atomic_store_explicit(&g_map_flush, fn, memory_order_release); }
 void nps5_mem_map_allow_grow(bool allow) { g_map_nogrow = !allow; }
 size_t nps5_mem_map_capacity(void) {
-  const MapBuf *b = atomic_load_explicit(&g_mapbuf, memory_order_acquire);
-  return b ? b->cap : 0;
+    const MapBuf *b = atomic_load_explicit(&g_mapbuf, memory_order_acquire);
+    return b ? b->cap : 0;
 }
 size_t nps5_mem_map_size(void) { return atomic_load_explicit(&g_map_n, memory_order_relaxed); }
 
 // Whether a mapping [lo, ...) of (name, kind) extends the entry `last` (see nps5_mem_map_add).
 static bool map_extends(const Nps5MapEntry *last, uint64_t lo, const char *name, int kind) {
-  return last->hi == lo && name && kind != NPS5_EXT_THREAD_STACK && kind != NPS5_EXT_STACK_GUARD && last->kind == kind &&
-         strncmp(last->name, name, sizeof(last->name) - 1) == 0;
+    return last->hi == lo && name && kind != NPS5_EXT_THREAD_STACK && kind != NPS5_EXT_STACK_GUARD &&
+           last->kind == kind && strncmp(last->name, name, sizeof(last->name) - 1) == 0;
 }
 
 static Nps5MapEntry g_count_last; // writer only
 static size_t g_count_n;
 void nps5_mem_map_count_begin(void) { g_count_n = 0; }
 void nps5_mem_map_count_add(uint64_t lo, uint64_t hi, const char *name, int kind) {
-  if (g_count_n > 0 && map_extends(&g_count_last, lo, name, kind)) {
+    if (g_count_n > 0 && map_extends(&g_count_last, lo, name, kind)) {
+        g_count_last.hi = hi;
+        return;
+    }
+    g_count_n++;
+    g_count_last.lo = lo;
     g_count_last.hi = hi;
-    return;
-  }
-  g_count_n++;
-  g_count_last.lo = lo;
-  g_count_last.hi = hi;
-  g_count_last.kind = (uint8_t)kind;
-  memset(g_count_last.name, 0, sizeof(g_count_last.name));
-  if (name) strncpy(g_count_last.name, name, sizeof(g_count_last.name) - 1);
+    g_count_last.kind = (uint8_t)kind;
+    memset(g_count_last.name, 0, sizeof(g_count_last.name));
+    if (name) strncpy(g_count_last.name, name, sizeof(g_count_last.name) - 1);
 }
 size_t nps5_mem_map_count_end(void) { return g_count_n; }
 
 void nps5_mem_map_reserve(size_t n) {
-  MapBuf *b = atomic_load_explicit(&g_mapbuf, memory_order_relaxed);
-  if ((b && b->cap >= n) || n > MAP_MAX_CAP) return;
-  size_t cap = b ? b->cap : MAP_INIT_CAP;
-  while (cap < n) cap *= 2;
-  MapBuf *nb = (MapBuf *)malloc(sizeof(MapBuf) + cap * sizeof(Nps5MapEntry));
-  if (!nb) return;
-  nb->cap = cap;
-  atomic_fetch_add_explicit(&g_map_seq, 1, memory_order_acq_rel); // odd: readers retry
-  const size_t fill = atomic_load_explicit(&g_map_n, memory_order_relaxed);
-  if (b) memcpy(nb->e, b->e, fill * sizeof(Nps5MapEntry));
-  atomic_store_explicit(&g_mapbuf, nb, memory_order_release); // the old buffer is leaked on purpose
-  atomic_fetch_add_explicit(&g_map_seq, 1, memory_order_acq_rel);
+    MapBuf *b = atomic_load_explicit(&g_mapbuf, memory_order_relaxed);
+    if ((b && b->cap >= n) || n > MAP_MAX_CAP) return;
+    size_t cap = b ? b->cap : MAP_INIT_CAP;
+    while (cap < n)
+        cap *= 2;
+    MapBuf *nb = (MapBuf *)malloc(sizeof(MapBuf) + cap * sizeof(Nps5MapEntry));
+    if (!nb) return;
+    nb->cap = cap;
+    atomic_fetch_add_explicit(&g_map_seq, 1, memory_order_acq_rel); // odd: readers retry
+    const size_t fill = atomic_load_explicit(&g_map_n, memory_order_relaxed);
+    if (b) memcpy(nb->e, b->e, fill * sizeof(Nps5MapEntry));
+    atomic_store_explicit(&g_mapbuf, nb, memory_order_release); // the old buffer is leaked on purpose
+    atomic_fetch_add_explicit(&g_map_seq, 1, memory_order_acq_rel);
 }
 static void map_flush_if_lazy(void) {
-  void (*fn)(void) = atomic_load_explicit(&g_map_flush, memory_order_acquire);
-  if (fn) fn();
+    void (*fn)(void) = atomic_load_explicit(&g_map_flush, memory_order_acquire);
+    if (fn) fn();
 }
 
 void nps5_mem_map_begin(void) {
@@ -530,12 +531,13 @@ void nps5_mem_map_add(uint64_t lo, uint64_t hi, const char *name, int kind) {
   // Thread stacks and guards are never merged: the guard of the second of two adjacent stacks
   // is the first page of its own entry (nps5_mem_classify).
   if (b && g_map_fill > 0 && map_extends(&b->e[g_map_fill - 1], lo, name, kind)) {
-    b->e[g_map_fill - 1].hi = hi; // adjacent pieces of one mapping
-    return;
+      b->e[g_map_fill - 1].hi = hi; // adjacent pieces of one mapping
+      return;
   }
   if (!b || g_map_fill == b->cap) {
     size_t cap = b ? b->cap * 2 : MAP_INIT_CAP;
-    MapBuf *nb = cap <= MAP_MAX_CAP && !g_map_nogrow ? (MapBuf *)malloc(sizeof(MapBuf) + cap * sizeof(Nps5MapEntry)) : NULL;
+    MapBuf *nb =
+        cap <= MAP_MAX_CAP && !g_map_nogrow ? (MapBuf *)malloc(sizeof(MapBuf) + cap * sizeof(Nps5MapEntry)) : NULL;
     if (!nb) {
       atomic_store_explicit(&g_map_truncated, true, memory_order_relaxed);
       return;

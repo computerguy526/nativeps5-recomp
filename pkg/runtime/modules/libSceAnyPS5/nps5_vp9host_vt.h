@@ -13,11 +13,11 @@
 typedef struct VhVt VhVt;
 
 typedef struct VhVtFrame {
-  void *pb;              // the retained CVPixelBuffer (NULL: no frame)
-  unsigned w, h;         // decoded size
-  int planes;            // 2 (Y + interleaved CbCr) or 3 (Y, Cb, Cr)
-  const uint8_t *p[3];   // plane base addresses (locked read-only until release)
-  size_t stride[3];
+    void *pb; // the retained CVPixelBuffer (NULL: no frame)
+    unsigned w, h; // decoded size
+    int planes; // 2 (Y + interleaved CbCr) or 3 (Y, Cb, Cr)
+    const uint8_t *p[3]; // plane base addresses (locked read-only until release)
+    size_t stride[3];
 } VhVtFrame;
 
 // 1 when the system has a hardware VP9 decoder (registers the supplemental decoder first; macOS 11+).

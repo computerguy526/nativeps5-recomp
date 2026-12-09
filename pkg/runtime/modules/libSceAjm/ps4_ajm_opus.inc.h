@@ -23,8 +23,7 @@
 
 typedef struct {
     void *(*create)(int32_t fs, int ch, int streams, int coupled, const unsigned char *mapping, int *err);
-    int (*decode_float)(void *dec, const unsigned char *data, int32_t len, float *pcm, int frame_size,
-                        int decode_fec);
+    int (*decode_float)(void *dec, const unsigned char *data, int32_t len, float *pcm, int frame_size, int decode_fec);
     void (*destroy)(void *dec);
     void (*soft_clip)(float *pcm, int frame_size, int channels, float *softclip_mem); // optional
 } AjmOpusLib;
@@ -42,8 +41,8 @@ bool ps4_ajm_opus_enabled(void) {
 static bool ajm_opus_lib_load(void) {
     if (g_ajm_opus_lib_state != 0) return g_ajm_opus_lib_state > 0;
     const char *env = getenv("NPS5_LIBOPUS");
-    const char *names[] = { env && *env ? env : NULL, "libopus.0.dylib", "/opt/homebrew/lib/libopus.0.dylib",
-                            "/usr/local/lib/libopus.0.dylib", "libopus.so.0", NULL };
+    const char *names[] = {env && *env ? env : NULL,         "libopus.0.dylib", "/opt/homebrew/lib/libopus.0.dylib",
+                           "/usr/local/lib/libopus.0.dylib", "libopus.so.0",    NULL};
     void *h = NULL;
     for (int i = 0; names[i] || i == 0; i++) {
         if (!names[i]) continue;
@@ -72,20 +71,27 @@ static bool ajm_opus_lib_load(void) {
 static void ajm_opus_packet_layout(const uint8_t *p, size_t n, uint32_t *frames, uint32_t *frame_samples) {
     const uint32_t config = p[0] >> 3;
     switch (p[0] & 3) {
-    case 0: *frames = 1; break;
-    case 3: *frames = n > 1 ? (uint32_t)(p[1] & 0x3F) : 0; break;
-    default: *frames = 2; break;
+        case 0: *frames = 1; break;
+        case 3: *frames = n > 1 ? (uint32_t)(p[1] & 0x3F) : 0; break;
+        default: *frames = 2; break;
     }
-    if (config >= 16) *frame_samples = 120u << (config & 3);
-    else if (config >= 12) *frame_samples = 480u << (config & 1);
-    else if ((config & 3) == 3) *frame_samples = 2880;
-    else *frame_samples = 480u << (config & 3);
+    if (config >= 16)
+        *frame_samples = 120u << (config & 3);
+    else if (config >= 12)
+        *frame_samples = 480u << (config & 1);
+    else if ((config & 3) == 3)
+        *frame_samples = 2880;
+    else
+        *frame_samples = 480u << (config & 3);
 }
 
 static bool ajm_opus_frame_len(const uint8_t *d, size_t n, size_t *at, size_t *len) {
     if (*at >= n) return false;
     size_t first = d[(*at)++];
-    if (first < 252) { *len = first; return true; }
+    if (first < 252) {
+        *len = first;
+        return true;
+    }
     if (*at >= n) return false;
     *len = first + 4 * (size_t)d[(*at)++];
     return true;
@@ -96,35 +102,35 @@ static size_t ajm_opus_self_delimited(const uint8_t *d, size_t n) {
     if (n == 0) return 0;
     size_t at = 1, a, b;
     switch (d[0] & 3) {
-    case 0: return ajm_opus_frame_len(d, n, &at, &a) ? at + a : 0;
-    case 1: return ajm_opus_frame_len(d, n, &at, &a) ? at + 2 * a : 0;
-    case 2:
-        if (!ajm_opus_frame_len(d, n, &at, &a) || !ajm_opus_frame_len(d, n, &at, &b)) return 0;
-        return at + a + b;
-    default: {
-        if (at >= n) return 0;
-        uint8_t count = d[at++];
-        size_t frames = count & 0x3F, padding = 0, total = 0;
-        if (frames == 0) return 0;
-        if (count & 0x40) {
-            for (;;) {
-                if (at >= n) return 0;
-                uint8_t v = d[at++];
-                padding += v == 255 ? 254 : v;
-                if (v != 255) break;
+        case 0: return ajm_opus_frame_len(d, n, &at, &a) ? at + a : 0;
+        case 1: return ajm_opus_frame_len(d, n, &at, &a) ? at + 2 * a : 0;
+        case 2:
+            if (!ajm_opus_frame_len(d, n, &at, &a) || !ajm_opus_frame_len(d, n, &at, &b)) return 0;
+            return at + a + b;
+        default: {
+            if (at >= n) return 0;
+            uint8_t count = d[at++];
+            size_t frames = count & 0x3F, padding = 0, total = 0;
+            if (frames == 0) return 0;
+            if (count & 0x40) {
+                for (;;) {
+                    if (at >= n) return 0;
+                    uint8_t v = d[at++];
+                    padding += v == 255 ? 254 : v;
+                    if (v != 255) break;
+                }
             }
-        }
-        if (count & 0x80) {
-            for (size_t i = 0; i < frames; i++) {
+            if (count & 0x80) {
+                for (size_t i = 0; i < frames; i++) {
+                    if (!ajm_opus_frame_len(d, n, &at, &a)) return 0;
+                    total += a;
+                }
+            } else {
                 if (!ajm_opus_frame_len(d, n, &at, &a)) return 0;
-                total += a;
+                total = a * frames;
             }
-        } else {
-            if (!ajm_opus_frame_len(d, n, &at, &a)) return 0;
-            total = a * frames;
+            return at + total + padding;
         }
-        return at + total + padding;
-    }
     }
 }
 
@@ -147,12 +153,11 @@ static bool ajm_opus_packet_streams(const uint8_t *p, size_t n, uint32_t ch, int
     return true;
 }
 
-static const uint8_t k_vorbis_streams[8] = { 1, 1, 2, 2, 3, 4, 4, 5 };
-static const uint8_t k_vorbis_coupled[8] = { 0, 1, 1, 2, 2, 2, 3, 3 };
+static const uint8_t k_vorbis_streams[8] = {1, 1, 2, 2, 3, 4, 4, 5};
+static const uint8_t k_vorbis_coupled[8] = {0, 1, 1, 2, 2, 2, 3, 3};
 static const uint8_t k_vorbis_map[8][8] = {
-    { 0, 0, 0, 0, 0, 0, 0, 0 }, { 0, 1, 0, 0, 0, 0, 0, 0 }, { 0, 2, 1, 0, 0, 0, 0, 0 },
-    { 0, 1, 2, 3, 0, 0, 0, 0 }, { 0, 4, 1, 2, 3, 0, 0, 0 }, { 0, 4, 1, 2, 3, 5, 0, 0 },
-    { 0, 4, 1, 2, 3, 5, 6, 0 }, { 0, 6, 1, 2, 3, 4, 5, 7 },
+    {0, 0, 0, 0, 0, 0, 0, 0}, {0, 1, 0, 0, 0, 0, 0, 0}, {0, 2, 1, 0, 0, 0, 0, 0}, {0, 1, 2, 3, 0, 0, 0, 0},
+    {0, 4, 1, 2, 3, 0, 0, 0}, {0, 4, 1, 2, 3, 5, 0, 0}, {0, 4, 1, 2, 3, 5, 6, 0}, {0, 6, 1, 2, 3, 4, 5, 7},
 };
 
 static void ajm_opus_close(AjmInstance *inst) {
@@ -169,7 +174,8 @@ static bool ajm_opus_open(AjmInstance *inst, int streams, int coupled) {
         coupled = k_vorbis_coupled[c - 1];
         memcpy(map, k_vorbis_map[c - 1], sizeof(map));
     } else if (inst->opus_family == 255 && c > 1) {
-        for (uint32_t i = 0; i < c; i++) map[i] = (uint8_t)i;
+        for (uint32_t i = 0; i < c; i++)
+            map[i] = (uint8_t)i;
     } else { // family 0
         streams = 1;
         coupled = c == 2 ? 1 : 0;
@@ -194,11 +200,10 @@ static int32_t ajm_opus_initialize(AjmInstance *inst, const uint8_t *p, size_t n
     inst->opus_frames_last = 0;
     memset(inst->opus_softclip_mem, 0, sizeof(inst->opus_softclip_mem));
     if (n < 8) return ORBIS_AJM_RESULT_INVALID_PARAM | ORBIS_AJM_RESULT_FATAL;
-    uint32_t w[3] = { 0, 0, 0 };
+    uint32_t w[3] = {0, 0, 0};
     memcpy(w, p, n >= 12 ? 12 : 8);
     const uint32_t ch = w[0], rate = w[1], family = n >= 12 ? w[2] : 0;
-    if (ch == 0 || ch > AJM_OPUS_MAX_CH || rate != 48000 || (family > 1 && family != 255) ||
-        (family == 0 && ch > 2)) {
+    if (ch == 0 || ch > AJM_OPUS_MAX_CH || rate != 48000 || (family > 1 && family != 255) || (family == 0 && ch > 2)) {
         return ORBIS_AJM_RESULT_INVALID_PARAM | ORBIS_AJM_RESULT_FATAL;
     }
     if (ch > (inst->channels ? inst->channels : 2)) return ORBIS_AJM_RESULT_TOO_MANY_CHANS | ORBIS_AJM_RESULT_FATAL;
@@ -236,9 +241,8 @@ static void ajm_opus_store(const float *src, size_t count, uint8_t *dst, OrbisAj
     }
 }
 
-static int32_t opus_decode_run(AjmInstance *inst, uint8_t **pin, size_t *prem, AjmOut *out,
-                               uint32_t run_flags, bool has_mframe, uint32_t *frames_out,
-                               int32_t *internal_result) {
+static int32_t opus_decode_run(AjmInstance *inst, uint8_t **pin, size_t *prem, AjmOut *out, uint32_t run_flags,
+                               bool has_mframe, uint32_t *frames_out, int32_t *internal_result) {
     int32_t result = 0;
     uint32_t frames = 0;
     *frames_out = 0;
@@ -254,9 +258,15 @@ static int32_t opus_decode_run(AjmInstance *inst, uint8_t **pin, size_t *prem, A
     if (!ajm_ensure_pcm(inst, (size_t)AJM_OPUS_MAX_SAMPLES * ch * 4)) return ORBIS_AJM_RESULT_FATAL;
 
     while (*prem > 0 && !ajm_gapless_end(inst)) { // input used up exactly = no flag
-        if (*prem < 2) { result |= ORBIS_AJM_RESULT_PARTIAL_INPUT; break; }
+        if (*prem < 2) {
+            result |= ORBIS_AJM_RESULT_PARTIAL_INPUT;
+            break;
+        }
         const size_t psize = (size_t)(*pin)[0] | ((size_t)(*pin)[1] << 8);
-        if (psize > *prem - 2) { result |= ORBIS_AJM_RESULT_PARTIAL_INPUT; break; }
+        if (psize > *prem - 2) {
+            result |= ORBIS_AJM_RESULT_PARTIAL_INPUT;
+            break;
+        }
         const uint8_t *pk = *pin + 2;
         if (psize == 0 || ((pk[0] & 3) == 3 && psize < 2)) {
             result |= ORBIS_AJM_RESULT_CODEC_ERROR | ORBIS_AJM_RESULT_INVALID_DATA;
@@ -272,8 +282,9 @@ static int32_t opus_decode_run(AjmInstance *inst, uint8_t **pin, size_t *prem, A
             break;
         }
         AjmGapless *g = &inst->gapless;
-        uint32_t max_samples = g->init.total_samples != 0 ? (g->current.total_samples < samples ? g->current.total_samples : samples)
-                                                           : samples;
+        uint32_t max_samples = g->init.total_samples != 0
+                                   ? (g->current.total_samples < samples ? g->current.total_samples : samples)
+                                   : samples;
         uint32_t skip = g->current.skip_samples < max_samples ? g->current.skip_samples : max_samples;
         const uint32_t write = max_samples - skip;
         if (ajm_out_remaining(out) < (size_t)write * ch * ss) {
@@ -293,8 +304,7 @@ static int32_t opus_decode_run(AjmInstance *inst, uint8_t **pin, size_t *prem, A
             }
             inst->opus_layout_pending = false;
         }
-        const int got = g_ajm_opus_lib.decode_float(inst->opus_dec, pk, (int32_t)psize, inst->opus_f,
-                                                    (int)samples, 0);
+        const int got = g_ajm_opus_lib.decode_float(inst->opus_dec, pk, (int32_t)psize, inst->opus_f, (int)samples, 0);
         if (got != (int)samples) {
             result |= ORBIS_AJM_RESULT_CODEC_ERROR | ORBIS_AJM_RESULT_INVALID_DATA;
             *internal_result = AJM_OPUS_INTERNAL_INVALID_PACKET;

@@ -11,7 +11,15 @@
 #include "vp9clip.h"
 #include <stdint.h>
 
-typedef struct Ctx { const char *name; const void *iface; int err; const char *err_detail; long init_flags; const void *config; void *priv; } Ctx;
+typedef struct Ctx {
+    const char *name;
+    const void *iface;
+    int err;
+    const char *err_detail;
+    long init_flags;
+    const void *config;
+    void *priv;
+} Ctx;
 typedef struct Img {
     int fmt, cs, range;
     unsigned w, h, bit_depth, d_w, d_h, r_w, r_h, xs, ys;
@@ -23,7 +31,11 @@ typedef struct Img {
     int owner, self_allocd;
     void *fb_priv;
 } Img;
-typedef struct Fb { uint8_t *data; uint64_t size; void *priv; } Fb;
+typedef struct Fb {
+    uint8_t *data;
+    uint64_t size;
+    void *priv;
+} Fb;
 typedef struct Iface {
     const char *name;
     int abi;
@@ -44,52 +56,80 @@ __attribute__((noinline)) int vp9_dec_init(Ctx *ctx, void *data) {
     if (!ctx->priv) ctx->priv = g_stub_priv;
     return 0;
 }
-__attribute__((noinline)) int vp9_dec_destroy(void *priv) { g_calls[1]++; return priv ? 0 : 8; }
+__attribute__((noinline)) int vp9_dec_destroy(void *priv) {
+    g_calls[1]++;
+    return priv ? 0 : 8;
+}
 __attribute__((noinline)) int vp9_dec_decode(void *priv, const uint8_t *d, unsigned n, void *up, long dl) {
     g_calls[2]++;
     return (priv && d && n && !up && !dl) ? 0 : 8;
 }
-__attribute__((noinline)) Img *vp9_dec_get_frame(void *priv, void **iter) { g_calls[3]++; (void)priv; (void)iter; return 0; }
+__attribute__((noinline)) Img *vp9_dec_get_frame(void *priv, void **iter) {
+    g_calls[3]++;
+    (void)priv;
+    (void)iter;
+    return 0;
+}
 
 static const char g_name[] = "test VP9 decoder";
-const Iface g_iface = {g_name, 5, 0x400005, vp9_dec_init, vp9_dec_destroy, 0, 0, 0, vp9_dec_decode, vp9_dec_get_frame, 0};
+const Iface g_iface = {g_name, 5, 0x400005, vp9_dec_init, vp9_dec_destroy, 0, 0, 0, vp9_dec_decode, vp9_dec_get_frame,
+                       0};
 const Iface *volatile g_if = &g_iface;
 
 // the generic layer (vpx_codec_dec_init_ver / _decode / _get_frame / _destroy): indirect calls through the interface
 static int codec_init(Ctx *ctx, const void *cfg) {
-    for (unsigned i = 0; i < sizeof *ctx; i++) ((uint8_t *)ctx)[i] = 0;
-    ctx->iface = g_if; ctx->name = g_if->name; ctx->init_flags = 0x80000; ctx->config = cfg;
+    for (unsigned i = 0; i < sizeof *ctx; i++)
+        ((uint8_t *)ctx)[i] = 0;
+    ctx->iface = g_if;
+    ctx->name = g_if->name;
+    ctx->init_flags = 0x80000;
+    ctx->config = cfg;
     return g_if->init(ctx, 0);
 }
-static int codec_decode(Ctx *ctx, const uint8_t *d, unsigned n) { return ctx->err = ((const Iface *)ctx->iface)->decode(ctx->priv, d, n, 0, 0); }
+static int codec_decode(Ctx *ctx, const uint8_t *d, unsigned n) {
+    return ctx->err = ((const Iface *)ctx->iface)->decode(ctx->priv, d, n, 0, 0);
+}
 static Img *codec_get_frame(Ctx *ctx, void **iter) { return ((const Iface *)ctx->iface)->get_frame(ctx->priv, iter); }
 static int codec_destroy(Ctx *ctx) {
     const int r = ((const Iface *)ctx->iface)->destroy(ctx->priv);
-    ctx->priv = 0; ctx->iface = 0; ctx->name = 0;
+    ctx->priv = 0;
+    ctx->iface = 0;
+    ctx->name = 0;
     return r;
 }
 
 // frame-buffer callbacks with the title's logic; memory from a static pool (no libc in this program)
-typedef struct Ent { uint8_t *data; uint64_t size; int in_use; } Ent;
-typedef struct List { unsigned count; Ent *ents; } List;
+typedef struct Ent {
+    uint8_t *data;
+    uint64_t size;
+    int in_use;
+} Ent;
+typedef struct List {
+    unsigned count;
+    Ent *ents;
+} List;
 static uint8_t g_pool[16 << 20] __attribute__((aligned(64)));
 static uint64_t g_pool_used;
 static long g_get, g_rel, g_grow;
 __attribute__((noinline)) int fb_get(List *l, uint64_t min_size, Fb *fb) {
     if (!l) return -1;
     unsigned i = 0;
-    while (i < l->count && l->ents[i].in_use) i++;
+    while (i < l->count && l->ents[i].in_use)
+        i++;
     if (i == l->count) return -1;
     Ent *e = &l->ents[i];
     if (e->size < min_size) {
         if (g_pool_used + min_size > sizeof g_pool) return -1;
         e->data = g_pool + g_pool_used;
         g_pool_used += (min_size + 63) & ~63ULL;
-        for (uint64_t k = 0; k < min_size; k++) e->data[k] = 0;
+        for (uint64_t k = 0; k < min_size; k++)
+            e->data[k] = 0;
         e->size = min_size;
         g_grow++;
     }
-    fb->data = e->data; fb->size = e->size; fb->priv = e;
+    fb->data = e->data;
+    fb->size = e->size;
+    fb->priv = e;
     e->in_use = 1;
     g_get++;
     return 0;
@@ -132,10 +172,13 @@ static void open_decode_close(Ctx *ctx, unsigned packets) {
         g_frames++;
         Ent *e = (Ent *)img->fb_priv;
         for (int p = 0; p < 3; p++) {
-            const unsigned pw = p ? (img->d_w + img->xs) >> img->xs : img->d_w, ph = p ? (img->d_h + img->ys) >> img->ys : img->d_h;
-            for (unsigned y = 0; y < ph; y++) g_h = t_fnv(g_h, img->planes[p] + (uint64_t)y * (uint64_t)img->stride[p], pw);
+            const unsigned pw = p ? (img->d_w + img->xs) >> img->xs : img->d_w,
+                           ph = p ? (img->d_h + img->ys) >> img->ys : img->d_h;
+            for (unsigned y = 0; y < ph; y++)
+                g_h = t_fnv(g_h, img->planes[p] + (uint64_t)y * (uint64_t)img->stride[p], pw);
             // the title copies stride * rows from each plane: that range lies in the buffer the callback handed out
-            if (!e || img->planes[p] < e->data || img->planes[p] + (uint64_t)img->stride[p] * ph > e->data + e->size) g_outside++;
+            if (!e || img->planes[p] < e->data || img->planes[p] + (uint64_t)img->stride[p] * ph > e->data + e->size)
+                g_outside++;
         }
     }
     g_rc_destroy |= codec_destroy(ctx);
@@ -143,10 +186,11 @@ static void open_decode_close(Ctx *ctx, unsigned packets) {
 
 int main(void) {
     static Ctx ctx;
-    open_decode_close(&ctx, 1);         // probe: the first frame, then the decoder is destroyed
+    open_decode_close(&ctx, 1); // probe: the first frame, then the decoder is destroyed
     open_decode_close(&ctx, VP9CLIP_N); // playback: a new decoder on the same ctx
     long in_use = 0;
-    for (int i = 0; i < 16; i++) in_use += g_ents[i].in_use;
+    for (int i = 0; i < 16; i++)
+        in_use += g_ents[i].in_use;
     t_dec("init_rc", g_rc_init);
     t_dec("destroy_rc", g_rc_destroy);
     t_dec("frames", g_frames);

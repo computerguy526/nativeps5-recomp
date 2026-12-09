@@ -13,7 +13,7 @@ typedef enum {
   STUB_INIT = 1, STUB_START, STUB_SHUTDOWN, STUB_REGISTER, STUB_UNREGISTER, STUB_PROTECT, STUB_FAULT, STUB_EXPORT, STUB_NID_ENTRY, STUB_SERVED,
 } KytyStubKind;
 #define STUB_INVALIDATE (STUB_SERVED + 1) // invalidate_memory: a[0] base, a[1] size
-#define STUB_DISCARD (STUB_SERVED + 2)    // discard_memory (ABI 1.9): a[0] base, a[1] size
+#define STUB_DISCARD (STUB_SERVED + 2) // discard_memory (ABI 1.9): a[0] base, a[1] size
 
 typedef struct KytyStubCall {
   uint32_t kind;     // KytyStubKind
