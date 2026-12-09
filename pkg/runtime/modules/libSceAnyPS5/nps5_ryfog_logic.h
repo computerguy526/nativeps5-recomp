@@ -155,6 +155,26 @@ static inline int nps5_rf_apply(const Nps5RfRule *r, const Nps5RfName *in, int n
   return k;
 }
 
+// The block check of a rule (rayreview 12-09): every +NAME@0xADDR must name the guest literal NAME. `read_name(user, addr, out)`
+// copies the NUL-terminated guest string at addr into out (NPS5_RF_NAME bytes) and returns 0 when it is unreadable or too
+// long. Returns -1 when every block entry matches, else the index of the first that does not (`got`, when given, holds what
+// was read there).
+static inline int nps5_rf_verify_block(const Nps5RfRule *r, int (*read_name)(void *user, uint64_t addr, char *out), void *user,
+                                       char *got) {
+  char tmp[NPS5_RF_NAME];
+  char *buf = got ? got : tmp;
+  for (int b = 0; b < r->nblock; b++) {
+    buf[0] = 0;
+    if (!read_name(user, r->block_addr[b], buf) || strcmp(buf, r->block[b]) != 0) return b;
+  }
+  return -1;
+}
+
+// The shim's check state (an atomic int): the check runs once, under a mutex, and only its RESULT is published, so a request
+// that sees a state other than UNCHECKED sees the final one (never a rule whose addresses are still being verified).
+enum { NPS5_RF_UNCHECKED = 0, NPS5_RF_CHECK_OK = 1, NPS5_RF_CHECK_REFUSED = 2 };
+static inline int nps5_rf_check_state(int verify_result) { return verify_result < 0 ? NPS5_RF_CHECK_OK : NPS5_RF_CHECK_REFUSED; }
+
 // 1 when a and b differ (count, any pointer or any name).
 static inline int nps5_rf_differs(const Nps5RfName *a, int na, const Nps5RfName *b, int nb) {
   if (na != nb) return 1;

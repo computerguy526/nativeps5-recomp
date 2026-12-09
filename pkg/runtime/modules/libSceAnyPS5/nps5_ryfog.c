@@ -39,9 +39,9 @@
 
 typedef struct RfState {
   pthread_once_t once;
-  int on;           // rewrite requested
-  int rule_ok;      // rule parsed, non-empty, block addresses verified (checked at the first request)
-  int checked;      // block addresses verified once
+  int on;           // rewrite requested (written once in rf_init, under pthread_once)
+  int rule_ok;      // rule parsed and non-empty (rf_init)
+  atomic_int check; // block addresses: NPS5_RF_UNCHECKED, then the published result (rf_check_block, under mu)
   long log_max;     // requests logged
   Nps5RfRule rule;
   _Atomic(void *) body;
@@ -97,21 +97,26 @@ static int rf_read_name(GuestContext *ctx, uint64_t g, char *out) {
   return 0;
 }
 
-static void rf_check_block(GuestContext *ctx) {
+static int rf_read_name_cb(void *ctx, uint64_t g, char *out) { return rf_read_name((GuestContext *)ctx, g, out); }
+
+// rayreview 12-09: the check used to mark itself done BEFORE it verified (and cleared rule_ok only after), so a second
+// thread's first request could apply a rule whose addresses were still being checked (or failed). Now the whole check runs
+// under mu and only its result is published (release; requests load it with acquire).
+static int rf_check_block(GuestContext *ctx) {
   pthread_mutex_lock(&g_rf.mu);
-  if (!g_rf.checked) {
-    g_rf.checked = 1;
-    for (int b = 0; b < g_rf.rule.nblock; b++) {
-      char got[NPS5_RF_NAME];
-      if (!rf_read_name(ctx, g_rf.rule.block_addr[b], got) || strcmp(got, g_rf.rule.block[b]) != 0) {
-        fprintf(stderr, "[ryfog] rule refused: block name %s at 0x%llx reads \"%.40s\"\n", g_rf.rule.block[b],
-                (unsigned long long)g_rf.rule.block_addr[b], got);
-        g_rf.rule_ok = 0;
-        break;
-      }
+  int state = atomic_load_explicit(&g_rf.check, memory_order_acquire);
+  if (state == NPS5_RF_UNCHECKED) {
+    char got[NPS5_RF_NAME];
+    const int bad = nps5_rf_verify_block(&g_rf.rule, rf_read_name_cb, ctx, got);
+    if (bad >= 0) {
+      fprintf(stderr, "[ryfog] rule refused: block name %s at 0x%llx reads \"%.40s\"\n", g_rf.rule.block[bad],
+              (unsigned long long)g_rf.rule.block_addr[bad], got);
     }
+    state = nps5_rf_check_state(bad);
+    atomic_store_explicit(&g_rf.check, state, memory_order_release);
   }
   pthread_mutex_unlock(&g_rf.mu);
+  return state;
 }
 
 static void rf_log(const char *what, long nreq, uint32_t key, uint32_t cnt, uint32_t cap, const Nps5RfName *l, int n) {
@@ -184,9 +189,10 @@ void nps5_ryfog_calc_job(GuestContext *ctx) {
     else fprintf(stderr, "[ryfog] req %ld key 0x%x cnt %u cap 0x%x: list not readable (left as it is)\n", nreq, key, cnt, cap);
   }
   int m = -1;
-  if (g_rf.on && readable) {
-    if (!g_rf.checked) rf_check_block(ctx);
-    if (g_rf.rule_ok) m = nps5_rf_apply(&g_rf.rule, in, n, out, NPS5_RF_MAX_LIST);
+  if (g_rf.on && g_rf.rule_ok && readable) {
+    int state = atomic_load_explicit(&g_rf.check, memory_order_acquire);
+    if (state == NPS5_RF_UNCHECKED) state = rf_check_block(ctx);
+    if (state == NPS5_RF_CHECK_OK) m = nps5_rf_apply(&g_rf.rule, in, n, out, NPS5_RF_MAX_LIST);
   }
   if (m < 0 || !nps5_rf_differs(in, n, out, m)) {
     rf_call_body(ctx, 0);

@@ -50,6 +50,59 @@ static void rule(Nps5RfRule *r, const char *t) {
   CHECK(bad == 0, "rule '%s': %d malformed", t, bad);
 }
 
+// ---- rayreview 12-09: the block check (nps5_rf_verify_block) and the published state
+typedef struct FakeGuest {
+  uint64_t addr[4];
+  const char *text[4];
+  int n, reads;
+} FakeGuest;
+static int fake_read(void *user, uint64_t addr, char *out) {
+  FakeGuest *g = (FakeGuest *)user;
+  g->reads++;
+  for (int i = 0; i < g->n; i++)
+    if (g->addr[i] == addr) {
+      if (strlen(g->text[i]) >= NPS5_RF_NAME) return 0;
+      strcpy(out, g->text[i]);
+      return 1;
+    }
+  return 0; // unmapped
+}
+static void test_verify_block(void) {
+  Nps5RfRule r;
+  nps5_rf_clear(&r);
+  CHECK(nps5_rf_parse(&r, "-OLD_A,+NEW_A@0x100,+NEW_B@0x200", 32) == 0, "verify: rule parses");
+  FakeGuest g = {{0x100, 0x200}, {"NEW_A", "NEW_B"}, 2, 0};
+  char got[NPS5_RF_NAME];
+  CHECK(nps5_rf_verify_block(&r, fake_read, &g, got) == -1 && g.reads == 2, "verify: both literals match");
+  CHECK(nps5_rf_check_state(-1) == NPS5_RF_CHECK_OK, "verify: all matched = OK");
+  // the second literal differs: index 1, what was read is reported, the state is REFUSED
+  g.text[1] = "NEW_C";
+  g.reads = 0;
+  CHECK(nps5_rf_verify_block(&r, fake_read, &g, got) == 1 && !strcmp(got, "NEW_C"), "verify: mismatch at the second entry");
+  CHECK(nps5_rf_check_state(1) == NPS5_RF_CHECK_REFUSED && nps5_rf_check_state(0) == NPS5_RF_CHECK_REFUSED,
+        "verify: any mismatch = REFUSED");
+  // an unmapped address refuses too, and the check stops at the first bad entry
+  g.addr[0] = 0x999;
+  g.reads = 0;
+  CHECK(nps5_rf_verify_block(&r, fake_read, &g, NULL) == 0 && g.reads == 1, "verify: unreadable first entry, stops there");
+  // a prefix of the name is not the name (strcmp, not a prefix compare)
+  g.addr[0] = 0x100;
+  g.text[0] = "NEW_AX";
+  g.text[1] = "NEW_B";
+  CHECK(nps5_rf_verify_block(&r, fake_read, &g, NULL) == 0, "verify: a longer literal is another name");
+  g.text[0] = "NEW_";
+  CHECK(nps5_rf_verify_block(&r, fake_read, &g, NULL) == 0, "verify: a shorter literal is another name");
+  // drops only (no block): nothing to read, OK
+  Nps5RfRule d;
+  nps5_rf_clear(&d);
+  CHECK(nps5_rf_parse(&d, "-OLD_A", 6) == 0, "verify: drop rule parses");
+  g.reads = 0;
+  CHECK(nps5_rf_verify_block(&d, fake_read, &g, NULL) == -1 && g.reads == 0, "verify: no block entries, OK without reads");
+  // the published states are distinct and UNCHECKED is 0 (a zero-initialised atomic starts unchecked)
+  CHECK(NPS5_RF_UNCHECKED == 0 && NPS5_RF_CHECK_OK != NPS5_RF_CHECK_REFUSED && NPS5_RF_CHECK_OK != 0 && NPS5_RF_CHECK_REFUSED != 0,
+        "verify: state values");
+}
+
 int main(void) {
   Nps5RfRule r;
   Nps5RfName in[NPS5_RF_MAX_LIST], out[NPS5_RF_MAX_LIST];
@@ -129,6 +182,8 @@ int main(void) {
 
   // ---- names are validated: separators and odd characters are not names
   CHECK(nps5_rf_valid_name("GFX_A1", 6) && !nps5_rf_valid_name("A-B", 3) && !nps5_rf_valid_name("", 0), "valid names");
+
+  test_verify_block();
 
   if (fails) {
     printf("t_ryfog: %d FAILED\n", fails);
