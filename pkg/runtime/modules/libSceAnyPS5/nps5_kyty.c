@@ -663,7 +663,7 @@ static void on_stale(uint64_t guest, int is_write, unsigned gbyte, unsigned wbyt
             "guest record 0x%02x%s, "
             "kernel prot %d, %s) on %s thread '%s': %s\n",
             is_write ? "store" : "load", (unsigned long long)guest, wbyte, gbyte,
-            (gbyte & 0x40) ? ((gbyte & 0x80) ? " = a host protection call failed" : " = dropped by forget while armed")
+            (gbyte & 0x40) ? ((gbyte & 0x20) ? " = a host protection call failed" : " = dropped by forget while armed")
                            : "",
             kernel_prot, mapped ? "live guest mapping" : "not a live guest mapping",
             recomp_get_current_ctx() ? "guest" : "library/host", name,

@@ -26,9 +26,11 @@
 // Bit 6 = the host protection may differ from what the table says (the "stale" note, NPS5_KW_REPAIR_FAULT): either forget
 // dropped the page while a tracker page of it was armed (bit 7 then clear, bits 0-1 = the guest protection recorded at that
 // moment; guest_prot() reads such a page as "not recorded" = read-write, as before the note existed), or a host
-// protection call for the page failed (bit 7 as it was). Cleared when the guest protection is set again successfully.
+// protection call for the page failed (bit 7 as it was, bit 5 set). Cleared when the guest protection is set again successfully.
+// Bit 5 = the note's cause is a failed host protection call (diagnostic text only; a later forget while armed clears it).
 #define GP_RECORDED 0x80u
 #define GP_STALE 0x40u
+#define GP_FAILCALL 0x20u
 static _Atomic(uint8_t) *g_watch;
 static uint8_t *g_gprot;
 static uint64_t g_pages; // host pages covered
@@ -115,8 +117,9 @@ static int apply(uint64_t first, uint64_t end, int prot) {
       atomic_fetch_add_explicit(&s_protect_failed, 1, memory_order_relaxed);
       for (uint64_t p = first; p < end; p++) {
           const uint8_t g = g_gprot[p]; // a never-recorded page is recorded read-write (what guest_prot() reads anyway)
-          g_gprot[p] = (uint8_t)((g & (GP_RECORDED | GP_STALE)) ? (g | GP_STALE)
-                                                                : (GP_RECORDED | GP_STALE | PROT_READ | PROT_WRITE));
+          g_gprot[p] = (uint8_t)((g & (GP_RECORDED | GP_STALE))
+                                     ? (g | GP_STALE | GP_FAILCALL)
+                                     : (GP_RECORDED | GP_STALE | GP_FAILCALL | PROT_READ | PROT_WRITE));
       }
       errno = e;
   } else {
@@ -220,7 +223,7 @@ void nps5_kyty_watch_forget(uint64_t guest, uint64_t size) {
     } else {
         // the record is reset as always; an earlier note stays (with the guest protection it carried) until the guest
         // protection is set again
-        g_gprot[page] = (g & GP_STALE) ? (uint8_t)(GP_STALE | (unsigned)gp) : 0;
+        g_gprot[page] = (g & GP_STALE) ? (uint8_t)((g & (GP_STALE | GP_FAILCALL)) | (unsigned)gp) : 0;
     }
     unlock_for(page << NPS5_KW_HOST_SHIFT);
   }

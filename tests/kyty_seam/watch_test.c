@@ -451,6 +451,7 @@ static void t_stale_after_forget(void) {
     f0 = o_faults;
     *gp(at) = 0x46; // repaired and retried
     CHECK(g_sigs - sig0 == 1 && o_faults == f0 && *gp(at) == 0x46 && st_repaired == 1 && (st_gbyte & 0xC0) == 0xC0);
+    CHECK((st_gbyte & 0x20) == 0x20); // the note names its cause: a failed host protection call
     CHECK(actual_prot(page) == (PROT_READ | PROT_WRITE) && stats().stale_repaired == 1);
     //   a failed call on a page the guest made read-only keeps that protection in the note: its store stays a crash
     CHECK(nps5_kyty_watch_guest_protect((void *)gp(ro), HOSTP, PROT_READ) == 0);
@@ -462,6 +463,16 @@ static void t_stale_after_forget(void) {
           st_calls == calls0); // the guest's own protection: not even asked
     CHECK(nps5_kyty_watch_fault_ctx(NULL, g_bias + ro + 16, 0) == 1 && st_repaired == 1 &&
           actual_prot(ro) == PROT_READ);
+    //   a forget of the unarmed page keeps the failed-call cause (the record itself is reset as always)
+    CHECK(nps5_kyty_watch_set(page + 4 * HOSTP, TP, NPS5_KW_WRITE) == 0);
+    atomic_store(&p_fail, 1);
+    CHECK(nps5_kyty_watch_set(page + 4 * HOSTP, TP, NPS5_KW_NONE) == -1 && actual_prot(page + 4 * HOSTP) == PROT_READ);
+    nps5_kyty_watch_forget(page + 4 * HOSTP, HOSTP);
+    sig0 = g_sigs;
+    *gp(page + 4 * HOSTP + 8) = 0x47;
+    CHECK(g_sigs - sig0 == 1 && *gp(page + 4 * HOSTP + 8) == 0x47 && (st_gbyte & 0x60) == 0x60 &&
+          (st_gbyte & 0x80) == 0);
+    CHECK(mprotect((void *)gp(page + 4 * HOSTP), HOSTP, PROT_READ | PROT_WRITE) == 0);
     //   a guest protection set successfully ends the note
     CHECK(nps5_kyty_watch_set(page + HOSTP, TP, NPS5_KW_WRITE) == 0);
     atomic_store(&p_fail, 1);
