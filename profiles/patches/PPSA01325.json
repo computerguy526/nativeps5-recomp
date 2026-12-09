@@ -9,7 +9,7 @@
           "key": "render_scale",
           "title": "Render scale",
           "description": "Scene render size. Native 4K is the game's own; 1440p, 1080p and 720p draw the scene smaller (faster) and the game's final colour pass stretches it to the 4K display buffer. The MetalFX options draw the same smaller scene and let Apple MetalFX (spatial) scale it to 4K inside that final pass (Kyty KYTY_METALFX_PASS=67008a703cf06422:input), so the tone map and the menus and HUD drawn after it stay the game's, at 4K.",
-          "default_option": "native",
+          "default_option": "mfx1440",
           "env": "NPS5_PLAYROOM_RENDER",
           "options": [
             {
