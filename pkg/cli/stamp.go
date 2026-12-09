@@ -83,9 +83,10 @@ func translationStamp(cfg *Config) (string, error) {
 		}
 		fmt.Fprintf(h, "patches=%x\n", sha256.Sum256(pb))
 	}
-	if cfg.HLEReplace != "" {
-		// the replacement table decides which functions become shims or wraps: a changed table is a different translation
-		rb, err := os.ReadFile(cfg.HLEReplace)
+	// the replacement tables decide which functions become shims or wraps: a changed table is a different translation
+	// (one line per table, in order: a single table stamps exactly as before)
+	for _, path := range emitter.ReplacementFiles(cfg.HLEReplace) {
+		rb, err := os.ReadFile(path)
 		if err != nil {
 			return "", err
 		}

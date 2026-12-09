@@ -1,0 +1,13 @@
+{
+    "name": "ryfog/PPSA34056-01.000.000",
+    "funcs": [
+        {
+            "name": "scattering calculate_volume shader-request job factory (one caller, in the scattering shader-set builder): rdi = out job, rsi = request {names, count, capacity, key}",
+            "addr": "0x10a0f70",
+            "size": 230,
+            "sha256": "466ca8c588b4049570713d4bc62f5544e919b5c9f4af69e45ca433db8f7453ae",
+            "shim": "nps5_ryfog_calc_job",
+            "wrap": true
+        }
+    ]
+}

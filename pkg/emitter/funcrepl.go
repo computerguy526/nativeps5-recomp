@@ -265,9 +265,22 @@ func ReplacementSeeds(l *elfloader.LoadedELF, hleMalloc, hleReplace string) []ui
 			}
 		}
 	}
-	if hleReplace != "" {
-		if set, err := LoadReplacementFile(hleReplace); err == nil && set.MatchesImage(l) {
+	for _, path := range ReplacementFiles(hleReplace) {
+		if set, err := LoadReplacementFile(path); err == nil && set.MatchesImage(l) {
 			out = append(out, set.Entries(l.Bias)...)
+		}
+	}
+	return out
+}
+
+// ReplacementFiles splits an -hle-replace value into its tables: one path, or several separated by
+// commas (each table is loaded, checked and applied on its own, in this order). Empty items are
+// left out; a single path comes back as itself.
+func ReplacementFiles(list string) []string {
+	var out []string
+	for _, p := range strings.Split(list, ",") {
+		if p = strings.TrimSpace(p); p != "" {
+			out = append(out, p)
 		}
 	}
 	return out

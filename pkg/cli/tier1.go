@@ -130,7 +130,7 @@ func writeTier1Artifacts(cfg *Config, funcs []disasm.ReachableFunc) (cfile strin
 		ABI: Tier1ABI, Elf: elfAbs, ElfSHA256: sum, ElfSize: fi.Size(), ElfMtimeNs: fi.ModTime().UnixNano(),
 		AppDir: cfg.AppDir, AddrMode: cfg.AddrMode, TSO: cfg.TSO, CallIC: cfg.CallIC, FpCmpFuse: cfg.FpCmpFuse, PushPopFuse: cfg.PushPopFuse, JmpIC: cfg.JmpIC, ColdOutline: cfg.ColdOutline, LayoutHash: emitter.KeyLayoutHash(), CodeABI: emitter.ABIVersion, ROLoads: cfg.ROLoads, RedZoneLeaf: cfg.RedZoneLeaf, BMIPeep: cfg.BMIPeep, TSOElide: cfg.TSOElide, AllowUnsupported: cfg.AllowUnsupported, PackedLayout: cfg.PackedLayout, CETNop: cfg.CETNop, MwaitxPause: cfg.MwaitxPause,
 		AllSymbols: cfg.AllSymbols, CallModel: lifter.GetCallModel().String(), X87: cfg.X87, SimdLiveness: cfg.SimdLiveness, GPU: cfg.GPU,
-		ExcludeModules: cfg.ExcludeModules, HLEMalloc: cfg.HLEMalloc, HLEReplace: absOrEmpty(cfg.HLEReplace), Patches: absOrEmpty(cfg.Patches),
+		ExcludeModules: cfg.ExcludeModules, HLEMalloc: cfg.HLEMalloc, HLEReplace: absListOrEmpty(cfg.HLEReplace), Patches: absOrEmpty(cfg.Patches),
 		Translator: exe, TranslatorSHA256: exeSum,
 		AOTFuncs: "aot_funcs.bin", OutDir: outAbs, LoweringID: emitter.LoweringID(),
 		TSORelax: lifter.EnvTSORelax(), TSOStrict: lifter.EnvTSOStrict(), NoPeephole: !lifter.EnvPeephole(),
@@ -452,6 +452,16 @@ func absOrEmpty(p string) string {
 		return a
 	}
 	return p
+}
+
+// absListOrEmpty is absOrEmpty for each table of an -hle-replace list (emitter.ReplacementFiles),
+// joined by commas again: a single path stays one absolute path.
+func absListOrEmpty(list string) string {
+	files := emitter.ReplacementFiles(list)
+	for i, p := range files {
+		files[i] = absOrEmpty(p)
+	}
+	return strings.Join(files, ",")
 }
 
 // checkTier1Layout refuses a title whose manifest records another runtime layout or code ABI than

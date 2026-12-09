@@ -189,7 +189,9 @@ Options:
       -obj-store <dir>    Content-addressed zstd store of assembled objects (reused across output directories)
       -hle-malloc <mode>  Replace the engine allocator by a native one: ue5-binned3 (default: off; the binary must match a known
                           profile, docs/m3/function-hle.md)
-      -hle-replace <file> JSON table of guest functions to run as host shims instead of being translated (docs/m3/function-hle.md)
+      -hle-replace <file>[,<file>...]
+                          JSON table(s) of guest functions to run as host shims instead of being translated (docs/m3/function-hle.md);
+                          several tables are comma-separated and applied in order
       -hle-replace-unverified
                           Accept -hle-replace functions with neither sha256 nor vtable check (default: off, such a table is refused)
       -patches <file>     Game patch profile (profiles/patches/<title id>.json): each patch becomes a run-time setting; the
@@ -333,7 +335,7 @@ func ParseArgs(args []string) (*Config, error) {
 	fs.StringVar(&cfg.ObjStore, "obj-store", "", "Directory of a content-addressed, zstd-compressed store of assembled objects")
 	fs.StringVar(&cfg.SeedsFrom, "seeds-from", "", "Fold tier-1 misses of earlier runs into the entry points")
 	fs.StringVar(&cfg.HLEMalloc, "hle-malloc", "", "Replace the engine's allocator by a native one: ue5-binned3 (default: off)")
-	fs.StringVar(&cfg.HLEReplace, "hle-replace", "", "JSON table of guest functions to run as host shims (docs/m3/function-hle.md)")
+	fs.StringVar(&cfg.HLEReplace, "hle-replace", "", "JSON table(s) of guest functions to run as host shims, comma-separated (docs/m3/function-hle.md)")
 	fs.BoolVar(&cfg.HLEReplaceUnverified, "hle-replace-unverified", false, "Accept -hle-replace functions that no sha256 or vtable check ties to the binary (default: refuse)")
 	fs.StringVar(&cfg.Patches, "patches", "", "Game patch profile (JSON): guest patches lowered as run-time settings")
 	fs.BoolVar(&cfg.JSON, "json", false, "Emit progress as JSON lines on stdout")

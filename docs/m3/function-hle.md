@@ -13,6 +13,8 @@ Code: `pkg/emitter/funcrepl.go` (facility), `pkg/emitter/funcrepl_ue5.go` (profi
 ```
 -hle-malloc ue5-binned3          built-in per-title profiles (pkg/emitter/funcrepl_ue5.go)
 -hle-replace table.json          any table: {"name", "funcs":[{"name","addr","size","sha256","shim"}], "vtable_checks", "params"}
+-hle-replace a.json,b.json       several tables, applied one after the other (each verified on its own; a function bound by
+                                 an earlier table cannot be bound again; the build stamp has one line per table)
 -hle-replace-unverified         accept a table entry that has no sha256 and no vtable check (off: such an entry is refused)
 ```
 
@@ -150,6 +152,18 @@ JungleBridge / SuspentionBridge spring steps <= 1/600 s (at most 8 per call). Ev
 the game is refused with a named error, as the patch profile is. Off switches (run time, no retranslate):
 `NPS5_PHYS_SUBSTEP=0` (world + cloth), `NPS5_PHYS_SUBSTEP_WORLD=0`, `NPS5_PHYS_SUBSTEP_CLOTH=off`, `NPS5_PHYS_SPRING=0`;
 `NPS5_PHYS_SUBSTEP_LOG=1` / `NPS5_PHYS_SPRING_LOG=1` print `[physsub]` lines.
+
+### 7.0 `[ryfog]`: rewriting a shader request's define list (`nps5_ryfog.c`)
+
+One wrapped job factory (`nps5_ryfog_calc_job`; rdi = out job, rsi = request {names, count, capacity, key}): with
+`NPS5_RY_FOG_INJECT` set to a rule (inline items, or `1` + `NPS5_RY_FOG_DEFINES=<file>`) the request's define list is
+rewritten before the guest factory runs: `-NAME` drops, `+NAME@0xADDR` is the replacement block (guest address of the
+literal, checked against the guest bytes once), `@NAME` the anchor for lists without any family name
+(`nps5_ryfog_logic.h`). The new pointer array lives on the guest stack below the caller's red zone for the call only
+(count = n, capacity = n | bit 31 = not owned, so the guest's move constructor copies it); the request's three words are
+restored afterwards. `NPS5_RY_FOG_INJECT_LOG=1` prints every request's list (`[ryfog] req`). Off = body untouched.
+Tests: `tools/ryfog_unit.sh`, `TestRyFogTablePPSA34056`, `TestTwoReplacementTables`. Rules hold title data and stay in
+local title profiles.
 
 ### 7.1 `[vp9host]`: a title's statically linked libvpx VP9 decoder on the host
 

@@ -28,15 +28,17 @@ func applyFuncReplMode(em *emitter.AsmEmitter, hleMalloc, hleReplace string, all
 		}
 		logRepl(logw, rep)
 	}
-	if hleReplace != "" {
-		set, err := emitter.LoadReplacementFile(hleReplace)
+	// one table, or several separated by commas: each is loaded, verified and applied on its own,
+	// in order (a function bound by an earlier table cannot be bound again by a later one)
+	for _, path := range emitter.ReplacementFiles(hleReplace) {
+		set, err := emitter.LoadReplacementFile(path)
 		if err != nil {
 			return fmt.Errorf("-hle-replace: %w", err)
 		}
 		set.AllowUnverified = allowUnverified
 		rep, err := em.ApplyReplacements(set, fragment)
 		if err != nil {
-			return fmt.Errorf("-hle-replace %s: %w", hleReplace, err)
+			return fmt.Errorf("-hle-replace %s: %w", path, err)
 		}
 		logRepl(logw, rep)
 	}
