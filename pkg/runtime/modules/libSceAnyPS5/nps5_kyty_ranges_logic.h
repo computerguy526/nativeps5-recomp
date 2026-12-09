@@ -4,7 +4,7 @@
 // (see KRange). Every guest map, unmap and protection change of GPU-visible memory goes through it.
 //
 // NPS5_KYTY_RANGES_FAST=1 (default off; ryfilm 2026-12-07): the lookups use binary search and a cut removes its block of
-// ranges with one move, instead of a walk over the whole table per call. Rayman (PPSA34056) maps and frees ~220 64 KiB
+// ranges with one move, instead of a walk over the whole table per call. PPSA34056 maps and frees ~220 64 KiB
 // transient pages per frame (sceKernelBatchMap / munmap); with thousands of registered ranges the three linear scans per
 // map (exact match, overlap, insert position) and the per-range erase of a cut were ~half of the guest Graphics thread's
 // CPU per frame during the intro film (ry_rfd1 sample) and most of the Render Delete/GC thread's.

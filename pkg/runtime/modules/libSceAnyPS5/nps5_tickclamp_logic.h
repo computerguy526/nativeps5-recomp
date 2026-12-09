@@ -1,7 +1,7 @@
 // [tickclamp] / [gametime]: game speed for titles whose fixed-step tick scheduler clamps the frame time (pure logic,
 // unit-tested in tests/tickclamp/tickclamp_unit.c; the per-flip hook is in nps5_anyps5.c).
 //
-// Rayman Legends Retold (PPSA34056 01.000.000, research/rypace-2026-12-07.md): the UbiArt (ITF) gameplay layer runs N fixed
+// PPSA34056 (01.000.000): the gameplay layer runs N fixed
 // 1/60 s ticks per rendered frame from the real elapsed time, but first clamps that time to [scheduler + 0xa4] = 2/60 s.
 // Below 30 fps every frame loses the excess (26 fps = 0.88 x real time, 20 fps = 0.67). Raising the clamp to k/60 s keeps
 // the tick itself (physics and timers still step 1/60 s) and only allows more ticks per frame: real time down to 60/k fps.
@@ -11,12 +11,12 @@
 //       vtable    the object's expected vtable (first qword); anything else = not this build / not constructed yet
 //       off       offset of the f32 maximum frame time
 //       ticks     new maximum = ticks / hz (2..16)
-//       mode      optional: the u32 at mode_off must equal mode_val (Rayman: 0xa0:2 = accumulator mode)
+//       mode      optional: the u32 at mode_off must equal mode_val (PPSA34056: 0xa0:2 = accumulator mode)
 //       hz        tick rate, default 60
 //     The value is only replaced when it is n/hz for a whole n in 1..16 (the game's own clamp); any other value is left
 //     alone. Checked every flip, so a scheduler that is rebuilt or reset is clamped again.
 //   NPS5_GAMETIME_PROBE=<addr>[:f32|:f64]   read-only: every 5 s one line game time advanced / wall time (the title's own
-//     game clock; Rayman: 0x8016db8:f32 = ITF tick time, += 1/60 per tick).
+//     game clock; PPSA34056: 0x8016db8:f32 = the tick time, += 1/60 per tick).
 #pragma once
 #include <math.h>
 #include <stdint.h>
