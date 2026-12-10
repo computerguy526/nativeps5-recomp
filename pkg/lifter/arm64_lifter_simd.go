@@ -3034,13 +3034,23 @@ func (l *Arm64Lifter) liftPextr(inst disasm.Instruction, elemBytes int, nextPC u
 	}
 
 	srcReg, okSrc := src.(x86asm.Reg)
-	_, _, _, sLowV, _, _, _, okS := getVectorDesc(srcReg)
-	if !okSrc || !okS {
-		lines = append(lines, l.emitUnsupported(inst, "pextr invalid src reg")...)
-		return lines, nil
+	srcBytes := 16
+	var sLowV string
+	if okSrc && isMmx(srcReg) && elemBytes == 2 {
+		// PEXTRW r32, mm, imm8 (SSE, MMX form): the lane is imm8 & 3 of the 64-bit register.
+		lines = append(lines, l.emitLoadCtxPtr("x5")...)
+		lines = append(lines, fmt.Sprintf("    ldr d17, [x5, #%d]", mmxOffset(mmxIdx(srcReg))))
+		sLowV, srcBytes = "v17", 8
+	} else {
+		var okS bool
+		_, _, _, sLowV, _, _, _, okS = getVectorDesc(srcReg)
+		if !okSrc || !okS {
+			lines = append(lines, l.emitUnsupported(inst, "pextr invalid src reg")...)
+			return lines, nil
+		}
 	}
 
-	laneMask := (16 / elemBytes) - 1
+	laneMask := (srcBytes / elemBytes) - 1
 	lane := int(uint8(immArg)) & laneMask
 
 	// Extract element into w16 / x16
@@ -3998,6 +4008,10 @@ func (l *Arm64Lifter) liftPabs(inst disasm.Instruction, nextPC uint64, lines []s
 
 // liftPsadbw handles PSADBW and VPSADBW (sum of absolute differences of 8-bit unsigned integers across 64-bit halves).
 func (l *Arm64Lifter) liftPsadbw(inst disasm.Instruction, nextPC uint64, lines []string) ([]string, error) {
+	lines, handled, err := l.liftMmxBinary(inst, nextPC, lines) // PSADBW mm, mm/m64
+	if err != nil || handled {
+		return lines, err
+	}
 	op := inst.Inst.Op
 	isAvx := (op == x86asm.VPSADBW)
 

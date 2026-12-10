@@ -282,6 +282,13 @@ func (l *Arm64Lifter) liftMmxBinary(inst disasm.Instruction, nextPC uint64, line
 		lines = append(lines, "    urhadd v16.8b, v16.8b, v17.8b")
 	case x86asm.PAVGW:
 		lines = append(lines, "    urhadd v16.4h, v16.4h, v17.4h")
+	case x86asm.PSADBW:
+		// The sum of the 8 absolute byte differences in bits 15:0, bits 63:16 zero (SSE, MMX form).
+		// The scalar write to h16 clears the rest of v16, so d16 holds exactly that.
+		lines = append(lines,
+			"    uabd v16.8b, v16.8b, v17.8b",
+			"    uaddlv h16, v16.8b",
+		)
 	default:
 		return lines, false, nil
 	}
