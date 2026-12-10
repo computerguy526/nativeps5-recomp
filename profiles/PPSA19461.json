@@ -1,0 +1,18 @@
+{
+    "name": "PPSA19461",
+    "base": "unity-ps5",
+    "notes": [
+        "Bring-up, pass 1 (2026-12-10, box 3; Unity PS5 player, IL2CPP, Wwise audio). Nothing here is validated.",
+        "translate: -allow-unsupported: instruction forms the lifter does not lower become stubs that report when reached.",
+        "translate: -cet-nop: endbr64 at function starts decodes as a 4-byte NOP (as PPSA34056); without it such a function is translated as a trap.",
+        "translate: -mwaitx-pause: MONITORX decodes as NOP and MWAITX as PAUSE (spin waits; as PPSA34056).",
+        "Runtime words for the bring-up live in the nativeps5 profile (games/PPSA19461/game.tsv), which repeats the engine base's env for `nps5 run`."
+    ],
+    "translate": {
+        "args": [
+            "-allow-unsupported",
+            "-cet-nop",
+            "-mwaitx-pause"
+        ]
+    }
+}
