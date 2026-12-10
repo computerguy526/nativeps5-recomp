@@ -181,7 +181,6 @@ func TestResolveNID(t *testing.T) {
 	}
 }
 
-
 func TestLibraryForNIDPS5SecondID(t *testing.T) {
 	l := &LoadedELF{ImportLibs: map[uint16]string{1: "libkernel", 2: "libc"}, LibIDSecond: true}
 	if got := l.LibraryForNID("abc#C#B"); got != "libkernel" { // B=1
