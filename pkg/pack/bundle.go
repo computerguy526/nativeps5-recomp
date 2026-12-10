@@ -38,6 +38,7 @@ type bundleInput struct {
 	ExtraEnv []string
 	Verbose  bool
 	Home     string // NPS5_HOME (real path) when it is on a foreign drive with the image on (titleimage.go), else ""
+	Addcont  string // the add-on manifest (addcont.go) for Contents/Resources/addcont.tsv; "" = none
 }
 
 func run(name string, args ...string) (string, error) {
@@ -347,6 +348,9 @@ func assemble(in bundleInput) (string, error) {
 	}
 	env := launchEnv(in, name, filepath.Base(in.Kit.Vulkan))
 	if err := os.WriteFile(filepath.Join(res, "launch.env"), []byte(strings.Join(env, "\n")+"\n"), 0o644); err != nil {
+		return "", err
+	}
+	if err := writeAddcont(res, in.Addcont); err != nil {
 		return "", err
 	}
 	if err := os.WriteFile(filepath.Join(contents, "Info.plist"), []byte(plist(t, in.Profile, name, hasIcon)), 0o644); err != nil {

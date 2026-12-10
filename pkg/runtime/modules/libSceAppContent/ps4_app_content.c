@@ -1,4 +1,5 @@
 #include "ps4_app_content.h"
+#include "nps5_addcont.h"
 #include "ps4_sfo.h"
 #include "ps4_vfs.h"
 #include <ctype.h>
@@ -86,6 +87,24 @@ static void scan_addcont_directory(const char *addon_path) {
         }
     }
     closedir(dir);
+}
+
+// The add-ons of the bundled manifest (nps5_addcont.h) that no add-on folder above named: entitled, with the manifest's
+// download status and no data folder (sceAppContentAddcontMount answers NOT_FOUND for them).
+static void add_manifest_entries(void) {
+    int n = nps5_addcont_count();
+    for (int i = 0; i < n && g_addcont_count < ORBIS_APP_CONTENT_INFO_LIST_MAX_SIZE; i++) {
+        const Nps5Addcont *a = nps5_addcont_at(i);
+        bool known = false;
+        for (uint32_t k = 0; k < g_addcont_count; k++) {
+            if (strcmp(g_addcont[k].entitlement_label, a->label) == 0) known = true;
+        }
+        if (known) continue;
+        Ps4AddContEntry *e = &g_addcont[g_addcont_count++];
+        memset(e, 0, sizeof(*e));
+        snprintf(e->entitlement_label, sizeof(e->entitlement_label), "%s", a->label);
+        e->status = a->download_status;
+    }
 }
 
 static int app_content_mkdir_p(const char *path, mode_t mode) {
@@ -230,6 +249,7 @@ int32_t sceAppContentInitialize(const OrbisAppContentInitParam *initParam, Orbis
         snprintf(addon_dir, sizeof(addon_dir), "%s/../addcont/%s", app_root, g_title_id);
         scan_addcont_directory(addon_dir);
     }
+    add_manifest_entries();
 
     s_initialized = true;
     return 0;
@@ -459,6 +479,9 @@ int32_t sceAppContentAddcontMount(uint32_t service_label, const OrbisNpUnifiedEn
 
     for (uint32_t i = 0; i < g_addcont_count; i++) {
         if (strncmp(entitlement_label->data, g_addcont[i].entitlement_label, sizeof(g_addcont[i].entitlement_label)) == 0) {
+            if (!g_addcont[i].host_dir[0]) {
+                return (int32_t)ORBIS_APP_CONTENT_ERROR_NOT_FOUND; // an entitlement without data on this machine
+            }
             snprintf(mount_point->data, sizeof(mount_point->data), "/addcont%u", i);
             ps4_vfs_mount_ro(mount_point->data, g_addcont[i].host_dir);
             return 0;
@@ -579,6 +602,9 @@ int32_t sceAppContentAddcontMountByEntitlementId(const char *entitlementId, Orbi
     }
     for (uint32_t i = 0; i < g_addcont_count; i++) {
         if (strcmp(entitlementId, g_addcont[i].entitlement_label) == 0) {
+            if (!g_addcont[i].host_dir[0]) {
+                return (int32_t)ORBIS_APP_CONTENT_ERROR_NOT_FOUND; // an entitlement without data on this machine
+            }
             snprintf(mount_point->data, sizeof(mount_point->data), "/addcont%u", i);
             ps4_vfs_mount_ro(mount_point->data, g_addcont[i].host_dir);
             return 0;

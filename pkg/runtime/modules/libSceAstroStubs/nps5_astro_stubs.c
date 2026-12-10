@@ -92,13 +92,7 @@ void shim_sceSystemServiceGetNoticeScreenSkipFlag(GuestContext *ctx) {
   *p = 0;
   RET32(ctx, 0);
 }
-// int sceNpEntitlementAccessGetAddcontEntitlementInfoList(u32 label, list*, u32 num, u32 *hit): no DLC
-void shim_sceNpEntitlementAccessGetAddcontEntitlementInfoList(GuestContext *ctx) {
-  if (!ctx->rcx) RET32(ctx, (int32_t)0x817D0002);
-  put32(ctx, ctx->rcx, 0);
-  LOGRC("sceNpEntitlementAccessGetAddcontEntitlementInfoList", 0);
-  RET32(ctx, 0);
-}
+// sceNpEntitlementAccessGetAddcontEntitlementInfoList: libSceAppContent/nps5_addcont.c (the title's add-ons).
 FIXED(sceNpUniversalDataSystemTerminate, 0)
 FIXED(sceNpWebApi2PushEventDeleteHandle, 0)
 // int sceAudioOut2GetSpeakerInfo(AudioOut2SpeakerInfo *info, u32 flags): a television, front L/R at +-30 deg.

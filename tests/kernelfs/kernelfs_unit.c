@@ -144,8 +144,26 @@ static void test_param_json(const char *tmp) {
   CHECK(ps4_sfo_get_string(&sfo, "TITLE_ID", v, sizeof v) && !strcmp(v, "PPSA30552"));
   ps4_sfo_free(&sfo);
   char ud[800]; snprintf(ud, sizeof ud, "%s/ud", tmp); setenv("NPS5_USERDATA_DIR", ud, 1);
+  // a synthetic add-on manifest (nps5_addcont.h): its add-on joins the PS4-style add-on list, entitled, without data
+  char man[800]; snprintf(man, sizeof man, "%s/addcont.tsv", tmp);
+  f = fopen(man, "w"); fputs("# nps5addcont/1\nTESTADDON0000001\tUP0000-PPSA30552_00-TESTADDON0000001\t3\t4\n", f); fclose(f);
+  setenv("NPS5_ADDCONT_MANIFEST", man, 1);
   OrbisAppContentBootParam bp;
   CHECK(sceAppContentInitialize(NULL, &bp) == 0);
+  OrbisAppContentAddcontInfo ai[4]; uint32_t hits = 99;
+  memset(ai, 0x5a, sizeof ai);
+  CHECK(sceAppContentGetAddcontInfoList(0, NULL, 0, &hits) == 0 && hits == 1);
+  CHECK(sceAppContentGetAddcontInfoList(0, ai, 4, &hits) == 0 && hits == 1);
+  CHECK(!strcmp(ai[0].entitlement_label.data, "TESTADDON0000001") && ai[0].status == ORBIS_APP_CONTENT_ADDCONT_DOWNLOAD_STATUS_INSTALLED);
+  OrbisNpUnifiedEntitlementLabel lab; memset(&lab, 0, sizeof lab); strcpy(lab.data, "TESTADDON0000001");
+  OrbisAppContentAddcontInfo one; OrbisAppContentMountPoint mp; OrbisAppContentGetEntitlementKey key;
+  CHECK(sceAppContentGetAddcontInfo(0, &lab, &one) == 0 && one.status == ORBIS_APP_CONTENT_ADDCONT_DOWNLOAD_STATUS_INSTALLED);
+  CHECK(sceAppContentAddcontMount(0, &lab, &mp) == (int32_t)ORBIS_APP_CONTENT_ERROR_NOT_FOUND);   // no data folder
+  memset(&key, 0x77, sizeof key);
+  CHECK(sceAppContentGetEntitlementKey(0, &lab, &key) == 0 && key.data[0] == 0 && key.data[15] == 0);
+  strcpy(lab.data, "NOTOWNED00000000");
+  CHECK(sceAppContentGetAddcontInfo(0, &lab, &one) == (int32_t)ORBIS_APP_CONTENT_ERROR_DRM_NO_ENTITLEMENT);
+  unsetenv("NPS5_ADDCONT_MANIFEST");
   char buf[128] = {0};
   CHECK(sceAppContentAppParamGetString(0, buf, sizeof buf) == 0 && !strcmp(buf, "PPSA30552"));
   CHECK(sceAppContentAppParamGetString(1, buf, sizeof buf) == 0 && !strcmp(buf, "UP0000-PPSA30552_00-DIGGINGGAME00000"));

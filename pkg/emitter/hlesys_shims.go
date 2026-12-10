@@ -170,7 +170,10 @@ var hlesysShims = []string{
 	"sceAudioOut2Set3DLatency",
 	"sceAudioPropagationSourceSetAudioPath",
 	"sceAudiodecClearContext",
+	// add-on (downloadable content) entitlements of the bundled manifest (libSceAppContent/nps5_addcont.c)
 	"sceNpEntitlementAccessGetEntitlementKey",
+	"sceNpEntitlementAccessGetAddcontEntitlementInfoList",
+	"sceNpEntitlementAccessGetAddcontEntitlementInfo",
 
 	// libkernel FreeBSD umtx (Unity PS5 PS5Util.prx)
 	"_umtx_op",

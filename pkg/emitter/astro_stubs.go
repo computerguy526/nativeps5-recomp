@@ -80,7 +80,6 @@ var astroStubShims = []string{
 	"sceKernelNanosleep",
 	"sceLibcInternalBacktraceForGame",
 	"sceLibcInternalHeapErrorReportForGame",
-	"sceNpEntitlementAccessGetAddcontEntitlementInfoList",
 	"sceNpUniversalDataSystemTerminate",
 	"sceNpWebApi2PushEventDeleteHandle",
 	"scePlayerInvitationDialogClose",

@@ -144,6 +144,11 @@ func Build(o Options) (string, error) {
 			return "", err
 		}
 	}
+	// NPS5_ADDCONT_FILE: the add-ons the player owns (addcont.go), bundled for the runtime's entitlement answers
+	addcont, addons, err := addcontFromEnv()
+	if err != nil {
+		return "", err
+	}
 	out := o.Out
 	if out == "" {
 		out = "."
@@ -218,8 +223,15 @@ func Build(o Options) (string, error) {
 	}
 
 	logf("assembling the bundle")
+	if len(addons) > 0 {
+		labels := make([]string, len(addons))
+		for i, a := range addons {
+			labels[i] = a.Label
+		}
+		logf("add-ons: %d entitled (%s)", len(addons), strings.Join(labels, " "))
+	}
 	app, err := assemble(bundleInput{Title: t, Profile: prof, Out: plan.Dir, Binary: native, Image: filepath.Join(work, "guest_image.bin"), Kit: kit,
-		Home: launchHome(hostVolOps{}, SupportRoot(), os.Getenv(homeImageEnv) != "0"), ExtraEnv: extraEnv})
+		Home: launchHome(hostVolOps{}, SupportRoot(), os.Getenv(homeImageEnv) != "0"), ExtraEnv: extraEnv, Addcont: addcont})
 	if err != nil {
 		return "", err
 	}

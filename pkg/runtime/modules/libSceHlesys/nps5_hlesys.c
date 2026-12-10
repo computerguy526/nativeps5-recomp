@@ -394,10 +394,7 @@ void shim_sceAudiodecClearContext(GuestContext *ctx) {
     if ((int32_t)ctx->rdi <= 0) RET32(ctx, (int32_t)0x807F000Fu); // INVALID_HANDLE
     RET32(ctx, 0);
 }
-void shim_sceNpEntitlementAccessGetEntitlementKey(GuestContext *ctx) {
-    if (!ctx->rdi || !ctx->rdx) RET32(ctx, (int32_t)0x817D0002u); // PARAMETER
-    RET32(ctx, (int32_t)0x817D0007u); // NO_ENTITLEMENT
-}
+// sceNpEntitlementAccessGetEntitlementKey: libSceAppContent/nps5_addcont.c (an entitled add-on of the manifest).
 
 // ---- libScePad (adaptive triggers / vibration mode) --------------------------------------------
 // Host fallback for a build without a pad backend (`-gpu off`): there is no controller, so there is nothing to drive.
