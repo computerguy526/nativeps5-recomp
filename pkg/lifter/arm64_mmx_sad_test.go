@@ -53,8 +53,18 @@ func TestExecMmxPsadbwPextrw(t *testing.T) {
 // The MMX forms lower without an unsupported stub, and under x87=f80 their MMX accesses are moved to
 // the significand of the aliased x87 register (x87AliasMmx), like every other MMX lowering.
 func TestLiftMmxPsadbwPextrwSupported(t *testing.T) {
+	// the MMX registers each form reads (all others must not appear)
+	uses := map[string][]int{
+		"0ff6c1":   {0, 1}, // psadbw mm0, mm1
+		"0ff64708": {0},    // psadbw mm0, [rdi+8]
+		"0fc5c102": {1},    // pextrw eax, mm1, 2
+	}
 	for _, mode := range []string{"", "f80"} {
 		for _, hexb := range []string{"0ff6c1", "0ff64708", "0fc5c102"} {
+			used := map[int]bool{}
+			for _, i := range uses[hexb] {
+				used[i] = true
+			}
 			l := NewArm64Lifter(nil)
 			if mode != "" {
 				if err := l.SetX87Mode(mode); err != nil {
@@ -76,9 +86,23 @@ func TestLiftMmxPsadbwPextrwSupported(t *testing.T) {
 			if strings.Contains(text, "_recomp_unsupported") {
 				t.Errorf("%s (%s, x87=%q): still an unsupported stub:\n%s", hexb, x, mode, text)
 			}
-			mmxAt := fmt.Sprintf("[x5, #%d]", mmxOffset(0))
-			if mode == "f80" && strings.Contains(text, mmxAt) {
-				t.Errorf("%s (%s): x87=f80 lowering still reads the MMX slot %s:\n%s", hexb, x, mmxAt, text)
+			// every MMX slot, not only mm0's (the PEXTRW case reads mm1): x87=f80 never touches the MMX file and uses
+			// the significand of the aliased x87 register (x87CtxFpu80 + 16*idx) instead; the plain model uses
+			// exactly the MMX slots of the registers the form reads
+			for i := 0; i < 8; i++ {
+				mmxAt := fmt.Sprintf("[x5, #%d]", mmxOffset(i))
+				f80At := fmt.Sprintf("[x5, #%d]", x87CtxFpu80+16*i)
+				want, at := used[i], mmxAt
+				if mode == "f80" {
+					if strings.Contains(text, mmxAt) {
+						t.Errorf("%s (%s): x87=f80 lowering still reads the MMX slot %s:\n%s", hexb, x, mmxAt, text)
+					}
+					at = f80At
+				}
+				if strings.Contains(text, at) != want {
+					t.Errorf("%s (%s, x87=%q): slot of mm%d %s used=%v, want %v:\n%s", hexb, x, mode, i, at,
+						!want, want, text)
+				}
 			}
 		}
 	}
