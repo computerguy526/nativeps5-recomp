@@ -21,21 +21,21 @@ extern "C" {
 
 #define NPS5_ADDCONT_FORMAT "nps5addcont/1"
 #define NPS5_ADDCONT_FILE_NAME "addcont.tsv"
-#define NPS5_ADDCONT_MAX 2500          // ORBIS_APP_CONTENT_INFO_LIST_MAX_SIZE
-#define NPS5_ADDCONT_LABEL_MAX 16      // entitlement label characters (SceNpUnifiedEntitlementLabel data[17])
+#define NPS5_ADDCONT_MAX 2500 // ORBIS_APP_CONTENT_INFO_LIST_MAX_SIZE
+#define NPS5_ADDCONT_LABEL_MAX 16 // entitlement label characters (SceNpUnifiedEntitlementLabel data[17])
 #define NPS5_ADDCONT_CONTENT_ID_MAX 47
 
 // SceNpEntitlementAccessPackageType / DownloadStatus (the libSceAppContent download status has the same values).
-#define NPS5_ADDCONT_PACKAGE_PSAC 2   // additional content with extra data
-#define NPS5_ADDCONT_PACKAGE_PSAL 3   // additional license (no extra data)
+#define NPS5_ADDCONT_PACKAGE_PSAC 2 // additional content with extra data
+#define NPS5_ADDCONT_PACKAGE_PSAL 3 // additional license (no extra data)
 #define NPS5_ADDCONT_STATUS_NO_EXTRA_DATA 0
 #define NPS5_ADDCONT_STATUS_INSTALLED 4
 
 typedef struct Nps5Addcont {
-  char label[NPS5_ADDCONT_LABEL_MAX + 1];
-  char content_id[NPS5_ADDCONT_CONTENT_ID_MAX + 1];  // "" when the manifest has "-"
-  uint32_t package_type;
-  uint32_t download_status;
+    char label[NPS5_ADDCONT_LABEL_MAX + 1];
+    char content_id[NPS5_ADDCONT_CONTENT_ID_MAX + 1]; // "" when the manifest has "-"
+    uint32_t package_type;
+    uint32_t download_status;
 } Nps5Addcont;
 
 // Parses manifest text (pure; for the loader and the tests). Rows that break a rule are skipped and counted in *bad;

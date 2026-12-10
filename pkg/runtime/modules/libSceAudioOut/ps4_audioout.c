@@ -167,19 +167,19 @@ typedef struct {
   uint64_t stat_nonzero_bufs;
   double stat_ch_sq[8]; // raw guest channel energy (before volume)
   // NPS5_AUDIO_STATS (g_st_on): cumulative unless "window" (reset by the stats thread)
-  uint64_t st_played_frames;           // guest frames the device consumed from the ring
+  uint64_t st_played_frames; // guest frames the device consumed from the ring
   uint64_t st_wait_us, st_wait_max_us; // output calls waiting for ring room (max: window)
-  uint32_t st_fill_min, st_fill_max;   // ring fill the device found before each period (window)
+  uint32_t st_fill_min, st_fill_max; // ring fill the device found before each period (window)
   bool st_fill_seen;
   uint64_t st_gap_max_us; // longest gap between two output calls (window)
-  uint64_t st_cuts;       // the device ran dry or resumed while the signal was not near zero: a click
-  bool st_dry;            // the device found the ring short at its last period
-  float st_last_abs;      // magnitude of the last frame the device consumed
-  uint64_t st_jumps;      // grain boundaries with a step far above the grain's own mean step
+  uint64_t st_cuts; // the device ran dry or resumed while the signal was not near zero: a click
+  bool st_dry; // the device found the ring short at its last period
+  float st_last_abs; // magnitude of the last frame the device consumed
+  uint64_t st_jumps; // grain boundaries with a step far above the grain's own mean step
   float st_prev_l, st_prev_r;
   bool st_prev_valid;
-  uint64_t st_zero_grains;               // all-zero grains after the first non-silent one
-  uint64_t st_dropouts;                  // runs of all-zero grains between non-silent ones
+  uint64_t st_zero_grains; // all-zero grains after the first non-silent one
+  uint64_t st_dropouts; // runs of all-zero grains between non-silent ones
   uint64_t st_zero_run, st_zero_run_max; // current run / longest run that ended in the window (grains)
   // the stats thread's previous snapshot of the cumulative counters
   uint64_t sp_outputs, sp_late, sp_underruns, sp_underrun_frames, sp_played, sp_wait_us, sp_cuts, sp_jumps,
@@ -212,10 +212,11 @@ static uint64_t g_last_stat_us = 0;
 // NPS5_AUDIO_STATS: fixed at host start, before the device runs (the render callback reads it).
 static bool g_st_on = false;
 static uint64_t g_st_cb_last_us = 0, g_st_cb_gap_max_us = 0, g_st_cb_wait_max_us = 0; // device periods (window max)
-static uint32_t g_st_cb_min_frames = UINT32_MAX, g_st_cb_max_frames = 0;           // window
-static uint64_t g_st_clips = 0;                    // final-mix samples clamped at +-1 (cumulative)
-static uint64_t g_st_lead_max_us = 0; // CoreAudio: longest time from a render callback to its buffer's play time (window)
-static double g_st_dev_latency_ms = 0.0;           // device latency + safety offset + buffer, when known
+static uint32_t g_st_cb_min_frames = UINT32_MAX, g_st_cb_max_frames = 0; // window
+static uint64_t g_st_clips = 0; // final-mix samples clamped at +-1 (cumulative)
+static uint64_t g_st_lead_max_us =
+    0; // CoreAudio: longest time from a render callback to its buffer's play time (window)
+static double g_st_dev_latency_ms = 0.0; // device latency + safety offset + buffer, when known
 static char g_st_dev_info[320] = "headless clock device (512-frame periods)";
 
 // WAV dump. The device (the headless clock thread or the CoreAudio render callback) copies each
@@ -658,14 +659,14 @@ static void audio_mix(float *out, uint32_t frames) {
       p->underrun_frames += frames - n;
     }
     if (g_st_on) {
-      if (!p->st_fill_seen || p->ring_fill < p->st_fill_min) p->st_fill_min = p->ring_fill;
-      if (!p->st_fill_seen || p->ring_fill > p->st_fill_max) p->st_fill_max = p->ring_fill;
-      p->st_fill_seen = true;
-      p->st_played_frames += n;
-      if (n > 0 && p->st_dry) { // resumes after silence the device filled in: a step from 0 to the first frame
-        uint32_t r0 = p->ring_read;
-        if (fmaxf(fabsf(p->ring[r0 * 2]), fabsf(p->ring[r0 * 2 + 1])) > 0.02f) p->st_cuts++;
-      }
+        if (!p->st_fill_seen || p->ring_fill < p->st_fill_min) p->st_fill_min = p->ring_fill;
+        if (!p->st_fill_seen || p->ring_fill > p->st_fill_max) p->st_fill_max = p->ring_fill;
+        p->st_fill_seen = true;
+        p->st_played_frames += n;
+        if (n > 0 && p->st_dry) { // resumes after silence the device filled in: a step from 0 to the first frame
+            uint32_t r0 = p->ring_read;
+            if (fmaxf(fabsf(p->ring[r0 * 2]), fabsf(p->ring[r0 * 2 + 1])) > 0.02f) p->st_cuts++;
+        }
     }
     uint32_t r = p->ring_read;
     for (uint32_t f = 0; f < n; f++) {
@@ -674,17 +675,17 @@ static void audio_mix(float *out, uint32_t frames) {
       if (++r == p->ring_cap) r = 0;
     }
     if (g_st_on) {
-      if (n > 0) {
-        uint32_t rl = r == 0 ? p->ring_cap - 1 : r - 1;
-        p->st_last_abs = fmaxf(fabsf(p->ring[rl * 2]), fabsf(p->ring[rl * 2 + 1]));
-      }
-      if (n < frames && p->outputs > 0) {
-        if (!p->st_dry && p->st_last_abs > 0.02f) p->st_cuts++; // the signal stops dead
-        p->st_dry = true;
-        p->st_last_abs = 0.0f;
-      } else if (n == frames) {
-        p->st_dry = false;
-      }
+        if (n > 0) {
+            uint32_t rl = r == 0 ? p->ring_cap - 1 : r - 1;
+            p->st_last_abs = fmaxf(fabsf(p->ring[rl * 2]), fabsf(p->ring[rl * 2 + 1]));
+        }
+        if (n < frames && p->outputs > 0) {
+            if (!p->st_dry && p->st_last_abs > 0.02f) p->st_cuts++; // the signal stops dead
+            p->st_dry = true;
+            p->st_last_abs = 0.0f;
+        } else if (n == frames) {
+            p->st_dry = false;
+        }
     }
     p->ring_read = r;
     p->ring_fill -= n;
@@ -705,12 +706,12 @@ static void audio_mix(float *out, uint32_t frames) {
 // NPS5_AUDIO_STATS, g_audio_lock held: one device period of `frames` that asked for the lock at `asked` and got it at
 // `got` (a long wait there is the device thread stuck behind a guest thread holding the mixer lock).
 static void audio_stats_period(uint32_t frames, uint64_t asked, uint64_t got) {
-  if (got - asked > g_st_cb_wait_max_us) g_st_cb_wait_max_us = got - asked;
-  if (g_st_cb_last_us && asked > g_st_cb_last_us && asked - g_st_cb_last_us > g_st_cb_gap_max_us)
-    g_st_cb_gap_max_us = asked - g_st_cb_last_us;
-  g_st_cb_last_us = asked;
-  if (frames < g_st_cb_min_frames) g_st_cb_min_frames = frames;
-  if (frames > g_st_cb_max_frames) g_st_cb_max_frames = frames;
+    if (got - asked > g_st_cb_wait_max_us) g_st_cb_wait_max_us = got - asked;
+    if (g_st_cb_last_us && asked > g_st_cb_last_us && asked - g_st_cb_last_us > g_st_cb_gap_max_us)
+        g_st_cb_gap_max_us = asked - g_st_cb_last_us;
+    g_st_cb_last_us = asked;
+    if (frames < g_st_cb_min_frames) g_st_cb_min_frames = frames;
+    if (frames > g_st_cb_max_frames) g_st_cb_max_frames = frames;
 }
 
 #ifdef __APPLE__
@@ -736,7 +737,8 @@ static OSStatus audio_render_cb(void *inRefCon, AudioUnitRenderActionFlags *ioAc
                     ? mach_to_micros(inTimeStamp->mHostTime)
                     : g_last_render_us;
   g_dev_end_us = t0 + (uint64_t)frames * 1000000ULL / AUDIO_RATE;
-  if (g_st_on && t0 > g_last_render_us && t0 - g_last_render_us > g_st_lead_max_us) g_st_lead_max_us = t0 - g_last_render_us;
+  if (g_st_on && t0 > g_last_render_us && t0 - g_last_render_us > g_st_lead_max_us)
+      g_st_lead_max_us = t0 - g_last_render_us;
   dump_write(out, frames, t0);
   pthread_cond_broadcast(&g_audio_cond);
   pthread_mutex_unlock(&g_audio_lock);
@@ -762,35 +764,35 @@ static void *audio_null_device_main(void *arg) {
   const uint64_t start = g_null_start_us;
   uint64_t frames = 0;
   for (;;) {
-    uint64_t asked = g_st_on ? get_time_micros() : 0;
-    pthread_mutex_lock(&g_audio_lock);
-    if (g_st_on) audio_stats_period(NULL_DEVICE_FRAMES, asked, get_time_micros());
-    audio_mix(buf, NULL_DEVICE_FRAMES);
-    g_render_calls++;
-    g_render_frames += NULL_DEVICE_FRAMES;
-    g_last_render_us = get_time_micros();
-    uint64_t t0 = start + frames * 1000000ULL / AUDIO_RATE / g_null_speed;
-    g_dev_end_us = t0 + NULL_DEVICE_FRAMES * 1000000ULL / AUDIO_RATE / g_null_speed;
-    dump_write(buf, NULL_DEVICE_FRAMES, t0);
-    pthread_cond_broadcast(&g_audio_cond);
-    pthread_mutex_unlock(&g_audio_lock);
-    frames += NULL_DEVICE_FRAMES;
-    uint64_t due = start + frames * 1000000ULL / AUDIO_RATE / g_null_speed;
-    uint64_t now = get_time_micros();
-    if (due > now) {
-      usleep((useconds_t)(due - now));
-    } else if (now - due > 200000ULL) {
-      // The process was stalled for a long time: skip the missed periods
-      // instead of consuming the backlog in a burst (a real device drops it
-      // too). The dump gets their silence, so it stays on the clock.
-      uint64_t skip = (now - due) * AUDIO_RATE * g_null_speed / 1000000ULL / NULL_DEVICE_FRAMES;
+      uint64_t asked = g_st_on ? get_time_micros() : 0;
       pthread_mutex_lock(&g_audio_lock);
-      for (uint64_t k = 0; k < skip; k++) {
-        dump_write(silence, NULL_DEVICE_FRAMES, 0);
-      }
+      if (g_st_on) audio_stats_period(NULL_DEVICE_FRAMES, asked, get_time_micros());
+      audio_mix(buf, NULL_DEVICE_FRAMES);
+      g_render_calls++;
+      g_render_frames += NULL_DEVICE_FRAMES;
+      g_last_render_us = get_time_micros();
+      uint64_t t0 = start + frames * 1000000ULL / AUDIO_RATE / g_null_speed;
+      g_dev_end_us = t0 + NULL_DEVICE_FRAMES * 1000000ULL / AUDIO_RATE / g_null_speed;
+      dump_write(buf, NULL_DEVICE_FRAMES, t0);
+      pthread_cond_broadcast(&g_audio_cond);
       pthread_mutex_unlock(&g_audio_lock);
-      frames += skip * NULL_DEVICE_FRAMES;
-    }
+      frames += NULL_DEVICE_FRAMES;
+      uint64_t due = start + frames * 1000000ULL / AUDIO_RATE / g_null_speed;
+      uint64_t now = get_time_micros();
+      if (due > now) {
+          usleep((useconds_t)(due - now));
+      } else if (now - due > 200000ULL) {
+          // The process was stalled for a long time: skip the missed periods
+          // instead of consuming the backlog in a burst (a real device drops it
+          // too). The dump gets their silence, so it stays on the clock.
+          uint64_t skip = (now - due) * AUDIO_RATE * g_null_speed / 1000000ULL / NULL_DEVICE_FRAMES;
+          pthread_mutex_lock(&g_audio_lock);
+          for (uint64_t k = 0; k < skip; k++) {
+              dump_write(silence, NULL_DEVICE_FRAMES, 0);
+          }
+          pthread_mutex_unlock(&g_audio_lock);
+          frames += skip * NULL_DEVICE_FRAMES;
+      }
     pthread_mutex_lock(&g_audio_lock);
     dump_log_pending(&log);
     pthread_mutex_unlock(&g_audio_lock);
@@ -1070,30 +1072,30 @@ static void audio_port_arrive(Ps4AudioPort *p, uint64_t now, uint64_t locked) {
 // grains after the first sound and the runs of them (dropouts in what the guest itself sends), and a step at the boundary
 // with the previous grain that is far above the grain's own mean step (a discontinuity: a click the guest's data carries).
 static void audio_stats_grain(Ps4AudioPort *p, const float *s, uint32_t len, int nonzero) {
-  if (!nonzero) {
-    if (p->first_sound_us != 0) {
-      p->st_zero_grains++;
-      p->st_zero_run++;
+    if (!nonzero) {
+        if (p->first_sound_us != 0) {
+            p->st_zero_grains++;
+            p->st_zero_run++;
+        }
+        p->st_prev_valid = false;
+        return;
     }
-    p->st_prev_valid = false;
-    return;
-  }
-  if (p->st_zero_run) {
-    p->st_dropouts++;
-    if (p->st_zero_run > p->st_zero_run_max) p->st_zero_run_max = p->st_zero_run;
-    p->st_zero_run = 0;
-  }
-  if (p->st_prev_valid && len > 1) {
-    double steps = 0.0;
-    for (uint32_t f = 1; f < len; f++)
-      steps += fmax(fabs((double)s[f * 2] - s[f * 2 - 2]), fabs((double)s[f * 2 + 1] - s[f * 2 - 1]));
-    double mean = steps / (double)(len - 1);
-    double edge = fmax(fabs((double)s[0] - p->st_prev_l), fabs((double)s[1] - p->st_prev_r));
-    if (edge > 0.25 && edge > 8.0 * mean) p->st_jumps++;
-  }
-  p->st_prev_l = s[(len - 1) * 2];
-  p->st_prev_r = s[(len - 1) * 2 + 1];
-  p->st_prev_valid = true;
+    if (p->st_zero_run) {
+        p->st_dropouts++;
+        if (p->st_zero_run > p->st_zero_run_max) p->st_zero_run_max = p->st_zero_run;
+        p->st_zero_run = 0;
+    }
+    if (p->st_prev_valid && len > 1) {
+        double steps = 0.0;
+        for (uint32_t f = 1; f < len; f++)
+            steps += fmax(fabs((double)s[f * 2] - s[f * 2 - 2]), fabs((double)s[f * 2 + 1] - s[f * 2 - 1]));
+        double mean = steps / (double)(len - 1);
+        double edge = fmax(fabs((double)s[0] - p->st_prev_l), fabs((double)s[1] - p->st_prev_r));
+        if (edge > 0.25 && edge > 8.0 * mean) p->st_jumps++;
+    }
+    p->st_prev_l = s[(len - 1) * 2];
+    p->st_prev_r = s[(len - 1) * 2 + 1];
+    p->st_prev_valid = true;
 }
 
 // Lock held. Converts and queues one grain (host memory) into the port ring; a line goes to `b`.
@@ -1258,11 +1260,11 @@ int32_t ps4_audioout_port_output(int32_t handle, const void *pcm) {
     return ORBIS_AUDIO_OUT_ERROR_NOT_OPENED;
   }
   if (pcm) {
-    if (g_st_on) {
-      uint64_t w = get_time_micros() - locked;
-      port->st_wait_us += w;
-      if (w > port->st_wait_max_us) port->st_wait_max_us = w;
-    }
+      if (g_st_on) {
+          uint64_t w = get_time_micros() - locked;
+          port->st_wait_us += w;
+          if (w > port->st_wait_max_us) port->st_wait_max_us = w;
+      }
     audio_port_push(port, pcm, &log);
   }
   bool host = g_host_running;
@@ -1309,25 +1311,25 @@ int32_t ps4_audioout_port_writable(int32_t handle) {
 // call (ring room for one grain; a stalled device drops the oldest grain instead), without one the rest of the last
 // grain's time slot.
 int32_t ps4_audioout_port_wait_writable(int32_t handle) {
-  pthread_mutex_lock(&g_audio_lock);
-  Ps4AudioPort *p = audio_port_get(handle);
-  if (!p) {
+    pthread_mutex_lock(&g_audio_lock);
+    Ps4AudioPort *p = audio_port_get(handle);
+    if (!p) {
+        pthread_mutex_unlock(&g_audio_lock);
+        return ORBIS_AUDIO_OUT_ERROR_INVALID_PORT;
+    }
+    if (g_host_running) {
+        bool open = audio_port_wait_room(p, handle);
+        pthread_mutex_unlock(&g_audio_lock);
+        return open ? 0 : ORBIS_AUDIO_OUT_ERROR_INVALID_PORT;
+    }
+    uint64_t next = p->next_sync_time_us;
     pthread_mutex_unlock(&g_audio_lock);
-    return ORBIS_AUDIO_OUT_ERROR_INVALID_PORT;
-  }
-  if (g_host_running) {
-    bool open = audio_port_wait_room(p, handle);
-    pthread_mutex_unlock(&g_audio_lock);
-    return open ? 0 : ORBIS_AUDIO_OUT_ERROR_INVALID_PORT;
-  }
-  uint64_t next = p->next_sync_time_us;
-  pthread_mutex_unlock(&g_audio_lock);
-  uint64_t now = get_time_micros();
-  if (next > now) {
-    uint64_t d = next - now;
-    usleep((useconds_t)(d > 50000 ? 50000 : d));
-  }
-  return 0;
+    uint64_t now = get_time_micros();
+    if (next > now) {
+        uint64_t d = next - now;
+        usleep((useconds_t)(d > 50000 ? 50000 : d));
+    }
+    return 0;
 }
 
 void shim_sceAudioOutOutput(GuestContext *ctx) {
@@ -1621,24 +1623,24 @@ void shim_sceAudioOutGetSystemState(GuestContext *ctx) {
 // ---------------------------------------------------------------- NPS5_AUDIO_STATS
 
 static bool audio_stats_enabled(void) {
-  const char *e = getenv("NPS5_AUDIO_STATS");
-  return e && *e && strcmp(e, "0") != 0;
+    const char *e = getenv("NPS5_AUDIO_STATS");
+    return e && *e && strcmp(e, "0") != 0;
 }
 
 static uint64_t audio_stats_window_ms(void) {
-  const char *e = getenv("NPS5_AUDIO_STATS_MS");
-  long v = e && *e ? atol(e) : 10000;
-  return v < 200 ? 200 : (uint64_t)v;
+    const char *e = getenv("NPS5_AUDIO_STATS_MS");
+    long v = e && *e ? atol(e) : 10000;
+    return v < 200 ? 200 : (uint64_t)v;
 }
 
 // Fallbacks for builds and unit tests that do not link the module (the module's definition wins at link time).
 __attribute__((weak)) int nps5_vp9host_av_snapshot(Nps5VideoSnap *out) {
-  memset(out, 0, sizeof *out);
-  return 0;
+    memset(out, 0, sizeof *out);
+    return 0;
 }
 __attribute__((weak)) void nps5_ajm_stats_snapshot(Nps5AjmSnap *out) { memset(out, 0, sizeof *out); }
 __attribute__((weak)) void nps5_ao2_stats_snapshot(Nps5Ao2CtxSnap out[NPS5_AO2_SNAP_MAX]) {
-  memset(out, 0, sizeof(Nps5Ao2CtxSnap) * NPS5_AO2_SNAP_MAX);
+    memset(out, 0, sizeof(Nps5Ao2CtxSnap) * NPS5_AO2_SNAP_MAX);
 }
 
 #ifdef __APPLE__
@@ -1648,260 +1650,269 @@ __attribute__((weak)) void nps5_ao2_stats_snapshot(Nps5Ao2CtxSnap out[NPS5_AO2_S
 // time from a frame leaving our callback to it being heard is about buffer + safety offset + latency). The HAL call is
 // looked up at run time: the app links AudioToolbox, not CoreAudio. Called once at host start, before the device runs.
 static void audio_stats_device_info(AudioUnit unit) {
-  typedef OSStatus (*GetPD)(AudioObjectID, const AudioObjectPropertyAddress *, UInt32, const void *, UInt32 *, void *);
-  AudioDeviceID dev = 0;
-  UInt32 sz = sizeof dev;
-  AudioUnitGetProperty(unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0, &dev, &sz);
-  AudioStreamBasicDescription hw;
-  memset(&hw, 0, sizeof hw);
-  sz = sizeof hw;
-  AudioUnitGetProperty(unit, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Output, 0, &hw, &sz);
-  GetPD get = (GetPD)dlsym(RTLD_DEFAULT, "AudioObjectGetPropertyData");
-  Float64 rate = 0.0;
-  UInt32 buf = 0, lat = 0, safe = 0, transport = 0;
-  if (get && dev) {
-    AudioObjectPropertyAddress a = {kAudioDevicePropertyNominalSampleRate, kAudioObjectPropertyScopeGlobal,
-                                    kAudioObjectPropertyElementMain};
-    sz = sizeof rate;
-    get(dev, &a, 0, NULL, &sz, &rate);
-    a.mSelector = kAudioDevicePropertyBufferFrameSize;
-    sz = sizeof buf;
-    get(dev, &a, 0, NULL, &sz, &buf);
-    a.mSelector = kAudioDevicePropertyTransportType;
-    sz = sizeof transport;
-    get(dev, &a, 0, NULL, &sz, &transport);
-    a.mScope = kAudioObjectPropertyScopeOutput;
-    a.mSelector = kAudioDevicePropertyLatency;
-    sz = sizeof lat;
-    get(dev, &a, 0, NULL, &sz, &lat);
-    a.mSelector = kAudioDevicePropertySafetyOffset;
-    sz = sizeof safe;
-    get(dev, &a, 0, NULL, &sz, &safe);
-  }
-  char tt[5] = "????";
-  for (int i = 0; i < 4 && transport; i++) {
-    char c = (char)((transport >> (24 - 8 * i)) & 0xff);
-    tt[i] = (c >= 32 && c < 127) ? c : '?';
-  }
-  double r = rate > 0 ? rate : (double)AUDIO_RATE;
-  g_st_dev_latency_ms = (double)(buf + lat + safe) * 1000.0 / r;
-  snprintf(g_st_dev_info, sizeof g_st_dev_info,
-           "CoreAudio device %u transport '%s' %.0f Hz (unit output %.0f Hz %u ch), io buffer %u fr, latency %u + "
-           "safety %u fr: %.1f ms after our callback",
-           (unsigned)dev, tt, rate, hw.mSampleRate, (unsigned)hw.mChannelsPerFrame, (unsigned)buf, (unsigned)lat,
-           (unsigned)safe, g_st_dev_latency_ms);
+    typedef OSStatus (*GetPD)(AudioObjectID, const AudioObjectPropertyAddress *, UInt32, const void *, UInt32 *,
+                              void *);
+    AudioDeviceID dev = 0;
+    UInt32 sz = sizeof dev;
+    AudioUnitGetProperty(unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0, &dev, &sz);
+    AudioStreamBasicDescription hw;
+    memset(&hw, 0, sizeof hw);
+    sz = sizeof hw;
+    AudioUnitGetProperty(unit, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Output, 0, &hw, &sz);
+    GetPD get = (GetPD)dlsym(RTLD_DEFAULT, "AudioObjectGetPropertyData");
+    Float64 rate = 0.0;
+    UInt32 buf = 0, lat = 0, safe = 0, transport = 0;
+    if (get && dev) {
+        AudioObjectPropertyAddress a = {kAudioDevicePropertyNominalSampleRate, kAudioObjectPropertyScopeGlobal,
+                                        kAudioObjectPropertyElementMain};
+        sz = sizeof rate;
+        get(dev, &a, 0, NULL, &sz, &rate);
+        a.mSelector = kAudioDevicePropertyBufferFrameSize;
+        sz = sizeof buf;
+        get(dev, &a, 0, NULL, &sz, &buf);
+        a.mSelector = kAudioDevicePropertyTransportType;
+        sz = sizeof transport;
+        get(dev, &a, 0, NULL, &sz, &transport);
+        a.mScope = kAudioObjectPropertyScopeOutput;
+        a.mSelector = kAudioDevicePropertyLatency;
+        sz = sizeof lat;
+        get(dev, &a, 0, NULL, &sz, &lat);
+        a.mSelector = kAudioDevicePropertySafetyOffset;
+        sz = sizeof safe;
+        get(dev, &a, 0, NULL, &sz, &safe);
+    }
+    char tt[5] = "????";
+    for (int i = 0; i < 4 && transport; i++) {
+        char c = (char)((transport >> (24 - 8 * i)) & 0xff);
+        tt[i] = (c >= 32 && c < 127) ? c : '?';
+    }
+    double r = rate > 0 ? rate : (double)AUDIO_RATE;
+    g_st_dev_latency_ms = (double)(buf + lat + safe) * 1000.0 / r;
+    snprintf(g_st_dev_info, sizeof g_st_dev_info,
+             "CoreAudio device %u transport '%s' %.0f Hz (unit output %.0f Hz %u ch), io buffer %u fr, latency %u + "
+             "safety %u fr: %.1f ms after our callback",
+             (unsigned)dev, tt, rate, hw.mSampleRate, (unsigned)hw.mChannelsPerFrame, (unsigned)buf, (unsigned)lat,
+             (unsigned)safe, g_st_dev_latency_ms);
 }
 #endif
 
 // The formatter's state (g_st_fmt_lock): the previous window's cumulative values and the A/V anchor.
 static pthread_mutex_t g_st_fmt_lock = PTHREAD_MUTEX_INITIALIZER;
 static struct {
-  uint64_t t_us; // get_time_micros of the previous block (host start before the first)
-  uint64_t render_calls, render_frames, clips;
-  Nps5Ao2CtxSnap ao2[NPS5_AO2_SNAP_MAX];
-  Nps5AjmSnap ajm;
-  Nps5VideoSnap vid;
-  // the movie playing: when this thread first saw it, and the audio counters of the main port then
-  uint64_t mv_id, mv_seen_us, mv_played0, mv_underrun0;
-  int mv_port;
+    uint64_t t_us; // get_time_micros of the previous block (host start before the first)
+    uint64_t render_calls, render_frames, clips;
+    Nps5Ao2CtxSnap ao2[NPS5_AO2_SNAP_MAX];
+    Nps5AjmSnap ajm;
+    Nps5VideoSnap vid;
+    // the movie playing: when this thread first saw it, and the audio counters of the main port then
+    uint64_t mv_id, mv_seen_us, mv_played0, mv_underrun0;
+    int mv_port;
 } g_stp;
 
 // Lock held: the open port (not AUX) with the most grains, 0 when none.
 static int audio_stats_primary_port(void) {
-  int best = 0;
-  for (int i = 1; i < MAX_AUDIO_PORTS; i++) {
-    const Ps4AudioPort *p = &g_ports[i];
-    if (!p->in_use || p->type == PORT_AUX) continue;
-    if (!best || p->outputs > g_ports[best].outputs) best = i;
-  }
-  return best;
+    int best = 0;
+    for (int i = 1; i < MAX_AUDIO_PORTS; i++) {
+        const Ps4AudioPort *p = &g_ports[i];
+        if (!p->in_use || p->type == PORT_AUX) continue;
+        if (!best || p->outputs > g_ports[best].outputs) best = i;
+    }
+    return best;
 }
 
 // g_st_fmt_lock held: notices a new movie (or its end) and anchors the audio counters there.
 static void audio_stats_av_poll(void) {
-  Nps5VideoSnap v;
-  nps5_vp9host_av_snapshot(&v);
-  if (v.movie_id == g_stp.mv_id) return;
-  g_stp.mv_id = v.movie_id;
-  g_stp.mv_seen_us = get_time_micros();
-  pthread_mutex_lock(&g_audio_lock);
-  int pp = audio_stats_primary_port();
-  g_stp.mv_port = pp;
-  g_stp.mv_played0 = pp ? g_ports[pp].st_played_frames : 0;
-  g_stp.mv_underrun0 = pp ? g_ports[pp].underrun_frames : 0;
-  pthread_mutex_unlock(&g_audio_lock);
+    Nps5VideoSnap v;
+    nps5_vp9host_av_snapshot(&v);
+    if (v.movie_id == g_stp.mv_id) return;
+    g_stp.mv_id = v.movie_id;
+    g_stp.mv_seen_us = get_time_micros();
+    pthread_mutex_lock(&g_audio_lock);
+    int pp = audio_stats_primary_port();
+    g_stp.mv_port = pp;
+    g_stp.mv_played0 = pp ? g_ports[pp].st_played_frames : 0;
+    g_stp.mv_underrun0 = pp ? g_ports[pp].underrun_frames : 0;
+    pthread_mutex_unlock(&g_audio_lock);
 }
 
 static double ms_of_frames(uint64_t frames) { return (double)frames * 1000.0 / AUDIO_RATE; }
 
 size_t ps4_audio_stats_format(char *out, size_t n) {
-  if (n) out[0] = 0;
-  if (!g_st_on) return 0;
-  static AudioLogBuf b; // g_st_fmt_lock
-  pthread_mutex_lock(&g_st_fmt_lock);
-  b.len = 0;
-  b.truncated = false;
-  audio_stats_av_poll();
-  uint64_t now = get_time_micros();
-  double win = g_stp.t_us && now > g_stp.t_us ? (double)(now - g_stp.t_us) / 1e6 : 0.0;
+    if (n) out[0] = 0;
+    if (!g_st_on) return 0;
+    static AudioLogBuf b; // g_st_fmt_lock
+    pthread_mutex_lock(&g_st_fmt_lock);
+    b.len = 0;
+    b.truncated = false;
+    audio_stats_av_poll();
+    uint64_t now = get_time_micros();
+    double win = g_stp.t_us && now > g_stp.t_us ? (double)(now - g_stp.t_us) / 1e6 : 0.0;
 
-  pthread_mutex_lock(&g_audio_lock);
-  uint64_t calls = g_render_calls - g_stp.render_calls, frames = g_render_frames - g_stp.render_frames;
-  uint64_t clips = g_st_clips - g_stp.clips;
-  logbuf_add(&b,
-             "[audiostats] t=%.3f window %.1f s; %s%s; periods %llu (%.1f/s) of %u..%u fr, longest interval %.1f ms, "
-             "mixer-lock wait max %.2f ms, render lead max %.1f ms, consumed %.0f fr/s, clipped samples %llu\n",
-             mono_seconds_of(now), win, g_host_running ? "" : "NO DEVICE: ", g_st_dev_info,
-             (unsigned long long)calls, win > 0 ? (double)calls / win : 0.0,
-             g_st_cb_min_frames == UINT32_MAX ? 0 : g_st_cb_min_frames, g_st_cb_max_frames,
-             (double)g_st_cb_gap_max_us / 1000.0, (double)g_st_cb_wait_max_us / 1000.0,
-             (double)g_st_lead_max_us / 1000.0, win > 0 ? (double)frames / win : 0.0, (unsigned long long)clips);
-  g_stp.render_calls = g_render_calls;
-  g_stp.render_frames = g_render_frames;
-  g_stp.clips = g_st_clips;
-  g_st_cb_gap_max_us = g_st_cb_wait_max_us = g_st_lead_max_us = 0;
-  g_st_cb_min_frames = UINT32_MAX;
-  g_st_cb_max_frames = 0;
-  for (int i = 1; i < MAX_AUDIO_PORTS; i++) {
-    Ps4AudioPort *p = &g_ports[i];
-    if (!p->in_use) continue;
-    uint64_t outs = p->outputs - p->sp_outputs, late = p->late_outputs - p->sp_late;
-    uint64_t und = p->underruns - p->sp_underruns, undf = p->underrun_frames - p->sp_underrun_frames;
-    uint64_t wait = p->st_wait_us - p->sp_wait_us, cuts = p->st_cuts - p->sp_cuts, jumps = p->st_jumps - p->sp_jumps;
-    uint64_t zero = p->st_zero_grains - p->sp_zero_grains, drops = p->st_dropouts - p->sp_dropouts;
-    double rate = (double)p->freq / (double)p->length;
+    pthread_mutex_lock(&g_audio_lock);
+    uint64_t calls = g_render_calls - g_stp.render_calls, frames = g_render_frames - g_stp.render_frames;
+    uint64_t clips = g_st_clips - g_stp.clips;
     logbuf_add(&b,
-               "[audiostats] port %d type %d len %u: grains %llu (%.1f/s of %.1f), late %llu, underruns %llu = %.1f ms "
-               "silence inserted, clicks %llu, boundary steps %llu, fill %u..%u fr (%.1f..%.1f ms), longest gap %.1f ms, "
-               "output wait %.0f ms (max %.1f), zero grains %llu, dropouts %llu (longest %.1f ms)\n",
-               i, p->type, p->length, (unsigned long long)outs, win > 0 ? (double)outs / win : 0.0, rate,
-               (unsigned long long)late, (unsigned long long)und, ms_of_frames(undf), (unsigned long long)cuts,
-               (unsigned long long)jumps, p->st_fill_seen ? p->st_fill_min : 0, p->st_fill_seen ? p->st_fill_max : 0,
-               p->st_fill_seen ? ms_of_frames(p->st_fill_min) : 0.0, p->st_fill_seen ? ms_of_frames(p->st_fill_max) : 0.0,
-               (double)p->st_gap_max_us / 1000.0, (double)wait / 1000.0, (double)p->st_wait_max_us / 1000.0,
-               (unsigned long long)zero, (unsigned long long)drops,
-               ms_of_frames(p->st_zero_run_max * (uint64_t)p->length));
-    p->sp_outputs = p->outputs;
-    p->sp_late = p->late_outputs;
-    p->sp_underruns = p->underruns;
-    p->sp_underrun_frames = p->underrun_frames;
-    p->sp_played = p->st_played_frames;
-    p->sp_wait_us = p->st_wait_us;
-    p->sp_cuts = p->st_cuts;
-    p->sp_jumps = p->st_jumps;
-    p->sp_zero_grains = p->st_zero_grains;
-    p->sp_dropouts = p->st_dropouts;
-    p->st_fill_seen = false;
-    p->st_gap_max_us = p->st_wait_max_us = p->st_zero_run_max = 0;
-  }
-  // the A/V anchor's port, now
-  int mp = g_stp.mv_port;
-  bool mp_ok = mp > 0 && g_ports[mp].in_use;
-  uint64_t mv_played = mp_ok ? g_ports[mp].st_played_frames - g_stp.mv_played0 : 0;
-  uint64_t mv_under = mp_ok ? g_ports[mp].underrun_frames - g_stp.mv_underrun0 : 0;
-  uint32_t mv_fill = mp_ok ? g_ports[mp].ring_fill : 0;
-  pthread_mutex_unlock(&g_audio_lock);
+               "[audiostats] t=%.3f window %.1f s; %s%s; periods %llu (%.1f/s) of %u..%u fr, longest interval %.1f ms, "
+               "mixer-lock wait max %.2f ms, render lead max %.1f ms, consumed %.0f fr/s, clipped samples %llu\n",
+               mono_seconds_of(now), win, g_host_running ? "" : "NO DEVICE: ", g_st_dev_info, (unsigned long long)calls,
+               win > 0 ? (double)calls / win : 0.0, g_st_cb_min_frames == UINT32_MAX ? 0 : g_st_cb_min_frames,
+               g_st_cb_max_frames, (double)g_st_cb_gap_max_us / 1000.0, (double)g_st_cb_wait_max_us / 1000.0,
+               (double)g_st_lead_max_us / 1000.0, win > 0 ? (double)frames / win : 0.0, (unsigned long long)clips);
+    g_stp.render_calls = g_render_calls;
+    g_stp.render_frames = g_render_frames;
+    g_stp.clips = g_st_clips;
+    g_st_cb_gap_max_us = g_st_cb_wait_max_us = g_st_lead_max_us = 0;
+    g_st_cb_min_frames = UINT32_MAX;
+    g_st_cb_max_frames = 0;
+    for (int i = 1; i < MAX_AUDIO_PORTS; i++) {
+        Ps4AudioPort *p = &g_ports[i];
+        if (!p->in_use) continue;
+        uint64_t outs = p->outputs - p->sp_outputs, late = p->late_outputs - p->sp_late;
+        uint64_t und = p->underruns - p->sp_underruns, undf = p->underrun_frames - p->sp_underrun_frames;
+        uint64_t wait = p->st_wait_us - p->sp_wait_us, cuts = p->st_cuts - p->sp_cuts,
+                 jumps = p->st_jumps - p->sp_jumps;
+        uint64_t zero = p->st_zero_grains - p->sp_zero_grains, drops = p->st_dropouts - p->sp_dropouts;
+        double rate = (double)p->freq / (double)p->length;
+        logbuf_add(
+            &b,
+            "[audiostats] port %d type %d len %u: grains %llu (%.1f/s of %.1f), late %llu, underruns %llu = %.1f ms "
+            "silence inserted, clicks %llu, boundary steps %llu, fill %u..%u fr (%.1f..%.1f ms), longest gap %.1f ms, "
+            "output wait %.0f ms (max %.1f), zero grains %llu, dropouts %llu (longest %.1f ms)\n",
+            i, p->type, p->length, (unsigned long long)outs, win > 0 ? (double)outs / win : 0.0, rate,
+            (unsigned long long)late, (unsigned long long)und, ms_of_frames(undf), (unsigned long long)cuts,
+            (unsigned long long)jumps, p->st_fill_seen ? p->st_fill_min : 0, p->st_fill_seen ? p->st_fill_max : 0,
+            p->st_fill_seen ? ms_of_frames(p->st_fill_min) : 0.0, p->st_fill_seen ? ms_of_frames(p->st_fill_max) : 0.0,
+            (double)p->st_gap_max_us / 1000.0, (double)wait / 1000.0, (double)p->st_wait_max_us / 1000.0,
+            (unsigned long long)zero, (unsigned long long)drops,
+            ms_of_frames(p->st_zero_run_max * (uint64_t)p->length));
+        p->sp_outputs = p->outputs;
+        p->sp_late = p->late_outputs;
+        p->sp_underruns = p->underruns;
+        p->sp_underrun_frames = p->underrun_frames;
+        p->sp_played = p->st_played_frames;
+        p->sp_wait_us = p->st_wait_us;
+        p->sp_cuts = p->st_cuts;
+        p->sp_jumps = p->st_jumps;
+        p->sp_zero_grains = p->st_zero_grains;
+        p->sp_dropouts = p->st_dropouts;
+        p->st_fill_seen = false;
+        p->st_gap_max_us = p->st_wait_max_us = p->st_zero_run_max = 0;
+    }
+    // the A/V anchor's port, now
+    int mp = g_stp.mv_port;
+    bool mp_ok = mp > 0 && g_ports[mp].in_use;
+    uint64_t mv_played = mp_ok ? g_ports[mp].st_played_frames - g_stp.mv_played0 : 0;
+    uint64_t mv_under = mp_ok ? g_ports[mp].underrun_frames - g_stp.mv_underrun0 : 0;
+    uint32_t mv_fill = mp_ok ? g_ports[mp].ring_fill : 0;
+    pthread_mutex_unlock(&g_audio_lock);
 
-  Nps5Ao2CtxSnap ao2[NPS5_AO2_SNAP_MAX];
-  nps5_ao2_stats_snapshot(ao2);
-  for (int c = 0; c < NPS5_AO2_SNAP_MAX; c++) {
-    const Nps5Ao2CtxSnap *s = &ao2[c], *o = &g_stp.ao2[c];
-    if (!s->used) continue;
-    bool same = o->used && o->out_port == s->out_port && o->grain == s->grain; // else a new context in the slot
-    uint64_t pushes = s->pushes - (same ? o->pushes : 0);
-    logbuf_add(&b,
-               "[audiostats] ao2 ctx %d (port %d, grain %u, depth %u): pushes %llu (%.1f/s, blocking %llu), advances %llu, "
-               "queue-level polls %llu (no room %llu), advanced-not-pushed %u (max %u), dropped %llu, starved port grains "
-               "%llu, mix clips %llu, push time %.0f ms (max %.1f, room wait %.0f)\n",
-               c + 1, s->out_port, s->grain, s->queue_depth, (unsigned long long)pushes,
-               win > 0 ? (double)pushes / win : 0.0, (unsigned long long)(s->blocking_pushes - (same ? o->blocking_pushes : 0)),
-               (unsigned long long)(s->advances - (same ? o->advances : 0)),
-               (unsigned long long)(s->qlevel_polls - (same ? o->qlevel_polls : 0)),
-               (unsigned long long)(s->qlevel_avail0 - (same ? o->qlevel_avail0 : 0)), s->nadv, s->nadv_max,
-               (unsigned long long)(s->adv_dropped - (same ? o->adv_dropped : 0)),
-               (unsigned long long)(s->starved_port_grains - (same ? o->starved_port_grains : 0)),
-               (unsigned long long)(s->mix_clips - (same ? o->mix_clips : 0)),
-               (double)(s->push_ns - (same ? o->push_ns : 0)) / 1e6, (double)s->push_ns_max / 1e6,
-               (double)(s->room_ns - (same ? o->room_ns : 0)) / 1e6);
-  }
-  memcpy(g_stp.ao2, ao2, sizeof ao2);
+    Nps5Ao2CtxSnap ao2[NPS5_AO2_SNAP_MAX];
+    nps5_ao2_stats_snapshot(ao2);
+    for (int c = 0; c < NPS5_AO2_SNAP_MAX; c++) {
+        const Nps5Ao2CtxSnap *s = &ao2[c], *o = &g_stp.ao2[c];
+        if (!s->used) continue;
+        bool same = o->used && o->out_port == s->out_port && o->grain == s->grain; // else a new context in the slot
+        uint64_t pushes = s->pushes - (same ? o->pushes : 0);
+        logbuf_add(
+            &b,
+            "[audiostats] ao2 ctx %d (port %d, grain %u, depth %u): pushes %llu (%.1f/s, blocking %llu), advances "
+            "%llu, "
+            "queue-level polls %llu (no room %llu), advanced-not-pushed %u (max %u), dropped %llu, starved port grains "
+            "%llu, mix clips %llu, push time %.0f ms (max %.1f, room wait %.0f)\n",
+            c + 1, s->out_port, s->grain, s->queue_depth, (unsigned long long)pushes,
+            win > 0 ? (double)pushes / win : 0.0,
+            (unsigned long long)(s->blocking_pushes - (same ? o->blocking_pushes : 0)),
+            (unsigned long long)(s->advances - (same ? o->advances : 0)),
+            (unsigned long long)(s->qlevel_polls - (same ? o->qlevel_polls : 0)),
+            (unsigned long long)(s->qlevel_avail0 - (same ? o->qlevel_avail0 : 0)), s->nadv, s->nadv_max,
+            (unsigned long long)(s->adv_dropped - (same ? o->adv_dropped : 0)),
+            (unsigned long long)(s->starved_port_grains - (same ? o->starved_port_grains : 0)),
+            (unsigned long long)(s->mix_clips - (same ? o->mix_clips : 0)),
+            (double)(s->push_ns - (same ? o->push_ns : 0)) / 1e6, (double)s->push_ns_max / 1e6,
+            (double)(s->room_ns - (same ? o->room_ns : 0)) / 1e6);
+    }
+    memcpy(g_stp.ao2, ao2, sizeof ao2);
 
-  Nps5AjmSnap aj;
-  nps5_ajm_stats_snapshot(&aj);
-  if (aj.workers || aj.batches) {
-    uint64_t jobs = aj.jobs - g_stp.ajm.jobs, waits = aj.wait_calls - g_stp.ajm.wait_calls;
-    logbuf_add(&b,
-               "[audiostats] ajm: workers %u, batches %llu, jobs %llu (%.3f ms avg, %.3f max on the worker), frames %llu, "
-               "guest BatchWait %llu (%.3f ms avg, %.3f max)\n",
-               aj.workers, (unsigned long long)(aj.batches - g_stp.ajm.batches), (unsigned long long)jobs,
-               jobs ? (double)(aj.job_ns_total - g_stp.ajm.job_ns_total) / (double)jobs / 1e6 : 0.0,
-               (double)aj.job_ns_max / 1e6, (unsigned long long)(aj.frames - g_stp.ajm.frames), (unsigned long long)waits,
-               waits ? (double)(aj.wait_ns_total - g_stp.ajm.wait_ns_total) / (double)waits / 1e6 : 0.0,
-               (double)aj.wait_ns_max / 1e6);
-  }
-  g_stp.ajm = aj;
+    Nps5AjmSnap aj;
+    nps5_ajm_stats_snapshot(&aj);
+    if (aj.workers || aj.batches) {
+        uint64_t jobs = aj.jobs - g_stp.ajm.jobs, waits = aj.wait_calls - g_stp.ajm.wait_calls;
+        logbuf_add(
+            &b,
+            "[audiostats] ajm: workers %u, batches %llu, jobs %llu (%.3f ms avg, %.3f max on the worker), frames %llu, "
+            "guest BatchWait %llu (%.3f ms avg, %.3f max)\n",
+            aj.workers, (unsigned long long)(aj.batches - g_stp.ajm.batches), (unsigned long long)jobs,
+            jobs ? (double)(aj.job_ns_total - g_stp.ajm.job_ns_total) / (double)jobs / 1e6 : 0.0,
+            (double)aj.job_ns_max / 1e6, (unsigned long long)(aj.frames - g_stp.ajm.frames), (unsigned long long)waits,
+            waits ? (double)(aj.wait_ns_total - g_stp.ajm.wait_ns_total) / (double)waits / 1e6 : 0.0,
+            (double)aj.wait_ns_max / 1e6);
+    }
+    g_stp.ajm = aj;
 
-  Nps5VideoSnap v;
-  nps5_vp9host_av_snapshot(&v);
-  if (v.movie_id && v.movie_id == g_stp.mv_id) {
-    bool same = g_stp.vid.movie_id == v.movie_id;
-    uint64_t dp = v.movie_packets - (same ? g_stp.vid.movie_packets : 0);
-    uint64_t ds = v.movie_shown - (same ? g_stp.vid.movie_shown : 0);
-    int64_t dpriv = same ? (int64_t)(v.movie_user_priv - g_stp.vid.movie_user_priv) : 0;
-    uint64_t seen_mono = mono_micros_of(g_stp.mv_seen_us);
-    double after_first = seen_mono > v.movie_first_mono_us ? (double)(seen_mono - v.movie_first_mono_us) / 1e6 : 0.0;
-    double wall = (double)(now - g_stp.mv_seen_us) / 1e6;
-    logbuf_add(&b,
-               "[audiostats] av: movie 0x%llx %ux%u: packets %llu (+%llu, %.1f/s), shown %llu (+%llu, %.1f/s), user_priv "
-               "0x%llx (%+lld in the window); seen at mono %.3f (%.2f s after its first packet), since then %.2f s: port %d "
-               "played %.2f s of guest audio, %.0f ms of silence inserted (= audio behind a wall-clocked picture); output "
-               "latency now %.1f ms queued + %.1f ms device\n",
-               (unsigned long long)v.movie_id, v.w, v.h, (unsigned long long)v.movie_packets, (unsigned long long)dp,
-               win > 0 ? (double)dp / win : 0.0, (unsigned long long)v.movie_shown, (unsigned long long)ds,
-               win > 0 ? (double)ds / win : 0.0, (unsigned long long)v.movie_user_priv, (long long)dpriv,
-               (double)seen_mono / 1e6, after_first, wall, mp, ms_of_frames(mv_played) / 1000.0, ms_of_frames(mv_under),
-               ms_of_frames(mv_fill), g_st_dev_latency_ms);
-  } else if (v.decoders) {
-    logbuf_add(&b, "[audiostats] av: %llu host-VP9 decoder(s), none playing yet\n", (unsigned long long)v.decoders);
-  }
-  g_stp.vid = v;
-  g_stp.t_us = now;
-  pthread_mutex_unlock(&g_st_fmt_lock);
-  size_t len = b.len < (n ? n - 1 : 0) ? b.len : (n ? n - 1 : 0);
-  if (n) {
-    memcpy(out, b.text, len);
-    out[len] = 0;
-  }
-  return len;
+    Nps5VideoSnap v;
+    nps5_vp9host_av_snapshot(&v);
+    if (v.movie_id && v.movie_id == g_stp.mv_id) {
+        bool same = g_stp.vid.movie_id == v.movie_id;
+        uint64_t dp = v.movie_packets - (same ? g_stp.vid.movie_packets : 0);
+        uint64_t ds = v.movie_shown - (same ? g_stp.vid.movie_shown : 0);
+        int64_t dpriv = same ? (int64_t)(v.movie_user_priv - g_stp.vid.movie_user_priv) : 0;
+        uint64_t seen_mono = mono_micros_of(g_stp.mv_seen_us);
+        double after_first =
+            seen_mono > v.movie_first_mono_us ? (double)(seen_mono - v.movie_first_mono_us) / 1e6 : 0.0;
+        double wall = (double)(now - g_stp.mv_seen_us) / 1e6;
+        logbuf_add(
+            &b,
+            "[audiostats] av: movie 0x%llx %ux%u: packets %llu (+%llu, %.1f/s), shown %llu (+%llu, %.1f/s), user_priv "
+            "0x%llx (%+lld in the window); seen at mono %.3f (%.2f s after its first packet), since then %.2f s: port "
+            "%d "
+            "played %.2f s of guest audio, %.0f ms of silence inserted (= audio behind a wall-clocked picture); output "
+            "latency now %.1f ms queued + %.1f ms device\n",
+            (unsigned long long)v.movie_id, v.w, v.h, (unsigned long long)v.movie_packets, (unsigned long long)dp,
+            win > 0 ? (double)dp / win : 0.0, (unsigned long long)v.movie_shown, (unsigned long long)ds,
+            win > 0 ? (double)ds / win : 0.0, (unsigned long long)v.movie_user_priv, (long long)dpriv,
+            (double)seen_mono / 1e6, after_first, wall, mp, ms_of_frames(mv_played) / 1000.0, ms_of_frames(mv_under),
+            ms_of_frames(mv_fill), g_st_dev_latency_ms);
+    } else if (v.decoders) {
+        logbuf_add(&b, "[audiostats] av: %llu host-VP9 decoder(s), none playing yet\n", (unsigned long long)v.decoders);
+    }
+    g_stp.vid = v;
+    g_stp.t_us = now;
+    pthread_mutex_unlock(&g_st_fmt_lock);
+    size_t len = b.len < (n ? n - 1 : 0) ? b.len : (n ? n - 1 : 0);
+    if (n) {
+        memcpy(out, b.text, len);
+        out[len] = 0;
+    }
+    return len;
 }
 
 static void *audio_stats_main(void *arg) {
-  (void)arg;
-  const uint64_t window = audio_stats_window_ms() * 1000ULL;
-  static char text[sizeof(((AudioLogBuf *)0)->text)];
-  uint64_t last = get_time_micros();
-  for (;;) {
-    usleep(250000);
-    pthread_mutex_lock(&g_st_fmt_lock);
-    audio_stats_av_poll(); // a movie start is anchored within 250 ms
-    pthread_mutex_unlock(&g_st_fmt_lock);
-    uint64_t now = get_time_micros();
-    if (now - last < window) continue;
-    last = now;
-    if (ps4_audio_stats_format(text, sizeof text)) fputs(text, stderr);
-  }
-  return NULL;
+    (void)arg;
+    const uint64_t window = audio_stats_window_ms() * 1000ULL;
+    static char text[sizeof(((AudioLogBuf *)0)->text)];
+    uint64_t last = get_time_micros();
+    for (;;) {
+        usleep(250000);
+        pthread_mutex_lock(&g_st_fmt_lock);
+        audio_stats_av_poll(); // a movie start is anchored within 250 ms
+        pthread_mutex_unlock(&g_st_fmt_lock);
+        uint64_t now = get_time_micros();
+        if (now - last < window) continue;
+        last = now;
+        if (ps4_audio_stats_format(text, sizeof text)) fputs(text, stderr);
+    }
+    return NULL;
 }
 
 // g_audio_lock held (host start): anchors the first window and starts the stats thread.
 static void audio_stats_start(AudioLogBuf *b) {
-  g_stp.t_us = get_time_micros();
-  pthread_t t;
-  if (pthread_create(&t, NULL, audio_stats_main, NULL) == 0) {
-    pthread_detach(t);
-    logbuf_add(b, "[audiostats] on: one block every %llu ms (NPS5_AUDIO_STATS_MS)\n",
-               (unsigned long long)audio_stats_window_ms());
-  } else {
-    logbuf_add(b, "[audiostats] thread creation failed; only ps4_audio_stats_format callers see the counters\n");
-  }
+    g_stp.t_us = get_time_micros();
+    pthread_t t;
+    if (pthread_create(&t, NULL, audio_stats_main, NULL) == 0) {
+        pthread_detach(t);
+        logbuf_add(b, "[audiostats] on: one block every %llu ms (NPS5_AUDIO_STATS_MS)\n",
+                   (unsigned long long)audio_stats_window_ms());
+    } else {
+        logbuf_add(b, "[audiostats] thread creation failed; only ps4_audio_stats_format callers see the counters\n");
+    }
 }

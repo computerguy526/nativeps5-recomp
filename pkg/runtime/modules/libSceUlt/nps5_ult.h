@@ -48,9 +48,9 @@ int32_t nps5_ult_mutex_unlock(uint64_t obj);
 
 // Counters for the log and the tests.
 typedef struct {
-  uint64_t runtimes, pools, mutexes;    // live objects
-  uint64_t locks, contended, unlocks;   // successful Lock/TryLock, Locks that had to wait, successful Unlock
-  uint64_t errors;                      // calls answered with an error
+    uint64_t runtimes, pools, mutexes; // live objects
+    uint64_t locks, contended, unlocks; // successful Lock/TryLock, Locks that had to wait, successful Unlock
+    uint64_t errors; // calls answered with an error
 } Nps5UltStats;
 void nps5_ult_stats(Nps5UltStats *out);
 

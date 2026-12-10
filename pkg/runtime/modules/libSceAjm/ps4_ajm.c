@@ -1173,7 +1173,6 @@ static int32_t process_single_job(AjmParsedJob *job) {
 
 #undef SB_TAKE
 
-
 // NPS5_AUDIO_STATS counters (see nps5_avstats.h).
 static _Atomic uint64_t g_ajm_st_batches, g_ajm_st_jobs, g_ajm_st_job_ns, g_ajm_st_job_ns_max;
 static _Atomic uint64_t g_ajm_st_waits, g_ajm_st_wait_ns, g_ajm_st_wait_ns_max;
@@ -1207,7 +1206,8 @@ void nps5_ajm_stats_snapshot(Nps5AjmSnap *out) {
     out->wait_ns_max = atomic_exchange(&g_ajm_st_wait_ns_max, 0);
     out->frames = atomic_load(&g_ajm_st_frames);
     pthread_mutex_lock(&g_ajm_lock);
-    for (int i = 0; i < MAX_AJM_CONTEXTS; i++) if (g_ajm_contexts[i].in_use) out->workers++;
+    for (int i = 0; i < MAX_AJM_CONTEXTS; i++)
+        if (g_ajm_contexts[i].in_use) out->workers++;
     pthread_mutex_unlock(&g_ajm_lock);
 }
 
