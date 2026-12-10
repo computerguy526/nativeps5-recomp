@@ -8,6 +8,8 @@ bash tools/diag_unit.sh
 bash tools/hlesys_unit.sh
 bash tools/audio_pacing_unit.sh
 bash tools/audio_wwise_unit.sh
+bash tools/ult_unit.sh
+GOFLAGS=-mod=vendor go test ./pkg/emitter/ -run 'Ult' -count=1
 GOFLAGS=-mod=vendor go test ./pkg/runtime -run TestHostAccessHooks -count=1
 GOFLAGS=-mod=vendor go test ./pkg/emitter/ -run 'Patch|Shipped|Physsub|SkipStore|VP9Host|RyFog|ReplacementFiles|TwoReplacementTables' -count=1
 GOFLAGS=-mod=vendor go test ./pkg/lifter/ -run 'PatchValue|PatchSkip|PatchGodmode|PatchLoadZero' -count=1
