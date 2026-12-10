@@ -441,3 +441,41 @@ func TestPpsa19461ProfileAo2PushRoom(t *testing.T) {
 		}
 	}
 }
+
+// TestPpsa19461ProfileUlt: the PPSA19461 bundle's launch.env turns the libSceUlt HLE on (NPS5_ULT=1, as its game.tsv): the title runs with
+// NPS5_UNRESOLVED_RET0=1, which keeps the unbound answer unless NPS5_ULT=1. No other profile and not the engine base sets the switch.
+func TestPpsa19461ProfileUlt(t *testing.T) {
+	repo, err := filepath.Abs(filepath.Join("..", ".."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("NPS5_PROFILES", "")
+	p, _, err := LoadProfile("", "PPSA19461", repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Env["NPS5_ULT"] != "1" {
+		t.Errorf("PPSA19461: NPS5_ULT=%q, want 1", p.Env["NPS5_ULT"])
+	}
+	files, err := filepath.Glob(filepath.Join(repo, "profiles", "*.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	engines, err := filepath.Glob(filepath.Join(repo, "profiles", "engines", "*.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range append(files, engines...) {
+		id := strings.TrimSuffix(filepath.Base(f), ".json")
+		if id == "PPSA19461" {
+			continue
+		}
+		q, _, err := LoadProfile(f, "", repo)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if v, ok := q.Env["NPS5_ULT"]; ok {
+			t.Errorf("%s must not set NPS5_ULT (=%q): opt-in per title", f, v)
+		}
+	}
+}
