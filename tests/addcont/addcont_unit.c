@@ -11,6 +11,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#if defined(__APPLE__)
+#include <mach-o/dyld.h>
+#endif
 
 uint8_t g_nps5_level[NPS5_S_COUNT];
 static int g_logs;
@@ -184,8 +187,51 @@ static void test_not_a_manifest(void) {
   CHECK(nps5_addcont_count() == 0 && g_logs == before + 1 && strstr(g_last_log, "not an nps5addcont/1") != NULL);
 }
 
-int main(void) {
+#if defined(__APPLE__)
+// The player's path: no NPS5_ADDCONT_MANIFEST, the manifest `nps5 build` bundled in <app>/Contents/Resources is found from the
+// executable in <app>/Contents/MacOS. A copy of this test runs from a synthetic bundle (child mode "--bundled <want>"): with the
+// manifest it sees its one add-on, without it none and no warning (a build without add-ons has no file).
+static int bundled_child(int want) {
+  unsetenv("NPS5_ADDCONT_MANIFEST");
+  int n = nps5_addcont_count();
+  const char *src = nps5_addcont_source();
+  int ok = n == want && g_logs == (want ? 1 : 0) &&
+           (want ? strstr(src, "/Contents/MacOS/../Resources/addcont.tsv") != NULL &&
+                       nps5_addcont_find("BUNDLEDADDON0001", 17) != NULL
+                 : src[0] == 0);
+  printf("addcont: bundled manifest (%d wanted): %s (%d add-on(s), source \"%s\", %d log line(s))\n", want,
+         ok ? "ok" : "FAILED", n, src, g_logs);
+  return ok ? 0 : 1;
+}
+
+static void test_bundled(void) {
+  char self[1024], real[1024], c[700], cmd[3000];
+  uint32_t sz = sizeof self;
+  if (_NSGetExecutablePath(self, &sz) != 0 || !realpath(self, real)) { CHECK(!"own executable path"); return; }
+  snprintf(c, sizeof c, "%s/T.app/Contents", g_dir);
+  snprintf(cmd, sizeof cmd, "mkdir -p '%s/MacOS' '%s/Resources' && cp '%s' '%s/MacOS/addcont_unit'", c, c, real, c);
+  CHECK(system(cmd) == 0);
+  char man[800];
+  snprintf(man, sizeof man, "%s/Resources/addcont.tsv", c);
+  FILE *f = fopen(man, "w");
+  if (!f) { CHECK(!"write the bundled manifest"); return; }
+  fputs("# nps5addcont/1\nBUNDLEDADDON0001\tUP0000-PPSA00000_00-BUNDLEDADDON0001\t3\t4\n", f);
+  fclose(f);
+  snprintf(cmd, sizeof cmd, "env -u NPS5_ADDCONT_MANIFEST '%s/MacOS/addcont_unit' --bundled 1", c);
+  CHECK(system(cmd) == 0);
+  unlink(man);
+  snprintf(cmd, sizeof cmd, "env -u NPS5_ADDCONT_MANIFEST '%s/MacOS/addcont_unit' --bundled 0", c);
+  CHECK(system(cmd) == 0);
+}
+#endif
+
+int main(int argc, char **argv) {
   g_nps5_level[NPS5_S_HLE] = 0;   // let every level through to the recording nps5_log above
+#if defined(__APPLE__)
+  if (argc == 3 && !strcmp(argv[1], "--bundled")) return bundled_child(atoi(argv[2]));
+#else
+  (void)argc; (void)argv;
+#endif
   C = calloc(1, sizeof *C);
   C->mem_base = calloc(1, ARENA);
   C->mem_size = ARENA;
@@ -200,6 +246,9 @@ int main(void) {
   test_no_addons_tail();
   test_not_a_manifest();
   printf("addcont: no-manifest answers unchanged ok\n");
+#if defined(__APPLE__)
+  test_bundled();
+#endif
   char cmd[600]; snprintf(cmd, sizeof cmd, "rm -rf '%s'", g_dir); (void)system(cmd);
   if (fails) { printf("addcont_unit: %d FAILED\n", fails); return 1; }
   printf("addcont_unit: all ok\n");
