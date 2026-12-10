@@ -115,25 +115,56 @@ func decodeSCEID(enc string) (uint16, bool) {
 	return uint16(n), true
 }
 
+// ModuleImportLibTable is the DT_SCE_IMPORT_LIB table of one module merged into an image
+// (LoadedELF.ModuleImportLibs), valid for the module's address range [Start, End).
+type ModuleImportLibTable struct {
+	Start, End  uint64
+	Libs        map[uint16]string
+	LibIDSecond bool
+}
+
 // LibraryForNID maps a dynsym name ("hash#libid#modid" or plaintext) onto the
 // imported library name from DT_SCE_IMPORT_LIB when that table is present.
+// It uses this image's own table; for an import of a merged module use LibraryForImport.
 func (l *LoadedELF) LibraryForNID(name string) string {
+	if l == nil {
+		return libraryFromTable(nil, false, name)
+	}
+	return libraryFromTable(l.ImportLibs, l.LibIDSecond, name)
+}
+
+// LibraryForImport names the library of the import whose slot is at addr (a relocation
+// offset): through the table of the merged module that holds addr, else this image's own.
+// Library ids are numbered per module, so the executable's table names a companion module's
+// imports wrongly (a companion's libSceUlt id read as the executable's libSceNet).
+func (l *LoadedELF) LibraryForImport(addr uint64, name string) string {
+	if l != nil {
+		for _, m := range l.ModuleImportLibs {
+			if addr >= m.Start && addr < m.End {
+				return libraryFromTable(m.Libs, m.LibIDSecond, name)
+			}
+		}
+	}
+	return l.LibraryForNID(name)
+}
+
+func libraryFromTable(libs map[uint16]string, libIDSecond bool, name string) string {
 	parts := strings.Split(name, "#")
 	if len(parts) < 2 || parts[1] == "" {
 		return "plaintext"
 	}
 	ref := parts[1]
-	if l != nil && l.LibIDSecond && len(parts) >= 3 && parts[2] != "" {
+	if libIDSecond && len(parts) >= 3 && parts[2] != "" {
 		ref = parts[2] // PS5: NID#module#library
 	}
-	if l == nil || len(l.ImportLibs) == 0 {
+	if len(libs) == 0 {
 		return ref
 	}
 	id, ok := decodeSCEID(ref)
 	if !ok {
 		return ref
 	}
-	if lib, ok := l.ImportLibs[id]; ok {
+	if lib, ok := libs[id]; ok {
 		return lib
 	}
 	return ref

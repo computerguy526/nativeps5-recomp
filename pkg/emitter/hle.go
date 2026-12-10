@@ -139,7 +139,7 @@ func NewHLEReport(loaded *elfloader.LoadedELF, modules []GuestModule) *HLEReport
 		if !ok {
 			ent = &ImportSymbol{
 				Name:    rel.SymName,
-				Library: loaded.LibraryForNID(rel.SymName),
+				Library: loaded.LibraryForImport(rel.Offset, rel.SymName),
 				Class:   ImportUnresolved,
 			}
 			if mod, hit := loaded.IsExcludedImport(rel.SymName); hit {

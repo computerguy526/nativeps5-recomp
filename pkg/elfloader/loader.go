@@ -107,6 +107,10 @@ type LoadedELF struct {
 	// LibIDSecond is set for PS5-style dynamic tables, where the library index of a dynsym
 	// name "NID#a#b" is the second id (b); on PS4 it is the first (a).
 	LibIDSecond bool
+	// ModuleImportLibs keeps the ImportLibs tables of the modules MergeImages merged into this
+	// image, by address range: library ids are numbered per module, so an import of a merged
+	// module must be named through its own table (LibraryForImport), not this image's.
+	ModuleImportLibs []ModuleImportLibTable
 	// ExcludedImports maps the NID of every symbol exported by a module left out of the
 	// translation (-exclude-module) to that module's file name. Imports of these NIDs are never
 	// satisfied by a shim or an unrelated export: they bind to the "excluded-module" stub.

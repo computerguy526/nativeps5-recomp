@@ -192,3 +192,54 @@ func TestLibraryForNIDPS5SecondID(t *testing.T) {
 		t.Fatalf("ps4: %q", got)
 	}
 }
+
+// A merged module's imports are named through its own DT_SCE_IMPORT_LIB table: the same library id
+// means different libraries in the executable and in a companion module.
+func TestLibraryForImportMergedModule(t *testing.T) {
+	main := &LoadedELF{ImportLibs: map[uint16]string{5: "libSceNet"}, LibIDSecond: true, MinVAddr: 0x400000, MaxVAddr: 0x1000000}
+	mod := &LoadedELF{ImportLibs: map[uint16]string{5: "libSceUlt"}, LibIDSecond: true, MinVAddr: 0x1010000, MaxVAddr: 0x2000000}
+	main.ModuleImportLibs = append(main.ModuleImportLibs,
+		ModuleImportLibTable{Start: mod.MinVAddr, End: mod.MaxVAddr, Libs: mod.ImportLibs, LibIDSecond: mod.LibIDSecond})
+	const sym = "8hEGkR1pfr8#F#F" // F = 5
+	if got := main.LibraryForImport(0x1800000, sym); got != "libSceUlt" {
+		t.Errorf("module import: %q, want libSceUlt", got)
+	}
+	if got := main.LibraryForImport(0x800000, sym); got != "libSceNet" {
+		t.Errorf("executable import: %q, want libSceNet", got)
+	}
+	if got := main.LibraryForImport(0x2000000, sym); got != "libSceNet" { // End is exclusive
+		t.Errorf("past the module: %q", got)
+	}
+	if got := main.LibraryForNID(sym); got != "libSceNet" { // unchanged: the image's own table
+		t.Errorf("LibraryForNID: %q", got)
+	}
+	var nilImage *LoadedELF
+	if got := nilImage.LibraryForImport(0x1800000, sym); got != "F" {
+		t.Errorf("nil image: %q", got)
+	}
+	if got := main.LibraryForImport(0x1800000, "plainname"); got != "plaintext" {
+		t.Errorf("plaintext: %q", got)
+	}
+}
+
+// MergeImages records the merged module's table for its range (and the tables it carried itself).
+func TestMergeImagesKeepsModuleImportLibs(t *testing.T) {
+	dst := &LoadedELF{FileName: "main", MinVAddr: 0x1000, MaxVAddr: 0x9000, MemoryImage: NewImage(0, make([]byte, 0x9000)),
+		ImportLibs: map[uint16]string{5: "libSceNet"}, LibIDSecond: true}
+	inner := ModuleImportLibTable{Start: 0x30000, End: 0x31000, Libs: map[uint16]string{5: "libSceAjm"}, LibIDSecond: true}
+	src := &LoadedELF{FileName: "companion.prx", MinVAddr: 0x10000, MaxVAddr: 0x16000,
+		MemoryImage: NewImage(0x10000, make([]byte, 0x6000)), ImportLibs: map[uint16]string{5: "libSceUlt"}, LibIDSecond: true,
+		Relocations:      []Relocation{{Offset: 0x12000, Type: R_X86_64_JUMP_SLOT, SymName: "8hEGkR1pfr8#F#F"}},
+		ModuleImportLibs: []ModuleImportLibTable{inner}}
+	if err := MergeImages(dst, src); err != nil {
+		t.Fatal(err)
+	}
+	if len(dst.ModuleImportLibs) != 2 {
+		t.Fatalf("tables %d, want 2", len(dst.ModuleImportLibs))
+	}
+	for addr, want := range map[uint64]string{0x12000: "libSceUlt", 0x30010: "libSceAjm", 0x2000: "libSceNet"} {
+		if got := dst.LibraryForImport(addr, "8hEGkR1pfr8#F#F"); got != want {
+			t.Errorf("0x%x: %q, want %q", addr, got, want)
+		}
+	}
+}

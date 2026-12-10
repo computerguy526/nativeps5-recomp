@@ -560,6 +560,9 @@ func MergeImages(dst, src *LoadedELF) error {
 	dst.UnwindRanges = mergeRanges(append(dst.UnwindRanges, src.UnwindRanges...))
 	dst.DataRanges = mergeRanges(append(dst.DataRanges, src.DataRanges...))
 	dst.Relocations = append(dst.Relocations, src.Relocations...)
+	dst.ModuleImportLibs = append(dst.ModuleImportLibs,
+		ModuleImportLibTable{Start: src.MinVAddr, End: src.MaxVAddr, Libs: src.ImportLibs, LibIDSecond: src.LibIDSecond})
+	dst.ModuleImportLibs = append(dst.ModuleImportLibs, src.ModuleImportLibs...)
 
 	canaryTarget := dst.CanaryAddr
 	if canaryTarget == 0 {

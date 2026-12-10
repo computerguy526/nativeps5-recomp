@@ -225,7 +225,7 @@ func collectUnresolvedImports(loaded *elfloader.LoadedELF, shimMap map[uint64]st
 		if slot != rel.Offset && (rel.PltAddr == 0 || slot != rel.PltAddr) {
 			continue
 		}
-		imp := unresolvedImport{nid: elfloader.NIDPrefix(rel.SymName), lib: loaded.LibraryForNID(rel.SymName)}
+		imp := unresolvedImport{nid: elfloader.NIDPrefix(rel.SymName), lib: loaded.LibraryForImport(rel.Offset, rel.SymName)}
 		if canon, ok := elfloader.ResolveNID(rel.SymName); ok {
 			imp.name = canon
 		}
