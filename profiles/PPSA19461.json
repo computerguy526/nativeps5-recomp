@@ -7,7 +7,8 @@
         "translate: -cet-nop: endbr64 at function starts decodes as a 4-byte NOP (as PPSA34056); without it such a function is translated as a trap.",
         "translate: -mwaitx-pause: MONITORX decodes as NOP and MWAITX as PAUSE (spin waits; as PPSA34056).",
         "Runtime words for the bring-up live in the nativeps5 profile (games/PPSA19461/game.tsv), which repeats the engine base's env for `nps5 run`.",
-        "env (the bundle's launch.env, for a start without nps5 run; the same words as game.tsv): NPS5_NP_WEBAPI_INIT_OK (the offline CppWebApi initialize stub returned NOT_SIGNED_IN and the boot sat on a black loop); NPS5_AJM_INIT_ANY_RESERVED, NPS5_AJM_OPUS, NPS5_HLE2612 (Wwise registers AJM codec 24 = Opus and builds its decode batches; without them the sound engine finalizes AJM at start)."
+        "env (the bundle's launch.env, for a start without nps5 run; the same words as game.tsv): NPS5_NP_WEBAPI_INIT_OK (the offline CppWebApi initialize stub returned NOT_SIGNED_IN and the boot sat on a black loop); NPS5_AJM_INIT_ANY_RESERVED, NPS5_AJM_OPUS, NPS5_HLE2612 (Wwise registers AJM codec 24 = Opus and builds its decode batches; without them the sound engine finalizes AJM at start).",
+        "env: NPS5_AO2_PUSH_ROOM (2026-12-10, box 3 shiaud_B/C: a blocking AudioOut2 push returns once the next grain fits; the Wwise PS5 sink renders only after a push returns, so without it music advances only while the pad moves; game.tsv has the same row)."
     ],
     "translate": {
         "args": [
@@ -20,6 +21,7 @@
         "NPS5_NP_WEBAPI_INIT_OK": "1",
         "NPS5_AJM_INIT_ANY_RESERVED": "1",
         "NPS5_AJM_OPUS": "1",
-        "NPS5_HLE2612": "1"
+        "NPS5_HLE2612": "1",
+        "NPS5_AO2_PUSH_ROOM": "1"
     }
 }

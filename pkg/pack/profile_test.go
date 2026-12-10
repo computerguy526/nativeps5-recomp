@@ -404,3 +404,40 @@ func TestPhyssubProfilesCarrySeeds(t *testing.T) {
 		t.Errorf("found %d ASTRO-engine profiles, want both builds (PPSA21564, PPSA21567)", n)
 	}
 }
+
+// TestPpsa19461ProfileAo2PushRoom: the PPSA19461 bundle's launch.env (a start without `nps5 run`) carries the AudioOut2
+// push pacing its nativeps5 game.tsv sets (NPS5_AO2_PUSH_ROOM=1, box 3 shiaud_B/C) on top of the Unity PS5 engine env, and
+// the switch stays opt-in: neither the engine base nor any other title's profile sets it.
+func TestPpsa19461ProfileAo2PushRoom(t *testing.T) {
+	repo, err := filepath.Abs(filepath.Join("..", ".."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("NPS5_PROFILES", "")
+	p, _, err := LoadProfile("", "PPSA19461", repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range []string{"NPS5_AO2_PUSH_ROOM", "NPS5_AJM_OPUS", "NPS5_VQ_RESERVED_UNCOMMITTED"} {
+		if p.Env[k] != "1" {
+			t.Errorf("PPSA19461: %s=%q, want 1 (title + engine base env)", k, p.Env[k])
+		}
+	}
+	files, err := filepath.Glob(filepath.Join(repo, "profiles", "*.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range files {
+		id := strings.TrimSuffix(filepath.Base(f), ".json")
+		if id == "PPSA19461" {
+			continue
+		}
+		q, _, err := LoadProfile(f, "", repo)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if v, ok := q.Env["NPS5_AO2_PUSH_ROOM"]; ok {
+			t.Errorf("%s must not set NPS5_AO2_PUSH_ROOM (=%q): opt-in per title", id, v)
+		}
+	}
+}
