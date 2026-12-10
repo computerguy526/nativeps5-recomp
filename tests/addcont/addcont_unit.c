@@ -120,6 +120,20 @@ static void test_addons(void) {
   // parameters: no hit count, a list without room, room without a list
   regs(0, LIST, 4, 0); CALL(shim_sceNpEntitlementAccessGetAddcontEntitlementInfoList); CHECK(RET32 == E_PARAM);
   regs(0, 0, 4, HIT); CALL(shim_sceNpEntitlementAccessGetAddcontEntitlementInfoList); CHECK(RET32 == E_PARAM);
+  // the guest-memory bound covers the entries stored, not the declared room: both fit in the last 56 bytes with a room of
+  // 1000; one entry of room in the last 28 bytes takes one; the last 28 bytes with room for both is refused, nothing written
+  memset(H(ARENA - 56), 0x5a, 56);
+  regs(0, ARENA - 56, 1000, HIT); CALL(shim_sceNpEntitlementAccessGetAddcontEntitlementInfoList);
+  CHECK(RET32 == 0 && u32(HIT) == 2 && !strcmp((char *)H(ARENA - 56), "ADDONA0000000001") &&
+        !strcmp((char *)H(ARENA - 28), "ADDONB0000000002") && u32(ARENA - 4) == 4);
+  memset(H(ARENA - 28), 0x5a, 28);
+  regs(0, ARENA - 28, 1, HIT); CALL(shim_sceNpEntitlementAccessGetAddcontEntitlementInfoList);
+  CHECK(RET32 == 0 && u32(HIT) == 1 && !strcmp((char *)H(ARENA - 28), "ADDONA0000000001"));
+  memset(H(ARENA - 28), 0x5a, 28);
+  memset(H(HIT), 0x5a, 4);
+  regs(0, ARENA - 28, 2, HIT); CALL(shim_sceNpEntitlementAccessGetAddcontEntitlementInfoList);
+  CHECK(RET32 == E_PARAM && H(ARENA - 28)[0] == 0x5a && H(HIT)[0] == 0x5a);
+  regs(0, ARENA + 64, 1, HIT); CALL(shim_sceNpEntitlementAccessGetAddcontEntitlementInfoList); CHECK(RET32 == E_PARAM);
   // one add-on by label; the label buffer is 17 bytes + padding, compared up to its NUL
   memset(H(LAB), 0, 20); strcpy((char *)H(LAB), "ADDONB0000000002");
   memset(H(INFO), 0x5a, 28);
@@ -149,6 +163,19 @@ static void test_addons(void) {
   printf("addcont: entitlement queries ok\n");
 }
 
+// Without add-ons a list at the end of guest memory with a declared room far beyond it gets the old answer (0, no
+// add-ons, nothing written), not a parameter error: only the entries stored must lie in guest memory. (Runs after
+// test_addons: the query log shows the first 8 calls of each query, and test_addons checks the log of its first call.)
+static void test_no_addons_tail(void) {
+  nps5_addcont_reset_for_test();
+  setenv("NPS5_ADDCONT_MANIFEST", "off", 1);
+  const uint64_t TAIL = ARENA - 28, HIT = 0x2000;
+  memset(H(TAIL), 0x5a, 28);
+  memset(H(HIT), 0x5a, 4);
+  regs(0, TAIL, 1000, HIT); CALL(shim_sceNpEntitlementAccessGetAddcontEntitlementInfoList);
+  CHECK(RET32 == 0 && u32(HIT) == 0 && H(TAIL)[0] == 0x5a);
+}
+
 // A file that is not a manifest of ours is ignored (no add-on), with a warning.
 static void test_not_a_manifest(void) {
   nps5_addcont_reset_for_test();
@@ -170,6 +197,7 @@ int main(void) {
   test_no_addons("0");
   test_no_addons("/nonexistent/addcont.tsv");
   test_addons();
+  test_no_addons_tail();
   test_not_a_manifest();
   printf("addcont: no-manifest answers unchanged ok\n");
   char cmd[600]; snprintf(cmd, sizeof cmd, "rm -rf '%s'", g_dir); (void)system(cmd);

@@ -265,12 +265,15 @@ void shim_sceNpEntitlementAccessGetAddcontEntitlementInfoList(GuestContext *ctx)
   uint32_t *hit = ctx->rcx ? (uint32_t *)NPS5_G2H(ctx, ctx->rcx) : NULL;
   uint8_t *list = ctx->rsi ? (uint8_t *)NPS5_G2H(ctx, ctx->rsi) : NULL;
   if (!hit || (ctx->rsi && !list) || (!ctx->rsi && list_num)) RET32(ctx, NP_ENT_ERROR_PARAMETER);
-  if (list && RECOMP_MEM_OK(ctx) && (uint64_t)ctx->rsi + (uint64_t)list_num * NP_INFO_SIZE > ctx->mem_size)
-    RET32(ctx, NP_ENT_ERROR_PARAMETER);
   int total = nps5_addcont_count();
-  uint32_t stored = 0;
+  // Only the entries this call stores must lie in guest memory: listNum is the room the title declares, the bytes past
+  // the stored entries are never touched (no add-ons = nothing written, as before this module, whatever listNum says).
+  uint32_t stored = list && list_num ? (list_num < (uint32_t)total ? list_num : (uint32_t)total) : 0;
+  if (stored && RECOMP_MEM_OK(ctx) &&
+      (ctx->rsi >= ctx->mem_size || (uint64_t)stored * NP_INFO_SIZE > ctx->mem_size - ctx->rsi))
+    RET32(ctx, NP_ENT_ERROR_PARAMETER);
   if (list && list_num) {
-    for (int i = 0; i < total && stored < list_num; i++) put_info(list + (size_t)stored++ * NP_INFO_SIZE, nps5_addcont_at(i));
+    for (uint32_t i = 0; i < stored; i++) put_info(list + (size_t)i * NP_INFO_SIZE, nps5_addcont_at((int)i));
     *hit = stored;
   } else {
     *hit = (uint32_t)total;
