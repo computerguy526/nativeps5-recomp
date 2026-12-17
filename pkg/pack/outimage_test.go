@@ -5,6 +5,7 @@ package pack
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -674,4 +675,72 @@ func TestOutImageHostSmoke(t *testing.T) {
 		t.Fatalf("diskutil image attach parse: %q %v, want %q", m, err, mnt)
 	}
 	_, _ = run("hdiutil", "detach", mnt)
+}
+
+// launch.env lines are never dropped silently: 400 settings (more than the old 256-line cap) all reach the title, and a
+// file over the cap (or with an over-long line) makes the launcher exit non-zero with a message.
+func TestLauncherEnvLineCap(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("macOS launcher")
+	}
+	if _, err := exec.LookPath("clang"); err != nil {
+		t.Skip("clang")
+	}
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	contents := filepath.Join(dir, "G.app", "Contents")
+	writeTree(t, contents, "Resources/launch.env", "MacOS/nps5-title")
+	out := filepath.Join(dir, "env.out")
+	_ = os.WriteFile(filepath.Join(contents, "MacOS", "nps5-title"), []byte("#!/bin/sh\nenv | grep '^NPS5_CAPT_' | wc -l > \""+out+"\"\n"), 0o755)
+	tmp := t.TempDir()
+	if err := writeAssets(tmp, "launcher.c", "imgmount.h"); err != nil {
+		t.Fatal(err)
+	}
+	if err := compile("-O2", filepath.Join(tmp, "launcher.c"), "-o", filepath.Join(contents, "MacOS", "G")); err != nil {
+		t.Fatal(err)
+	}
+	run := func(env string) (int, string) {
+		_ = os.Remove(out)
+		_ = os.WriteFile(filepath.Join(contents, "Resources", "launch.env"), []byte(env), 0o644)
+		c := exec.Command(filepath.Join(contents, "MacOS", "G"))
+		c.Env = append(os.Environ(), "NPS5_HOME="+dir)
+		o, err := c.CombinedOutput()
+		code := 0
+		if ee, ok := err.(*exec.ExitError); ok {
+			code = ee.ExitCode()
+		} else if err != nil {
+			t.Fatal(err)
+		}
+		_ = o
+		b, _ := os.ReadFile(out)
+		return code, strings.TrimSpace(string(b))
+	}
+	gen := func(n int) string {
+		var b strings.Builder
+		b.WriteString("NPS5_TITLE_ID=X\n")
+		for i := 0; i < n; i++ {
+			fmt.Fprintf(&b, "NPS5_CAPT_%d=1\n", i)
+		}
+		return b.String()
+	}
+	if code, got := run(gen(400)); code != 0 || got != "400" {
+		t.Fatalf("400 lines: exit %d, %q reached the title", code, got)
+	}
+	if code, got := run(gen(1000)); code != 0 || got != "1000" {
+		t.Fatalf("1000 lines: exit %d, %q reached the title", code, got)
+	}
+	// the log of the title run (last.log) is created after parsing; the refusal prints to the launcher's stderr
+	_ = os.WriteFile(filepath.Join(contents, "Resources", "launch.env"), []byte(gen(1100)), 0o644)
+	c := exec.Command(filepath.Join(contents, "MacOS", "G"))
+	c.Env = append(os.Environ(), "NPS5_HOME="+dir)
+	o, err := c.CombinedOutput()
+	if ee, ok := err.(*exec.ExitError); !ok || ee.ExitCode() == 0 || !strings.Contains(string(o), "more than") {
+		t.Fatalf("1100 lines: want a loud non-zero exit, got %v %q", err, o)
+	}
+	long := "NPS5_TITLE_ID=X\nNPS5_CAPT_L=" + strings.Repeat("a", 2000) + "\n"
+	if code, _ := run(long); code == 0 {
+		t.Fatal("an over-long line must fail loudly, not truncate")
+	}
 }

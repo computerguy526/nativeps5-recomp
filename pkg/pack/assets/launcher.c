@@ -49,11 +49,27 @@ int main(int argc, char **argv) {
   snprintf(envf, sizeof envf, "%s/Resources/launch.env", contents);
   FILE *f = fopen(envf, "r");
   if (!f) { fprintf(stderr, "nps5: cannot read %s: %s\n", envf, strerror(errno)); return 71; }
-  char lines[256][1536]; int nl = 0;
-  while (nl < 256 && fgets(lines[nl], sizeof lines[0], f)) {
-    size_t l = strlen(lines[nl]);
-    while (l && (lines[nl][l - 1] == '\n' || lines[nl][l - 1] == '\r')) lines[nl][--l] = 0;
-    if (l && lines[nl][0] != '#' && strchr(lines[nl], '=')) nl++;
+  enum { MAX_ENV_LINES = 1024 };
+  static char lines[MAX_ENV_LINES][1536];
+  int nl = 0;
+  while (fgets(lines[nl < MAX_ENV_LINES ? nl : 0], sizeof lines[0], f)) {
+      char *cur = lines[nl < MAX_ENV_LINES ? nl : 0];
+      size_t l = strlen(cur);
+      if (l && cur[l - 1] != '\n' && !feof(f)) {
+          fprintf(stderr, "nps5: %s: a line is longer than %zu bytes; refusing to drop env settings\n", envf,
+                  sizeof lines[0] - 1);
+          return 74;
+      }
+      while (l && (cur[l - 1] == '\n' || cur[l - 1] == '\r'))
+          cur[--l] = 0;
+      if (l && cur[0] != '#' && strchr(cur, '=')) {
+          if (nl >= MAX_ENV_LINES) {
+              fprintf(stderr, "nps5: %s has more than %d settings; refusing to silently drop some\n", envf,
+                      MAX_ENV_LINES);
+              return 75;
+          }
+          nl++;
+      }
   }
   fclose(f);
 
