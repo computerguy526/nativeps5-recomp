@@ -38,6 +38,7 @@
 #include "nps5_shadow.h"
 #include "nps5_diag.h"
 #include "ps4_sysmodule.h"
+#include "nps5_tier1_paths.h"
 
 extern char **environ;
 
@@ -47,6 +48,9 @@ __attribute__((weak)) const char nps5_tier1_translator[] = "";
 __attribute__((weak)) const char nps5_tier1_xver[] = "";
 __attribute__((weak)) const char nps5_tier1_elf_sha[] = "";
 __attribute__((weak)) const char nps5_tier1_outdir[] = "";
+// NPS5_TIER1_TRANSLATOR / NPS5_TIER1_MANIFEST override the baked paths (a pack moved to another folder or Mac; nps5_tier1_paths.h).
+#define T1_TRANSLATOR nps5_tier1_path("NPS5_TIER1_TRANSLATOR", nps5_tier1_translator)
+#define T1_MANIFEST nps5_tier1_path("NPS5_TIER1_MANIFEST", nps5_tier1_manifest)
 __attribute__((weak)) const char nps5_tier1_call_model[] = "nested";
 __attribute__((weak)) const char nps5_tier1_cache_root[] = "";
 
@@ -393,7 +397,7 @@ static int srv_ensure(void) {
   char par[24], logp[1200];
   snprintf(par, sizeof par, "%d", (int)getpid());
   snprintf(logp, sizeof logp, "%s/server.log", g_cfg.cache);
-  char *argv[] = {(char *)nps5_tier1_translator, "fragment-serve", "--manifest", (char *)nps5_tier1_manifest, "--socket", g_srv_sock,
+  char *argv[] = {(char *)T1_TRANSLATOR, "fragment-serve", "--manifest", (char *)T1_MANIFEST, "--socket", g_srv_sock,
                   "--parent", par, NULL};
   posix_spawn_file_actions_t fa;
   posix_spawn_file_actions_init(&fa);
@@ -409,7 +413,7 @@ static int srv_ensure(void) {
   posix_spawnattr_setsigdefault(&at, &all);
   posix_spawnattr_setpgroup(&at, 0);
   posix_spawnattr_setflags(&at, POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETPGROUP);
-  int rc = posix_spawn(&g_srv_pid, nps5_tier1_translator, &fa, &at, argv, environ);
+  int rc = posix_spawn(&g_srv_pid, T1_TRANSLATOR, &fa, &at, argv, environ);
   posix_spawn_file_actions_destroy(&fa);
   posix_spawnattr_destroy(&at);
   if (rc != 0) {
@@ -498,7 +502,7 @@ static int run_translator_proc(uint64_t rip, const char *work, Outcome *o) {
   snprintf(rip_s, sizeof rip_s, "0x%llx", (unsigned long long)rip);
   snprintf(tmo, sizeof tmo, "%d", g_cfg.timeout_ms);
   snprintf(logp, sizeof logp, "%s/log.txt", work);
-  char *argv[] = {(char *)nps5_tier1_translator, "fragment", "--manifest", (char *)nps5_tier1_manifest, "--entry",
+  char *argv[] = {(char *)T1_TRANSLATOR, "fragment", "--manifest", (char *)T1_MANIFEST, "--entry",
                   rip_s, "--out", (char *)work, "--timeout-ms", tmo, NULL};
   posix_spawn_file_actions_t fa;
   posix_spawn_file_actions_init(&fa);
@@ -515,11 +519,11 @@ static int run_translator_proc(uint64_t rip, const char *work, Outcome *o) {
   posix_spawnattr_setpgroup(&at, 0);
   posix_spawnattr_setflags(&at, POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETPGROUP);
   pid_t pid;
-  int rc = posix_spawn(&pid, nps5_tier1_translator, &fa, &at, argv, environ);
+  int rc = posix_spawn(&pid, T1_TRANSLATOR, &fa, &at, argv, environ);
   posix_spawn_file_actions_destroy(&fa);
   posix_spawnattr_destroy(&at);
   if (rc != 0) {
-    out_fail(o, "translator_spawn_failed", "cannot run %s: %s", nps5_tier1_translator, strerror(rc));
+    out_fail(o, "translator_spawn_failed", "cannot run %s: %s", T1_TRANSLATOR, strerror(rc));
     return -1;
   }
   double deadline = mono_ms() + g_cfg.timeout_ms + 5000.0;

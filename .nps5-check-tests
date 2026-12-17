@@ -41,3 +41,4 @@ bash tests/signin_result/run.sh   # NPS5_SIGNIN_RESULT_BYTES
 GOFLAGS=-mod=vendor go test ./pkg/runtime -run 'TestAioPublishOrder|TestAioSynthetic|TestDmemRanges|TestGuestArena' -count=1   # NPS5_AIO_ORDER, NPS5_DMEM_RANGES
 GOFLAGS=-mod=vendor go test ./pkg/pack/ -run 'TestRpathsWithBlanks' -count=1
 GOFLAGS=-mod=vendor go test ./pkg/cli/ -run 'SyncDir|CopyFileComparesContents|PruneTo' -count=1   # build folder follows the toolkit's runtime/3rdparty set (upgrade in place)
+bash tools/tier1_paths_unit.sh   # NPS5_TIER1_TRANSLATOR / NPS5_TIER1_MANIFEST override the baked tier-1 paths (relocatable packs)
