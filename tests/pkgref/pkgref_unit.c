@@ -149,8 +149,10 @@ static void make_stub_image(const char *name, uint64_t size, const char *json_pa
     snprintf(p, sizeof p, "%s/manifest.json", sd);
     FILE *f = fopen(p, "w");
     assert(f);
-    fprintf(f, "{\n  \"format\": \"nps5pkgref/1\",\n  \"total_size\": %llu,\n  \"pkg_path\": \"%s\",\n  \"pkg\": \"%s\"\n}\n",
-            (unsigned long long)size, json_path, image);
+    fprintf(
+        f,
+        "{\n  \"format\": \"nps5pkgref/1\",\n  \"total_size\": %llu,\n  \"pkg_path\": \"%s\",\n  \"pkg\": \"%s\"\n}\n",
+        (unsigned long long)size, json_path, image);
     fclose(f);
 }
 
@@ -807,7 +809,8 @@ static void test_image_stubs(void) {
         buf[n] = 0;
         fclose(f);
     }
-    CHECK(strstr(buf, "serve /nonexistent/addon-image.ffpkg") != NULL && strstr(buf, "serve /nonexistent/synthetic.pkg") != NULL);
+    CHECK(strstr(buf, "serve /nonexistent/addon-image.ffpkg") != NULL &&
+          strstr(buf, "serve /nonexistent/synthetic.pkg") != NULL);
     make_stub_image("rel.bin", 5000, "img.bin", "relative/image.ffpkg");
     nps5_segfile_reset();
     set_env("NPS5_PKG", NULL); // only the helper is set: image stubs work, the others are not used

@@ -19,12 +19,10 @@ typedef struct {
 typedef struct {
     Nps5FrEvidence history;
     uint64_t writes[6]; // newest first, independent of evidence resets
-    uint32_t limited;    // candidates suppressed by the rolling budget
+    uint32_t limited; // candidates suppressed by the rolling budget
 } Nps5FrTracker;
 
-static inline double nps5_fr_rate(Nps5FrSample s) {
-    return 1e9 * s.count / (double)s.ns;
-}
+static inline double nps5_fr_rate(Nps5FrSample s) { return 1e9 * s.count / (double)s.ns; }
 
 static inline void nps5_fr_accumulate(Nps5FrSample *dest, Nps5FrSample s) {
     dest->ns += s.ns;
@@ -35,9 +33,8 @@ static inline void nps5_fr_accumulate(Nps5FrSample *dest, Nps5FrSample s) {
 enum { NPS5_FR_HOLD, NPS5_FR_FOLLOW, NPS5_FR_FAST_FALL };
 
 // Returns a candidate only on a fresh measurement. Never queue a denied write.
-static inline int nps5_fr_track(Nps5FrTracker *tracker, uint64_t now, uint64_t dt,
-                                double cur, double lo, double hi, int probe, int down_fast,
-                                double *measured, double *target) {
+static inline int nps5_fr_track(Nps5FrTracker *tracker, uint64_t now, uint64_t dt, double cur, double lo, double hi,
+                                int probe, int down_fast, double *measured, double *target) {
     Nps5FrEvidence *h = &tracker->history;
     nps5_fr_accumulate(&h->short_window, (Nps5FrSample){dt, dt, 1});
     if (h->short_window.ns < 100000000ull || h->short_window.count < 4) return NPS5_FR_HOLD;
@@ -54,13 +51,13 @@ static inline int nps5_fr_track(Nps5FrTracker *tracker, uint64_t now, uint64_t d
     int fast_down = 0;
     if (*measured < 0.90 * cur) {
         if (h->falling < 4) h->falling++;
-    } else h->falling = 0;
+    } else
+        h->falling = 0;
     if (a.count) {
         const double x = nps5_fr_rate(a), y = *measured;
         const double rate = 1e9 * (a.count + b.count) / (double)(a.ns + b.ns);
         const double up = cur * (h->climbing ? 1.03 : 1.10);
-        if (fabs(x - y) <= 0.08 * rate &&
-            a.longest * x < 1.7e9 && b.longest * y < 1.7e9) {
+        if (fabs(x - y) <= 0.08 * rate && a.longest * x < 1.7e9 && b.longest * y < 1.7e9) {
             if (down_fast && h->falling >= (rate < 0.85 * cur ? 3u : 4u)) {
                 // Prefer the less severe estimate to avoid chasing a dip.
                 // Keep the result within 2% of the measured joint mean.
@@ -70,8 +67,7 @@ static inline int nps5_fr_track(Nps5FrTracker *tracker, uint64_t now, uint64_t d
                 want = rate;
                 // Only probe the observed ASTRO ceiling on a continuing ramp.
                 // Bound the speculation inside the deadband. No timed rollback.
-                if (probe && h->climbing && rate >= 1.12 * cur && rate <= 1.16 * cur)
-                    want *= 1.02;
+                if (probe && h->climbing && rate >= 1.12 * cur && rate <= 1.16 * cur) want *= 1.02;
             }
         }
     }
@@ -100,8 +96,7 @@ static inline int nps5_fr_track(Nps5FrTracker *tracker, uint64_t now, uint64_t d
             if (++h->votes >= need) {
                 // Reject a stale average. Leave one percentage point of
                 // small errors uncorrected to damp reversals at the band.
-                if (want == cur && fabs(mean - rate) < 0.035 * rate)
-                    want = large ? mean : mean - side * 0.01 * cur;
+                if (want == cur && fabs(mean - rate) < 0.035 * rate) want = large ? mean : mean - side * 0.01 * cur;
                 h->votes = 0;
                 h->evidence = (Nps5FrSample){0};
             }
@@ -120,7 +115,8 @@ static inline int nps5_fr_track(Nps5FrTracker *tracker, uint64_t now, uint64_t d
         tracker->limited++;
         return NPS5_FR_HOLD;
     }
-    for (int i = 5; i > 0; --i) writes[i] = writes[i - 1];
+    for (int i = 5; i > 0; --i)
+        writes[i] = writes[i - 1];
     writes[0] = now;
     *h = (Nps5FrEvidence){0};
     h->climbing = want > 1.10 * cur;

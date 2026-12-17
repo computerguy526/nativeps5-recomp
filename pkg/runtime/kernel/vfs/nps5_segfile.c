@@ -567,7 +567,8 @@ int nps5_segfile_dirent(int dirfd, const char *name, unsigned char dtype, char *
             if (got > 0) {
                 head[got] = 0;
                 // a stub with its own image ("pkg" key) needs only the helper
-                if (strstr(head, "\"nps5pkgref/1\"") && !(nps5_pkgref_helper_set() && strstr(head, "\"pkg\""))) return 0;
+                if (strstr(head, "\"nps5pkgref/1\"") && !(nps5_pkgref_helper_set() && strstr(head, "\"pkg\"")))
+                    return 0;
             }
         }
     }

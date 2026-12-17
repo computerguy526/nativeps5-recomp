@@ -22,23 +22,24 @@
 // Some macOS launches already have mappings in the fixed identity window. Check this
 // process, before any guest reservation, independently of the runtime under test.
 static void skip_if_identity_occupied(void) {
-  mach_vm_address_t a = NPS5_IDENTITY_LO;
-  mach_vm_size_t size = 0;
-  natural_t depth = 0;
-  vm_region_submap_info_data_64_t info;
-  mach_msg_type_number_t count = VM_REGION_SUBMAP_INFO_COUNT_64;
-  kern_return_t kr = mach_vm_region_recurse(mach_task_self(), &a, &size, &depth,
-                                            (vm_region_recurse_info_t)&info, &count);
-  if (kr == KERN_INVALID_ADDRESS) return; // no region at or above the window
-  if (kr != KERN_SUCCESS) {
-    fprintf(stderr, "mach_vm_region_recurse failed: %d\n", kr);
-    exit(1);
-  }
-  if (a < NPS5_IDENTITY_HI && a + size > NPS5_IDENTITY_LO) {
-    fprintf(stderr, "SKIP: fixed identity arena 0x%llx-0x%llx overlaps existing host mapping 0x%llx-0x%llx (tag %u)\n",
+    mach_vm_address_t a = NPS5_IDENTITY_LO;
+    mach_vm_size_t size = 0;
+    natural_t depth = 0;
+    vm_region_submap_info_data_64_t info;
+    mach_msg_type_number_t count = VM_REGION_SUBMAP_INFO_COUNT_64;
+    kern_return_t kr =
+        mach_vm_region_recurse(mach_task_self(), &a, &size, &depth, (vm_region_recurse_info_t)&info, &count);
+    if (kr == KERN_INVALID_ADDRESS) return; // no region at or above the window
+    if (kr != KERN_SUCCESS) {
+        fprintf(stderr, "mach_vm_region_recurse failed: %d\n", kr);
+        exit(1);
+    }
+    if (a < NPS5_IDENTITY_HI && a + size > NPS5_IDENTITY_LO) {
+        fprintf(
+            stderr, "SKIP: fixed identity arena 0x%llx-0x%llx overlaps existing host mapping 0x%llx-0x%llx (tag %u)\n",
             NPS5_IDENTITY_LO, NPS5_IDENTITY_HI, (unsigned long long)a, (unsigned long long)(a + size), info.user_tag);
-    exit(77);
-  }
+        exit(77);
+    }
 }
 #endif
 
@@ -71,29 +72,29 @@ static sigjmp_buf g_jmp;
 static volatile uint64_t g_fault_addr;
 static volatile sig_atomic_t g_probing; // set only inside faults(): g_jmp is valid then and nowhere else
 static void on_fault(int sig, siginfo_t *si, void *uc) {
-  (void)uc;
-  g_fault_addr = (uint64_t)(uintptr_t)si->si_addr;
-  if (g_probing) siglongjmp(g_jmp, 1);
-  // A fault outside a probe is a test failure. Jumping to a stale g_jmp (a returned faults() frame) re-ran the
-  // code after the last probe forever at 100 % CPU (orphaned arena-identity, 12-14). Die loudly instead.
-  static const char msg[] = "arena test: unexpected fault outside a probe\n";
-  write(2, msg, sizeof msg - 1);
-  signal(sig, SIG_DFL);
-  raise(sig);
-  _exit(70);
+    (void)uc;
+    g_fault_addr = (uint64_t)(uintptr_t)si->si_addr;
+    if (g_probing) siglongjmp(g_jmp, 1);
+    // A fault outside a probe is a test failure. Jumping to a stale g_jmp (a returned faults() frame) re-ran the
+    // code after the last probe forever at 100 % CPU (orphaned arena-identity, 12-14). Die loudly instead.
+    static const char msg[] = "arena test: unexpected fault outside a probe\n";
+    write(2, msg, sizeof msg - 1);
+    signal(sig, SIG_DFL);
+    raise(sig);
+    _exit(70);
 }
 
 // Returns 1 if reading *p faults.
 static int faults(const volatile uint8_t *p) {
-  if (sigsetjmp(g_jmp, 1)) {
+    if (sigsetjmp(g_jmp, 1)) {
+        g_probing = 0;
+        return 1;
+    }
+    g_probing = 1;
+    volatile uint8_t v = *p;
+    (void)v;
     g_probing = 0;
-    return 1;
-  }
-  g_probing = 1;
-  volatile uint8_t v = *p;
-  (void)v;
-  g_probing = 0;
-  return 0;
+    return 0;
 }
 
 static uint8_t *host_of(uint64_t guest) { return (uint8_t *)((uintptr_t)g_nps5_arena.bias + guest); }
@@ -123,21 +124,21 @@ static const Nps5MemConfig wrong_mode = {
 #endif
 
 int main(void) {
-  // Self-bound (rc-review 12-15): the Go test kills this binary after 60 s, but only while `go test` lives. If the
-  // parent is killed first, SIGALRM (default action: terminate) still ends an orphan instead of a 100 % CPU spin.
-  alarm(120);
-  char err[2048];
-  struct sigaction sa = {0};
-  sa.sa_flags = SA_SIGINFO;
-  sa.sa_sigaction = on_fault;
-  sigaction(SIGSEGV, &sa, NULL);
-  sigaction(SIGBUS, &sa, NULL);
+    // Self-bound (rc-review 12-15): the Go test kills this binary after 60 s, but only while `go test` lives. If the
+    // parent is killed first, SIGALRM (default action: terminate) still ends an orphan instead of a 100 % CPU spin.
+    alarm(120);
+    char err[2048];
+    struct sigaction sa = {0};
+    sa.sa_flags = SA_SIGINFO;
+    sa.sa_sigaction = on_fault;
+    sigaction(SIGSEGV, &sa, NULL);
+    sigaction(SIGBUS, &sa, NULL);
 
-  // A config for the other mode than this binary was compiled for is refused.
-  CHECK(nps5_mem_reserve(&wrong_mode, 0, err, sizeof(err)) != 0 && strstr(err, "identity"), "mode mismatch: %s", err);
-  Nps5MemConfig bad_abi = cfg;
-  bad_abi.abi = NPS5_MEM_ABI + 1;
-  CHECK(nps5_mem_reserve(&bad_abi, 0, err, sizeof(err)) != 0 && strstr(err, "ABI"), "abi mismatch: %s", err);
+    // A config for the other mode than this binary was compiled for is refused.
+    CHECK(nps5_mem_reserve(&wrong_mode, 0, err, sizeof(err)) != 0 && strstr(err, "identity"), "mode mismatch: %s", err);
+    Nps5MemConfig bad_abi = cfg;
+    bad_abi.abi = NPS5_MEM_ABI + 1;
+    CHECK(nps5_mem_reserve(&bad_abi, 0, err, sizeof(err)) != 0 && strstr(err, "ABI"), "abi mismatch: %s", err);
 
 #if NPS5_ADDR_MODE_IDENTITY
   // Something already lives inside the identity arena: the reservation must fail, say what is
@@ -145,9 +146,9 @@ int main(void) {
   const uint64_t blocker = 0x8000000000ULL;
   if (g_fail) return 1;
   if (block_at(blocker) != 0) {
-    skip_if_identity_occupied();
-    fprintf(stderr, "cannot place the blocker page\n");
-    return 1;
+      skip_if_identity_occupied();
+      fprintf(stderr, "cannot place the blocker page\n");
+      return 1;
   }
   *(volatile uint64_t *)blocker = 0x1234567890abcdefULL;
   CHECK(nps5_mem_reserve(&cfg, 0, err, sizeof(err)) != 0, "reservation over an occupied range succeeded");

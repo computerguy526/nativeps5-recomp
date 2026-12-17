@@ -36,23 +36,23 @@ static uint64_t g_isem_spin_ns;
 static nps5_usem_stats g_isem_ust;
 static pthread_once_t g_isem_once = PTHREAD_ONCE_INIT;
 static void isem_cfg_init(void) {
-  const char *e = getenv("NPS5_SEM_SPIN_US");
-  g_isem_spin_ns = e && atoi(e) > 0 ? (uint64_t)atoi(e) * 1000ull : 0;
-  e = getenv("NPS5_SYNC_USEM");
-  g_isem_usem = e && atoi(e) > 0;
-  if (g_isem_usem || g_isem_spin_ns)
-    fprintf(stderr, "[sema] guest semaphores: %s, spin before sleep %llu us (NPS5_SYNC_USEM, NPS5_SEM_SPIN_US)\n",
-            g_isem_usem ? "wait-on-address" : "mutex + cond", (unsigned long long)(g_isem_spin_ns / 1000));
+    const char *e = getenv("NPS5_SEM_SPIN_US");
+    g_isem_spin_ns = e && atoi(e) > 0 ? (uint64_t)atoi(e) * 1000ull : 0;
+    e = getenv("NPS5_SYNC_USEM");
+    g_isem_usem = e && atoi(e) > 0;
+    if (g_isem_usem || g_isem_spin_ns)
+        fprintf(stderr, "[sema] guest semaphores: %s, spin before sleep %llu us (NPS5_SYNC_USEM, NPS5_SEM_SPIN_US)\n",
+                g_isem_usem ? "wait-on-address" : "mutex + cond", (unsigned long long)(g_isem_spin_ns / 1000));
 }
 static inline void isem_cfg(void) {
-  if (__builtin_expect(g_isem_usem < 0, 0)) pthread_once(&g_isem_once, isem_cfg_init);
+    if (__builtin_expect(g_isem_usem < 0, 0)) pthread_once(&g_isem_once, isem_cfg_init);
 }
 // For tests: re-read the environment. Only while no semaphore is in use.
 void ps4_isem_reload_config(void) { isem_cfg_init(); }
 void ps4_isem_usem_stats(uint64_t out[3]) {
-  out[0] = atomic_load(&g_isem_ust.sleeps);
-  out[1] = atomic_load(&g_isem_ust.wakes_sent);
-  out[2] = atomic_load(&g_isem_ust.spins_won);
+    out[0] = atomic_load(&g_isem_ust.sleeps);
+    out[1] = atomic_load(&g_isem_ust.wakes_sent);
+    out[2] = atomic_load(&g_isem_ust.spins_won);
 }
 
 enum { ISEM_OK = 0, ISEM_TIMEOUT = 1, ISEM_DEAD = 2 };
@@ -60,118 +60,120 @@ enum { ISEM_OK = 0, ISEM_TIMEOUT = 1, ISEM_DEAD = 2 };
 // NPS5_THREAD_PRIO: a priority another thread gave this one is applied by the thread itself, here (the hook is set by
 // ps4_threading.c only when the switch is on).
 static inline void sem_prio_poll(void) {
-  if (__builtin_expect(g_nps5_wait_poll != NULL, 0)) g_nps5_wait_poll();
+    if (__builtin_expect(g_nps5_wait_poll != NULL, 0)) g_nps5_wait_poll();
 }
 
 static void isem_setup(RecompInternalSem *s, unsigned value) {
-  isem_cfg();
-  s->magic = SEM_MAGIC;
-  s->value = (int)value;
-  s->nwait = 0;
-  nps5_usem_init(&s->u, value);
-  pthread_mutex_init(&s->mutex, NULL);
-  pthread_cond_init(&s->cond, NULL);
+    isem_cfg();
+    s->magic = SEM_MAGIC;
+    s->value = (int)value;
+    s->nwait = 0;
+    nps5_usem_init(&s->u, value);
+    pthread_mutex_init(&s->mutex, NULL);
+    pthread_cond_init(&s->cond, NULL);
 }
 
 // Wakes every waiter with ISEM_DEAD; the slot can be reused once they are gone.
 static void isem_kill(RecompInternalSem *s) {
-  // A destroy with threads still waiting: they are woken and return an error, and the host objects (and the slot) are
-  // released only after the last of them has left the wait. Destroying a mutex or cond under a sleeper is undefined.
-  if (g_isem_usem) {
-    s->magic = 0;
-    nps5_usem_destroy(&s->u);
-    while (atomic_load(&s->u.waiters) != 0) sched_yield();
-  } else {
-    pthread_mutex_lock(&s->mutex);
-    s->magic = 0;
-    pthread_cond_broadcast(&s->cond);
-    while (s->nwait > 0) pthread_cond_wait(&s->cond, &s->mutex);
-    pthread_mutex_unlock(&s->mutex);
-  }
-  pthread_mutex_destroy(&s->mutex);
-  pthread_cond_destroy(&s->cond);
+    // A destroy with threads still waiting: they are woken and return an error, and the host objects (and the slot) are
+    // released only after the last of them has left the wait. Destroying a mutex or cond under a sleeper is undefined.
+    if (g_isem_usem) {
+        s->magic = 0;
+        nps5_usem_destroy(&s->u);
+        while (atomic_load(&s->u.waiters) != 0)
+            sched_yield();
+    } else {
+        pthread_mutex_lock(&s->mutex);
+        s->magic = 0;
+        pthread_cond_broadcast(&s->cond);
+        while (s->nwait > 0)
+            pthread_cond_wait(&s->cond, &s->mutex);
+        pthread_mutex_unlock(&s->mutex);
+    }
+    pthread_mutex_destroy(&s->mutex);
+    pthread_cond_destroy(&s->cond);
 }
 
 static int isem_value(RecompInternalSem *s) {
-  if (g_isem_usem) return (int)nps5_usem_value(&s->u);
-  pthread_mutex_lock(&s->mutex);
-  int v = s->value;
-  pthread_mutex_unlock(&s->mutex);
-  return v;
+    if (g_isem_usem) return (int)nps5_usem_value(&s->u);
+    pthread_mutex_lock(&s->mutex);
+    int v = s->value;
+    pthread_mutex_unlock(&s->mutex);
+    return v;
 }
 
 static int isem_try(RecompInternalSem *s) { // 1 = took a unit
-  if (g_isem_usem) return nps5_usem_try(&s->u) > 0;
-  int ok = 0;
-  pthread_mutex_lock(&s->mutex);
-  if (s->value > 0) {
-    s->value--;
-    ok = 1;
-  }
-  pthread_mutex_unlock(&s->mutex);
-  return ok;
+    if (g_isem_usem) return nps5_usem_try(&s->u) > 0;
+    int ok = 0;
+    pthread_mutex_lock(&s->mutex);
+    if (s->value > 0) {
+        s->value--;
+        ok = 1;
+    }
+    pthread_mutex_unlock(&s->mutex);
+    return ok;
 }
 
 static void isem_post(RecompInternalSem *s) {
-  if (g_isem_usem) {
-    nps5_usem_post(&s->u, &g_isem_ust);
-    return;
-  }
-  pthread_mutex_lock(&s->mutex);
-  __atomic_store_n(&s->value, s->value + 1, __ATOMIC_RELAXED);
-  pthread_cond_signal(&s->cond);
-  pthread_mutex_unlock(&s->mutex);
+    if (g_isem_usem) {
+        nps5_usem_post(&s->u, &g_isem_ust);
+        return;
+    }
+    pthread_mutex_lock(&s->mutex);
+    __atomic_store_n(&s->value, s->value + 1, __ATOMIC_RELAXED);
+    pthread_cond_signal(&s->cond);
+    pthread_mutex_unlock(&s->mutex);
 }
 
 // timeout_ns: UINT64_MAX = no limit. A unit that is there is taken before the timeout is looked at; a post that races
 // the timeout wins. *slept: the thread had to sleep.
 static int isem_wait(RecompInternalSem *s, uint64_t timeout_ns, int *slept) {
-  sem_prio_poll();
-  if (g_isem_usem) {
-    int r = nps5_usem_wait(&s->u, timeout_ns, g_isem_spin_ns, &g_isem_ust, slept);
-    return r == NPS5_USEM_OK ? ISEM_OK : r == NPS5_USEM_TIMEOUT ? ISEM_TIMEOUT : ISEM_DEAD;
-  }
-  if (g_isem_spin_ns && __atomic_load_n(&s->value, __ATOMIC_RELAXED) <= 0 && timeout_ns) {
-    const uint64_t t0 = nps5_usem_now(), lim = g_isem_spin_ns < timeout_ns ? g_isem_spin_ns : timeout_ns;
-    for (unsigned i = 0;; i++) {
-      nps5_usem_relax();
-      if (__atomic_load_n(&s->value, __ATOMIC_RELAXED) > 0 || s->magic != SEM_MAGIC) break;
-      if ((i & 15u) == 15u && nps5_usem_now() - t0 >= lim) break;
+    sem_prio_poll();
+    if (g_isem_usem) {
+        int r = nps5_usem_wait(&s->u, timeout_ns, g_isem_spin_ns, &g_isem_ust, slept);
+        return r == NPS5_USEM_OK ? ISEM_OK : r == NPS5_USEM_TIMEOUT ? ISEM_TIMEOUT : ISEM_DEAD;
     }
-  }
-  pthread_mutex_lock(&s->mutex);
-  struct timespec deadline = {0, 0};
-  if (timeout_ns != UINT64_MAX && s->value <= 0) {
-    clock_gettime(CLOCK_REALTIME, &deadline);
-    deadline.tv_sec += (time_t)(timeout_ns / 1000000000ull);
-    deadline.tv_nsec += (long)(timeout_ns % 1000000000ull);
-    if (deadline.tv_nsec >= 1000000000L) {
-      deadline.tv_sec += 1;
-      deadline.tv_nsec -= 1000000000L;
+    if (g_isem_spin_ns && __atomic_load_n(&s->value, __ATOMIC_RELAXED) <= 0 && timeout_ns) {
+        const uint64_t t0 = nps5_usem_now(), lim = g_isem_spin_ns < timeout_ns ? g_isem_spin_ns : timeout_ns;
+        for (unsigned i = 0;; i++) {
+            nps5_usem_relax();
+            if (__atomic_load_n(&s->value, __ATOMIC_RELAXED) > 0 || s->magic != SEM_MAGIC) break;
+            if ((i & 15u) == 15u && nps5_usem_now() - t0 >= lim) break;
+        }
     }
-  }
-  s->nwait++;
-  while (s->value <= 0 && s->magic == SEM_MAGIC) {
-    *slept = 1;
-    if (timeout_ns == UINT64_MAX) {
-      pthread_cond_wait(&s->cond, &s->mutex);
-    } else if (timeout_ns == 0 || pthread_cond_timedwait(&s->cond, &s->mutex, &deadline) != 0) {
-      break; // ETIMEDOUT, or an error that would otherwise spin (EINVAL): report a timeout
+    pthread_mutex_lock(&s->mutex);
+    struct timespec deadline = {0, 0};
+    if (timeout_ns != UINT64_MAX && s->value <= 0) {
+        clock_gettime(CLOCK_REALTIME, &deadline);
+        deadline.tv_sec += (time_t)(timeout_ns / 1000000000ull);
+        deadline.tv_nsec += (long)(timeout_ns % 1000000000ull);
+        if (deadline.tv_nsec >= 1000000000L) {
+            deadline.tv_sec += 1;
+            deadline.tv_nsec -= 1000000000L;
+        }
     }
-  }
-  s->nwait--;
-  int r;
-  if (s->magic != SEM_MAGIC) {
-    if (s->nwait == 0) pthread_cond_broadcast(&s->cond); // the destroyer waits for the last waiter
-    r = ISEM_DEAD;
-  } else if (s->value > 0) {
-    __atomic_store_n(&s->value, s->value - 1, __ATOMIC_RELAXED);
-    r = ISEM_OK;
-  } else {
-    r = ISEM_TIMEOUT;
-  }
-  pthread_mutex_unlock(&s->mutex);
-  return r;
+    s->nwait++;
+    while (s->value <= 0 && s->magic == SEM_MAGIC) {
+        *slept = 1;
+        if (timeout_ns == UINT64_MAX) {
+            pthread_cond_wait(&s->cond, &s->mutex);
+        } else if (timeout_ns == 0 || pthread_cond_timedwait(&s->cond, &s->mutex, &deadline) != 0) {
+            break; // ETIMEDOUT, or an error that would otherwise spin (EINVAL): report a timeout
+        }
+    }
+    s->nwait--;
+    int r;
+    if (s->magic != SEM_MAGIC) {
+        if (s->nwait == 0) pthread_cond_broadcast(&s->cond); // the destroyer waits for the last waiter
+        r = ISEM_DEAD;
+    } else if (s->value > 0) {
+        __atomic_store_n(&s->value, s->value - 1, __ATOMIC_RELAXED);
+        r = ISEM_OK;
+    } else {
+        r = ISEM_TIMEOUT;
+    }
+    pthread_mutex_unlock(&s->mutex);
+    return r;
 }
 
 static int alloc_sem_slot(void) {
@@ -199,38 +201,38 @@ static RecompInternalSem *get_sem(uint32_t id) {
 }
 
 static void free_sem_slot(RecompInternalSem *s) {
-  pthread_mutex_lock(&g_sem_table_lock);
-  s->in_use = 0;
-  pthread_mutex_unlock(&g_sem_table_lock);
+    pthread_mutex_lock(&g_sem_table_lock);
+    s->in_use = 0;
+    pthread_mutex_unlock(&g_sem_table_lock);
 }
 
 // Host-side entry points (tests; the shims below are thin wrappers). Slot ids as stored in the guest sem_t.
 int ps4_isem_create(unsigned value) {
-  int slot = alloc_sem_slot();
-  if (slot > 0) isem_setup(&g_sem_table[slot], value);
-  return slot;
+    int slot = alloc_sem_slot();
+    if (slot > 0) isem_setup(&g_sem_table[slot], value);
+    return slot;
 }
 int ps4_isem_destroy(int id) {
-  RecompInternalSem *s = get_sem((uint32_t)id);
-  if (!s) return -1;
-  isem_kill(s);
-  free_sem_slot(s);
-  return 0;
+    RecompInternalSem *s = get_sem((uint32_t)id);
+    if (!s) return -1;
+    isem_kill(s);
+    free_sem_slot(s);
+    return 0;
 }
 int ps4_isem_wait(int id, uint64_t timeout_ns) {
-  RecompInternalSem *s = get_sem((uint32_t)id);
-  int slept = 0;
-  return s ? isem_wait(s, timeout_ns, &slept) : -1;
+    RecompInternalSem *s = get_sem((uint32_t)id);
+    int slept = 0;
+    return s ? isem_wait(s, timeout_ns, &slept) : -1;
 }
 int ps4_isem_post(int id) {
-  RecompInternalSem *s = get_sem((uint32_t)id);
-  if (!s) return -1;
-  isem_post(s);
-  return 0;
+    RecompInternalSem *s = get_sem((uint32_t)id);
+    if (!s) return -1;
+    isem_post(s);
+    return 0;
 }
 int ps4_isem_getvalue(int id) {
-  RecompInternalSem *s = get_sem((uint32_t)id);
-  return s ? isem_value(s) : -1;
+    RecompInternalSem *s = get_sem((uint32_t)id);
+    return s ? isem_value(s) : -1;
 }
 
 // sem_init(sem_t *sem, int pshared, unsigned int value)
@@ -307,9 +309,9 @@ void shim_sem_wait(GuestContext *ctx) {
   int r = isem_wait(s, UINT64_MAX, &slept);
   NPS5_SS_END(ss, NPS5_SS_SEM_WAIT, slept);
   if (r != ISEM_OK) { // destroyed while waiting
-    set_guest_errno(ctx, EINVAL);
-    ctx->rax = (uint64_t)-1;
-    SHIM_RETURN();
+      set_guest_errno(ctx, EINVAL);
+      ctx->rax = (uint64_t)-1;
+      SHIM_RETURN();
   }
 
   ctx->rax = 0;
@@ -340,8 +342,8 @@ void shim_sem_timedwait(GuestContext *ctx) {
   }
 
   if (isem_try(s)) {
-    ctx->rax = 0;
-    SHIM_RETURN();
+      ctx->rax = 0;
+      SHIM_RETURN();
   }
 
   uint64_t timeout_ns = UINT64_MAX;
@@ -349,15 +351,15 @@ void shim_sem_timedwait(GuestContext *ctx) {
     const int64_t *ts = (const int64_t *)(ctx->mem_base + ts_addr);
     int64_t sec = ts[0], nsec = ts[1];
     if (nsec < 0 || nsec >= 1000000000LL) {
-      set_guest_errno(ctx, EINVAL);
-      ctx->rax = (uint64_t)-1;
-      SHIM_RETURN();
+        set_guest_errno(ctx, EINVAL);
+        ctx->rax = (uint64_t)-1;
+        SHIM_RETURN();
     }
     struct timespec now;
     clock_gettime(CLOCK_REALTIME, &now);
     if (sec < (int64_t)now.tv_sec + 30LL * 365 * 86400) {
-      const int64_t d = (sec - (int64_t)now.tv_sec) * 1000000000LL + (nsec - (int64_t)now.tv_nsec);
-      timeout_ns = d > 0 ? (uint64_t)d : 0;
+        const int64_t d = (sec - (int64_t)now.tv_sec) * 1000000000LL + (nsec - (int64_t)now.tv_nsec);
+        timeout_ns = d > 0 ? (uint64_t)d : 0;
     }
   }
 
@@ -366,8 +368,8 @@ void shim_sem_timedwait(GuestContext *ctx) {
   int r = isem_wait(s, timeout_ns, &slept);
   NPS5_SS_END(ss, NPS5_SS_SEM_WAIT, slept);
   if (r == ISEM_OK) {
-    ctx->rax = 0;
-    SHIM_RETURN();
+      ctx->rax = 0;
+      SHIM_RETURN();
   }
   set_guest_errno(ctx, r == ISEM_DEAD ? EINVAL : ETIMEDOUT);
   ctx->rax = (uint64_t)-1;
@@ -392,10 +394,10 @@ void shim_sem_trywait(GuestContext *ctx) {
   }
 
   if (isem_try(s)) {
-    ctx->rax = 0;
+      ctx->rax = 0;
   } else {
-    set_guest_errno(ctx, EAGAIN);
-    ctx->rax = (uint64_t)-1;
+      set_guest_errno(ctx, EAGAIN);
+      ctx->rax = (uint64_t)-1;
   }
   SHIM_RETURN();
 }
@@ -632,17 +634,18 @@ static pthread_once_t g_ksem_once = PTHREAD_ONCE_INIT;
 static _Atomic uint64_t g_ksem_next_report;
 static void ksem_report(void);
 static void ksem_cfg_init(void) {
-  const char *e = getenv("NPS5_SEMA_WAKE");
-  g_ksem_targeted = e && atoi(e) > 0;
-  e = getenv("NPS5_SEMA_STATS");
-  g_ksem_stats = e && atoi(e) > 0;
-  if (g_ksem_stats) {
-    fprintf(stderr, "[sema] stats on; kernel semaphore wake = %s (NPS5_SEMA_WAKE)\n", g_ksem_targeted ? "targeted" : "broadcast");
-    atexit(ksem_report);
-  }
+    const char *e = getenv("NPS5_SEMA_WAKE");
+    g_ksem_targeted = e && atoi(e) > 0;
+    e = getenv("NPS5_SEMA_STATS");
+    g_ksem_stats = e && atoi(e) > 0;
+    if (g_ksem_stats) {
+        fprintf(stderr, "[sema] stats on; kernel semaphore wake = %s (NPS5_SEMA_WAKE)\n",
+                g_ksem_targeted ? "targeted" : "broadcast");
+        atexit(ksem_report);
+    }
 }
 static inline void ksem_cfg(void) {
-  if (__builtin_expect(g_ksem_stats < 0, 0)) pthread_once(&g_ksem_once, ksem_cfg_init);
+    if (__builtin_expect(g_ksem_stats < 0, 0)) pthread_once(&g_ksem_once, ksem_cfg_init);
 }
 // For tests: re-read the environment (the switches are otherwise read once).
 void ps4_ksem_reload_config(void) { ksem_cfg_init(); }
@@ -672,42 +675,49 @@ static RecompKernelSema *get_ksem(OrbisKernelSema id) {
 }
 
 static void ksem_report(void) {
-  int idx[8] = {0};
-  uint64_t best[8] = {0};
-  for (int i = 1; i < MAX_KSEMS; i++) {
-    RecompKernelSema *s = &g_ksem_table[i];
-    if (!s->in_use || !s->st_wakes) continue;
-    uint64_t w = s->st_wakes;
-    for (int k = 0; k < 8; k++)
-      if (w > best[k]) {
-        for (int j = 7; j > k; j--) { best[j] = best[j - 1]; idx[j] = idx[j - 1]; }
-        best[k] = w; idx[k] = i;
-        break;
-      }
-  }
-  for (int k = 0; k < 8 && best[k]; k++) {
-    RecompKernelSema *s = &g_ksem_table[idx[k]];
-    fprintf(stderr, "[sema] id=%d name=%s signals=%llu sleeps=%llu wakes=%llu futile=%llu max_waiters=%d\n", idx[k], s->name,
-            (unsigned long long)s->st_signals, (unsigned long long)s->st_sleeps, (unsigned long long)s->st_wakes,
-            (unsigned long long)s->st_futile, s->st_max_waiters);
-  }
+    int idx[8] = {0};
+    uint64_t best[8] = {0};
+    for (int i = 1; i < MAX_KSEMS; i++) {
+        RecompKernelSema *s = &g_ksem_table[i];
+        if (!s->in_use || !s->st_wakes) continue;
+        uint64_t w = s->st_wakes;
+        for (int k = 0; k < 8; k++)
+            if (w > best[k]) {
+                for (int j = 7; j > k; j--) {
+                    best[j] = best[j - 1];
+                    idx[j] = idx[j - 1];
+                }
+                best[k] = w;
+                idx[k] = i;
+                break;
+            }
+    }
+    for (int k = 0; k < 8 && best[k]; k++) {
+        RecompKernelSema *s = &g_ksem_table[idx[k]];
+        fprintf(stderr, "[sema] id=%d name=%s signals=%llu sleeps=%llu wakes=%llu futile=%llu max_waiters=%d\n", idx[k],
+                s->name, (unsigned long long)s->st_signals, (unsigned long long)s->st_sleeps,
+                (unsigned long long)s->st_wakes, (unsigned long long)s->st_futile, s->st_max_waiters);
+    }
 }
 // NPS5_SEMA_STATS counters of one kernel semaphore (tests): signals, sleeps, wakes, futile. Returns 0, or -1 if unknown.
 int ps4_ksem_stats(OrbisKernelSema sem, uint64_t out[4]) {
-  RecompKernelSema *s = get_ksem(sem);
-  if (!s) return -1;
-  pthread_mutex_lock(&s->mutex);
-  out[0] = s->st_signals; out[1] = s->st_sleeps; out[2] = s->st_wakes; out[3] = s->st_futile;
-  pthread_mutex_unlock(&s->mutex);
-  return 0;
+    RecompKernelSema *s = get_ksem(sem);
+    if (!s) return -1;
+    pthread_mutex_lock(&s->mutex);
+    out[0] = s->st_signals;
+    out[1] = s->st_sleeps;
+    out[2] = s->st_wakes;
+    out[3] = s->st_futile;
+    pthread_mutex_unlock(&s->mutex);
+    return 0;
 }
 static void ksem_maybe_report(void) {
-  struct timespec now;
-  clock_gettime(CLOCK_MONOTONIC, &now);
-  uint64_t t = (uint64_t)now.tv_sec, nx = atomic_load_explicit(&g_ksem_next_report, memory_order_relaxed);
-  if (t >= nx && atomic_compare_exchange_strong(&g_ksem_next_report, &nx, t + 10)) {
-    if (nx) ksem_report();
-  }
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    uint64_t t = (uint64_t)now.tv_sec, nx = atomic_load_explicit(&g_ksem_next_report, memory_order_relaxed);
+    if (t >= nx && atomic_compare_exchange_strong(&g_ksem_next_report, &nx, t + 10)) {
+        if (nx) ksem_report();
+    }
 }
 
 int sceKernelCreateSema(OrbisKernelSema *sem, const char *pName, uint32_t attr, int32_t initCount, int32_t maxCount, const void *pOptParam) {
@@ -747,7 +757,8 @@ int sceKernelDeleteSema(OrbisKernelSema sem) {
   pthread_mutex_lock(&s->mutex);
   s->magic = 0;
   pthread_cond_broadcast(&s->cond);
-  while (s->num_waiters > 0) pthread_cond_wait(&s->cond, &s->mutex);
+  while (s->num_waiters > 0)
+      pthread_cond_wait(&s->cond, &s->mutex);
   pthread_mutex_unlock(&s->mutex);
 
   pthread_mutex_lock(&g_ksem_table_lock);
@@ -773,9 +784,10 @@ int sceKernelSignalSema(OrbisKernelSema sem, int32_t signalCount) {
   if (g_ksem_stats) s->st_signals++;
   const int n = ps4_ksem_wake_count(g_ksem_targeted, s->num_waiters, s->big_waiters, signalCount);
   if (n < 0) {
-    pthread_cond_broadcast(&s->cond);
+      pthread_cond_broadcast(&s->cond);
   } else {
-    for (int i = 0; i < n; i++) pthread_cond_signal(&s->cond);
+      for (int i = 0; i < n; i++)
+          pthread_cond_signal(&s->cond);
   }
   pthread_mutex_unlock(&s->mutex);
   if (g_ksem_stats) ksem_maybe_report();
@@ -825,8 +837,8 @@ int sceKernelWaitSema(OrbisKernelSema sem, int32_t needCount, uint32_t *pTimeout
   s->num_waiters++;
   if (needCount > 1) s->big_waiters++;
   if (stats) {
-    s->st_sleeps++;
-    if (s->num_waiters > s->st_max_waiters) s->st_max_waiters = s->num_waiters;
+      s->st_sleeps++;
+      if (s->num_waiters > s->st_max_waiters) s->st_max_waiters = s->num_waiters;
   }
   int timed_out = 0;
   while (s->magic == KSEM_MAGIC && s->cancel_gen == my_cancel_gen && s->current_count < needCount) {
@@ -840,8 +852,8 @@ int sceKernelWaitSema(OrbisKernelSema sem, int32_t needCount, uint32_t *pTimeout
       pthread_cond_wait(&s->cond, &s->mutex);
     }
     if (stats) {
-      s->st_wakes++;
-      if (s->magic == KSEM_MAGIC && s->cancel_gen == my_cancel_gen && s->current_count < needCount) s->st_futile++;
+        s->st_wakes++;
+        if (s->magic == KSEM_MAGIC && s->cancel_gen == my_cancel_gen && s->current_count < needCount) s->st_futile++;
     }
   }
 
@@ -852,12 +864,12 @@ int sceKernelWaitSema(OrbisKernelSema sem, int32_t needCount, uint32_t *pTimeout
   // path keeps the old order).
   if (timed_out && g_ksem_targeted && s->magic == KSEM_MAGIC && s->cancel_gen == my_cancel_gen &&
       s->current_count >= needCount)
-    timed_out = 0;
+      timed_out = 0;
 
   if (s->magic != KSEM_MAGIC) {
-    if (s->num_waiters == 0) pthread_cond_broadcast(&s->cond); // sceKernelDeleteSema waits for the last waiter
-    pthread_mutex_unlock(&s->mutex);
-    return 0x80020003; // ORBIS_KERNEL_ERROR_ESRCH
+      if (s->num_waiters == 0) pthread_cond_broadcast(&s->cond); // sceKernelDeleteSema waits for the last waiter
+      pthread_mutex_unlock(&s->mutex);
+      return 0x80020003; // ORBIS_KERNEL_ERROR_ESRCH
   }
 
   if (s->cancel_gen != my_cancel_gen) {

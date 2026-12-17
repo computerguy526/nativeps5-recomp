@@ -26,7 +26,8 @@ static inline bool ps4_aio_order_enabled(void) {
 }
 
 // res: the guest result struct (returnValue at +0, state at +8). `ordered` selects the order; tests pass it directly.
-static inline void ps4_aio_publish_result(int64_t *returnValue, uint32_t *state, uint32_t st, int64_t rv, bool ordered) {
+static inline void ps4_aio_publish_result(int64_t *returnValue, uint32_t *state, uint32_t st, int64_t rv,
+                                          bool ordered) {
     if (ordered) {
         __atomic_store_n(returnValue, rv, __ATOMIC_RELAXED);
         __atomic_store_n(state, st, __ATOMIC_RELEASE);

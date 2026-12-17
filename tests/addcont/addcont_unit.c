@@ -262,8 +262,8 @@ static void test_extra(void) {
     Nps5Addcont a[8];
     int added = -1, skipped = -1;
     memset(a, 0, sizeof a);
-    int n = nps5_addcont_merge_extra(a, 0, 8, "TESTLABEL0000001, TESTLABEL0000002,,TESTLABEL0000001,bad!", "XX0000-PPSA00001_00-BASE000000000000",
-                                     &added, &skipped);
+    int n = nps5_addcont_merge_extra(a, 0, 8, "TESTLABEL0000001, TESTLABEL0000002,,TESTLABEL0000001,bad!",
+                                     "XX0000-PPSA00001_00-BASE000000000000", &added, &skipped);
     CHECK(n == 2 && added == 2 && skipped == 2); // the repeat and the invalid label are skipped
     CHECK(!strcmp(a[0].label, "TESTLABEL0000001") && !strcmp(a[0].content_id, "XX0000-PPSA00001_00-TESTLABEL0000001"));
     CHECK(a[0].package_type == 3 && a[0].download_status == 4);
@@ -278,11 +278,14 @@ static void test_extra(void) {
 
     // process set: manifest + extra (merged, deduped, content id from the manifest's first row), logged as TEST
     nps5_addcont_reset_for_test();
-    setenv("NPS5_ADDCONT_MANIFEST", write_manifest("x.tsv", "# nps5addcont/1\nREALLABEL0000001\tUP0000-PPSA00009_00-REALLABEL0000001\t3\t4\n"), 1);
+    setenv("NPS5_ADDCONT_MANIFEST",
+           write_manifest("x.tsv", "# nps5addcont/1\nREALLABEL0000001\tUP0000-PPSA00009_00-REALLABEL0000001\t3\t4\n"),
+           1);
     setenv("NPS5_ADDCONT_EXTRA", "REALLABEL0000001,TESTLABEL0000009", 1);
     CHECK(nps5_addcont_count() == 2);
     const Nps5Addcont *x = nps5_addcont_find("TESTLABEL0000009", 17);
-    CHECK(x && !strcmp(x->content_id, "UP0000-PPSA00009_00-TESTLABEL0000009") && x->package_type == 3 && x->download_status == 4);
+    CHECK(x && !strcmp(x->content_id, "UP0000-PPSA00009_00-TESTLABEL0000009") && x->package_type == 3 &&
+          x->download_status == 4);
     CHECK(nps5_addcont_find("REALLABEL0000001", 17) != NULL);
     // no manifest at all (off) + extra: the extras alone; NPS5_ADDCONT_BASE_ID gives the prefix
     nps5_addcont_reset_for_test();
@@ -351,8 +354,8 @@ static void test_v2_data(void) {
     int bad = -1;
     const char *t = "# nps5addcont/2\nKEYONLY000000001\tUP0000-PPSA00000_00-KEYONLY000000001\t3\t4\t-\n"
                     "STAGE00000000002\tUP0000-PPSA00000_00-STAGE00000000002\t2\t4\t/some/folder\textra\n"
-                    "NOCOLUMN00000003\t-\t3\t4\n"                 // v2 needs the fifth column
-                    "RELATIVE00000004\t-\t2\t4\trelative/path\n";  // only absolute folders
+                    "NOCOLUMN00000003\t-\t3\t4\n" // v2 needs the fifth column
+                    "RELATIVE00000004\t-\t2\t4\trelative/path\n"; // only absolute folders
     CHECK(nps5_addcont_parse(t, a, 8, &bad) == 2 && bad == 2);
     CHECK(a[0].data_dir == NULL && a[1].data_dir && !strcmp(a[1].data_dir, "/some/folder") && a[1].package_type == 2);
     nps5_addcont_free_rows(a, 2);
@@ -367,12 +370,15 @@ static void test_v2_data(void) {
     snprintf(text, sizeof text,
              "# nps5addcont/2\nKEYONLY000000001\tUP0000-PPSA00000_00-KEYONLY000000001\t3\t4\t-\n"
              "STAGE00000000002\tUP0000-PPSA00000_00-STAGE00000000002\t2\t4\t%s\n"
-             "GONE000000000003\tUP0000-PPSA00000_00-GONE000000000003\t2\t4\t%s/missing\n", data, g_dir);
+             "GONE000000000003\tUP0000-PPSA00000_00-GONE000000000003\t2\t4\t%s/missing\n",
+             data, g_dir);
     nps5_addcont_reset_for_test();
     setenv("NPS5_ADDCONT_MANIFEST", write_manifest("v2.tsv", text), 1);
     CHECK(nps5_addcont_count() == 2);
-    CHECK(nps5_addcont_find("STAGE00000000002", 17) && !strcmp(nps5_addcont_find("STAGE00000000002", 17)->data_dir, data));
-    CHECK(nps5_addcont_find("GONE000000000003", 17) == NULL && nps5_addcont_find("KEYONLY000000001", 17)->data_dir == NULL);
+    CHECK(nps5_addcont_find("STAGE00000000002", 17) &&
+          !strcmp(nps5_addcont_find("STAGE00000000002", 17)->data_dir, data));
+    CHECK(nps5_addcont_find("GONE000000000003", 17) == NULL &&
+          nps5_addcont_find("KEYONLY000000001", 17)->data_dir == NULL);
     const uint64_t LIST = 0x1000, HIT = 0x2000;
     regs(0, LIST, 4, HIT);
     CALL(shim_sceNpEntitlementAccessGetAddcontEntitlementInfoList);
@@ -398,25 +404,27 @@ static void test_image_gone(void) {
     CHECK(f != NULL);
     fputs(js, f);
     fclose(f);
-    snprintf(text, sizeof text, "# nps5addcont/2\nIMGSTAGE00000002\tUP0000-PPSA00000_00-IMGSTAGE00000002\t2\t4\t%s\n", data);
+    snprintf(text, sizeof text, "# nps5addcont/2\nIMGSTAGE00000002\tUP0000-PPSA00000_00-IMGSTAGE00000002\t2\t4\t%s\n",
+             data);
     setenv("NPS5_ADDCONT_MANIFEST", write_manifest("img.tsv", text), 1);
     nps5_addcont_reset_for_test();
-    CHECK(nps5_addcont_count() == 0 && nps5_addcont_find("IMGSTAGE00000002", 17) == NULL); // image absent: left out, no hang
+    CHECK(nps5_addcont_count() == 0 &&
+          nps5_addcont_find("IMGSTAGE00000002", 17) == NULL); // image absent: left out, no hang
     f = fopen(img, "w");
     CHECK(f != NULL);
     fputs("x", f);
     fclose(f);
     nps5_addcont_reset_for_test();
-    CHECK(nps5_addcont_count() == 1 && nps5_addcont_find("IMGSTAGE00000002", 17) != NULL);  // plugged in: entitled
+    CHECK(nps5_addcont_count() == 1 && nps5_addcont_find("IMGSTAGE00000002", 17) != NULL); // plugged in: entitled
     unlink(img);
     f = fopen(jp, "w");
-    fputs("{\"image\": \"/caf\\u00e9/x.ffpkg\"}", f);                                   // an escape it cannot decode: not guessed, kept
+    fputs("{\"image\": \"/caf\\u00e9/x.ffpkg\"}", f); // an escape it cannot decode: not guessed, kept
     fclose(f);
     nps5_addcont_reset_for_test();
     CHECK(nps5_addcont_count() == 1);
     unlink(jp);
     nps5_addcont_reset_for_test();
-    CHECK(nps5_addcont_count() == 1);                                                      // no image.json: a folder dump, as before
+    CHECK(nps5_addcont_count() == 1); // no image.json: a folder dump, as before
     printf("addcont: image gone at start ok\n");
 }
 

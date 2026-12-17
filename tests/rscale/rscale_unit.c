@@ -28,9 +28,7 @@ static int run(Nps5Rs *r, double *t, double secs, double ms_high, double ms_low)
 }
 
 // Fixed 20 ms net budget. Replay timestamps in seconds, including the exact dwell and ban boundaries.
-static int sample(Nps5RsBurst *b, double t, double gpu) {
-    return nps5_rs_burst_frame(b, t, gpu, 20, 100);
-}
+static int sample(Nps5RsBurst *b, double t, double gpu) { return nps5_rs_burst_frame(b, t, gpu, 20, 100); }
 
 static void burst_replay(void) {
     Nps5RsBurst b;
@@ -40,7 +38,8 @@ static void burst_replay(void) {
     CHECK(sample(&b, .02, 20) == 0);
     CHECK(sample(&b, .04, 29) == 0);
     CHECK(sample(&b, .06, 21) == 1); // three of four
-    for (int i = 1; i < 250; i++) CHECK(sample(&b, .06 + i * .02, 22) == 1);
+    for (int i = 1; i < 250; i++)
+        CHECK(sample(&b, .06 + i * .02, 22) == 1);
     CHECK(sample(&b, 5.06, 22) == 2);
     CHECK(sample(&b, 6, 15) == 2);
     CHECK(sample(&b, 9, 15) == 2); // dwell blocks return
@@ -85,7 +84,8 @@ static void burst_replay(void) {
         nps5_rs_burst_defaults(&b, "1", ban, 3);
         b.burst_rung = 2;
         CHECK(sample(&b, 0, 10) == 0);
-        for (int i = 1; i < age; i++) CHECK(nps5_rs_burst_frame(&b, i * .02, 10, 20, 1600) == 0);
+        for (int i = 1; i < age; i++)
+            CHECK(nps5_rs_burst_frame(&b, i * .02, 10, 20, 1600) == 0);
         CHECK(nps5_rs_burst_frame(&b, age * .02, 10, 20, 1601) == (age == 10 ? 2 : 0));
     }
 

@@ -607,7 +607,9 @@ static int image_slot(const char *image) {
     return r;
 }
 
-int nps5_pkgref_open(const char *pkg_path, uint64_t want_size) { return nps5_pkgref_open_image(NULL, pkg_path, want_size); }
+int nps5_pkgref_open(const char *pkg_path, uint64_t want_size) {
+    return nps5_pkgref_open_image(NULL, pkg_path, want_size);
+}
 
 int nps5_pkgref_open_image(const char *image, const char *pkg_path, uint64_t want_size) {
     int img = 0; // 0 = NPS5_PKG

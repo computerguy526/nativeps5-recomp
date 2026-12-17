@@ -350,71 +350,80 @@ static int g_tp_mode = -1; // 0 off, 1 log, 2 apply
 static nps5_thrprio_cfg g_tp_cfg = {700, 1, 200, 0, -4, "AudioOut", ""};
 static pthread_once_t g_tp_once = PTHREAD_ONCE_INIT;
 static void thrprio_init(void) {
-  const char *e = getenv("NPS5_THREAD_PRIO");
-  int mode = 0;
-  if (e && e[0]) mode = strcmp(e, "log") == 0 ? 1 : atoi(e) > 0 ? 2 : 0;
-  if (mode) {
-    if ((e = getenv("NPS5_THREAD_PRIO_HI")) && e[0]) g_tp_cfg.hi_gap = atoi(e) > 0 ? atoi(e) : 0;
-    if ((e = getenv("NPS5_THREAD_PRIO_TOP")) && e[0]) g_tp_cfg.top_gap = atoi(e) > 0 ? atoi(e) : 0;
-    if ((e = getenv("NPS5_THREAD_PRIO_LO")) && e[0]) g_tp_cfg.lo_gap = atoi(e) > 0 ? atoi(e) : 0;
-    if ((e = getenv("NPS5_THREAD_PRIO_LO_REL")) && atoi(e) >= 1 && atoi(e) <= 15) g_tp_cfg.lo_rel = -atoi(e);
-    if ((e = getenv("NPS5_THREAD_PRIO_UI"))) strlcpy(g_tp_cfg.ui_names, e, sizeof g_tp_cfg.ui_names);
-    if ((e = getenv("NPS5_THREAD_PRIO_LOW"))) strlcpy(g_tp_cfg.low_names, e, sizeof g_tp_cfg.low_names);
-    fprintf(stderr, "[thrprio] %s: raise at <= %d, lower at >= %d (rel %d), ui names '%s', low names '%s'\n", mode == 2 ? "applied" : "log only",
-            g_tp_cfg.hi_gap ? g_tp_cfg.def_prio - g_tp_cfg.hi_gap : -1, g_tp_cfg.lo_gap ? g_tp_cfg.def_prio + g_tp_cfg.lo_gap : -1, g_tp_cfg.lo_rel,
-            g_tp_cfg.ui_names, g_tp_cfg.low_names);
-  }
-  g_tp_mode = mode;
-  if (mode) g_nps5_wait_poll = nps5_thrprio_poll;
+    const char *e = getenv("NPS5_THREAD_PRIO");
+    int mode = 0;
+    if (e && e[0]) mode = strcmp(e, "log") == 0 ? 1 : atoi(e) > 0 ? 2 : 0;
+    if (mode) {
+        if ((e = getenv("NPS5_THREAD_PRIO_HI")) && e[0]) g_tp_cfg.hi_gap = atoi(e) > 0 ? atoi(e) : 0;
+        if ((e = getenv("NPS5_THREAD_PRIO_TOP")) && e[0]) g_tp_cfg.top_gap = atoi(e) > 0 ? atoi(e) : 0;
+        if ((e = getenv("NPS5_THREAD_PRIO_LO")) && e[0]) g_tp_cfg.lo_gap = atoi(e) > 0 ? atoi(e) : 0;
+        if ((e = getenv("NPS5_THREAD_PRIO_LO_REL")) && atoi(e) >= 1 && atoi(e) <= 15) g_tp_cfg.lo_rel = -atoi(e);
+        if ((e = getenv("NPS5_THREAD_PRIO_UI"))) strlcpy(g_tp_cfg.ui_names, e, sizeof g_tp_cfg.ui_names);
+        if ((e = getenv("NPS5_THREAD_PRIO_LOW"))) strlcpy(g_tp_cfg.low_names, e, sizeof g_tp_cfg.low_names);
+        fprintf(stderr, "[thrprio] %s: raise at <= %d, lower at >= %d (rel %d), ui names '%s', low names '%s'\n",
+                mode == 2 ? "applied" : "log only", g_tp_cfg.hi_gap ? g_tp_cfg.def_prio - g_tp_cfg.hi_gap : -1,
+                g_tp_cfg.lo_gap ? g_tp_cfg.def_prio + g_tp_cfg.lo_gap : -1, g_tp_cfg.lo_rel, g_tp_cfg.ui_names,
+                g_tp_cfg.low_names);
+    }
+    g_tp_mode = mode;
+    if (mode) g_nps5_wait_poll = nps5_thrprio_poll;
 }
 static inline int thrprio_mode(void) {
-  if (__builtin_expect(g_tp_mode < 0, 0)) pthread_once(&g_tp_once, thrprio_init);
-  return g_tp_mode;
+    if (__builtin_expect(g_tp_mode < 0, 0)) pthread_once(&g_tp_once, thrprio_init);
+    return g_tp_mode;
 }
 // Applies the class for the calling thread's recorded priority and name. Only ever called by the thread itself.
 static void thrprio_apply_self(RecompThread *t, const char *why) {
-  const int mode = thrprio_mode();
-  if (!mode || !t) return;
-  atomic_store_explicit(&t->prio_dirty, 0, memory_order_relaxed);
-  const int gp = atomic_load_explicit(&t->guest_prio, memory_order_relaxed);
-  const nps5_thrprio_out o = nps5_thrprio_map(&g_tp_cfg, gp ? gp : g_tp_cfg.def_prio, t->name);
-  const int key = o.cls * 100 - o.rel;
-  if (t->host_cls == key + 1) return; // unchanged (host_cls is stored + 1: 0 = nothing applied yet)
-  const int first = t->host_cls == 0;
-  t->host_cls = key + 1;
-  if (first && o.cls == NPS5_TP_KEEP && !gp) return; // a thread the game never ranked and no list names: silent
-  fprintf(stderr, "[thrprio] name=%s prio=%d via=%s -> %s%s\n", t->name[0] ? t->name : "(unnamed)", gp, why,
-          o.cls == NPS5_TP_INTERACTIVE ? (o.rel ? "user-interactive-1" : "user-interactive") : o.cls == NPS5_TP_LOWERED ? "lowered" : "unchanged", mode == 2 ? "" : " (log only)");
+    const int mode = thrprio_mode();
+    if (!mode || !t) return;
+    atomic_store_explicit(&t->prio_dirty, 0, memory_order_relaxed);
+    const int gp = atomic_load_explicit(&t->guest_prio, memory_order_relaxed);
+    const nps5_thrprio_out o = nps5_thrprio_map(&g_tp_cfg, gp ? gp : g_tp_cfg.def_prio, t->name);
+    const int key = o.cls * 100 - o.rel;
+    if (t->host_cls == key + 1) return; // unchanged (host_cls is stored + 1: 0 = nothing applied yet)
+    const int first = t->host_cls == 0;
+    t->host_cls = key + 1;
+    if (first && o.cls == NPS5_TP_KEEP && !gp) return; // a thread the game never ranked and no list names: silent
+    fprintf(stderr, "[thrprio] name=%s prio=%d via=%s -> %s%s\n", t->name[0] ? t->name : "(unnamed)", gp, why,
+            o.cls == NPS5_TP_INTERACTIVE ? (o.rel ? "user-interactive-1" : "user-interactive")
+            : o.cls == NPS5_TP_LOWERED   ? "lowered"
+                                         : "unchanged",
+            mode == 2 ? "" : " (log only)");
 #if defined(__APPLE__)
-  if (mode == 2) {
-    if (o.cls == NPS5_TP_INTERACTIVE) pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, o.rel);
-    else pthread_set_qos_class_self_np(QOS_CLASS_USER_INITIATED, o.cls == NPS5_TP_LOWERED ? o.rel : 0);
-  }
+    if (mode == 2) {
+        if (o.cls == NPS5_TP_INTERACTIVE)
+            pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, o.rel);
+        else
+            pthread_set_qos_class_self_np(QOS_CLASS_USER_INITIATED, o.cls == NPS5_TP_LOWERED ? o.rel : 0);
+    }
 #endif
 }
 // The game set a priority for `t` (NULL = the caller).
 static void thrprio_set(RecompThread *t, int prio, const char *why) {
-  if (!thrprio_mode()) return;
-  if (!t) t = g_current_thread;
-  if (!t) return;
-  atomic_store_explicit(&t->guest_prio, prio, memory_order_relaxed);
-  if (t == g_current_thread) {
-    thrprio_apply_self(t, why);
-  } else {
-    atomic_store_explicit(&t->prio_dirty, 1, memory_order_release);
-    if (g_tp_mode == 1 || getenv("NPS5_THREAD_PRIO_VERBOSE"))
-      fprintf(stderr, "[thrprio] name=%s prio=%d via=%s (set by another thread; taken at its next yield or wait)\n", t->name[0] ? t->name : "(unnamed)", prio, why);
-  }
+    if (!thrprio_mode()) return;
+    if (!t) t = g_current_thread;
+    if (!t) return;
+    atomic_store_explicit(&t->guest_prio, prio, memory_order_relaxed);
+    if (t == g_current_thread) {
+        thrprio_apply_self(t, why);
+    } else {
+        atomic_store_explicit(&t->prio_dirty, 1, memory_order_release);
+        if (g_tp_mode == 1 || getenv("NPS5_THREAD_PRIO_VERBOSE"))
+            fprintf(stderr,
+                    "[thrprio] name=%s prio=%d via=%s (set by another thread; taken at its next yield or wait)\n",
+                    t->name[0] ? t->name : "(unnamed)", prio, why);
+    }
 }
 // Cheap check for the wait and yield paths: a priority another thread set is applied by its owner.
 void nps5_thrprio_poll(void) {
-  RecompThread *t = g_current_thread;
-  if (t && __builtin_expect(atomic_load_explicit(&t->prio_dirty, memory_order_relaxed), 0)) thrprio_apply_self(t, "deferred");
+    RecompThread *t = g_current_thread;
+    if (t && __builtin_expect(atomic_load_explicit(&t->prio_dirty, memory_order_relaxed), 0))
+        thrprio_apply_self(t, "deferred");
 }
 // Tests: the configured map.
 const nps5_thrprio_cfg *nps5_thrprio_config(void) {
-  thrprio_mode();
-  return &g_tp_cfg;
+    thrprio_mode();
+    return &g_tp_cfg;
 }
 
 // NPS5_DIAG_THREAD_ALTSTACK=1: guest threads get their own alternate signal stack, so a stack overflow on one of
@@ -455,8 +464,9 @@ static void *recomp_host_thread_runner(void *arg) {
 #endif
   }
   if (thrprio_mode()) {
-    if (!atomic_load(&t->guest_prio) && t->attr.prio && t->attr.prio != 700) atomic_store(&t->guest_prio, t->attr.prio);
-    thrprio_apply_self(t, "create");
+      if (!atomic_load(&t->guest_prio) && t->attr.prio && t->attr.prio != 700)
+          atomic_store(&t->guest_prio, t->attr.prio);
+      thrprio_apply_self(t, "create");
   }
 
   // Push dummy return address on guest stack
@@ -855,10 +865,10 @@ void shim_pthread_getschedparam(GuestContext *ctx) {
 }
 
 void shim_pthread_setschedparam(GuestContext *ctx) { // (thread, policy, const struct sched_param *)
-  if (thrprio_mode() && ctx->rdx && ctx->rdx < ctx->mem_size)
-    thrprio_set(ctx->rdi ? find_thread(ctx->rdi) : NULL, *(int32_t *)(ctx->mem_base + ctx->rdx), "setschedparam");
-  ctx->rax = 0;
-  SHIM_RETURN();
+    if (thrprio_mode() && ctx->rdx && ctx->rdx < ctx->mem_size)
+        thrprio_set(ctx->rdi ? find_thread(ctx->rdi) : NULL, *(int32_t *)(ctx->mem_base + ctx->rdx), "setschedparam");
+    ctx->rax = 0;
+    SHIM_RETURN();
 }
 
 void shim_pthread_setcanceltype(GuestContext *ctx) {
@@ -1027,47 +1037,54 @@ static void nps5_yield_init(void) {
 // Shared by scePthreadYield and sched_yield.
 static void nps5_yield_adaptive_inner(void);
 void nps5_yield_adaptive(void) {
-  nps5_thrprio_poll();
-  NPS5_SS_BEGIN(ss);
-  nps5_yield_adaptive_inner();
-  NPS5_SS_END(ss, NPS5_SS_YIELD, 0);
+    nps5_thrprio_poll();
+    NPS5_SS_BEGIN(ss);
+    nps5_yield_adaptive_inner();
+    NPS5_SS_END(ss, NPS5_SS_YIELD, 0);
 }
 static inline void nps5_yield_plain(void) {
-  if (g_ypause && t_ys.run < g_ypause) {
+    if (g_ypause && t_ys.run < g_ypause) {
 #if defined(__aarch64__)
-    for (int i = 0; i < 64; i++) __asm__ volatile("isb");
+        for (int i = 0; i < 64; i++)
+            __asm__ volatile("isb");
 #else
-    sched_yield();
+        sched_yield();
 #endif
-    return;
-  }
-  sched_yield();
+        return;
+    }
+    sched_yield();
 }
 static void nps5_yield_adaptive_inner(void) {
-  pthread_once(&g_yonce, nps5_yield_init);
-  if (!g_ystats && g_yc.cap_ns == 0) { sched_yield(); return; }
-  uint64_t now = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
-  uint64_t w = nps5_yield_step(&g_yc, &t_ys, now);
-  if (g_ystats) {
-    if (t_yslot < 0) {
-      uint32_t i = atomic_fetch_add(&g_yslots, 1);
-      t_yslot = i < NPS5_YIELD_SLOTS ? (int)i : NPS5_YIELD_SLOTS - 1;
-      g_ys[t_yslot].th = pthread_self();
+    pthread_once(&g_yonce, nps5_yield_init);
+    if (!g_ystats && g_yc.cap_ns == 0) {
+        sched_yield();
+        return;
     }
-    atomic_fetch_add(&g_ys[t_yslot].calls, 1);
-    if (w) { atomic_fetch_add(&g_ys[t_yslot].waits, 1); atomic_fetch_add(&g_ys[t_yslot].wait_ns, w); }
-    uint64_t nd = atomic_load(&g_ynext_dump);
-    if (now >= nd && atomic_compare_exchange_strong(&g_ynext_dump, &nd, now + 5000000000ull)) {
-      if (nd) nps5_yield_dump();
+    uint64_t now = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+    uint64_t w = nps5_yield_step(&g_yc, &t_ys, now);
+    if (g_ystats) {
+        if (t_yslot < 0) {
+            uint32_t i = atomic_fetch_add(&g_yslots, 1);
+            t_yslot = i < NPS5_YIELD_SLOTS ? (int)i : NPS5_YIELD_SLOTS - 1;
+            g_ys[t_yslot].th = pthread_self();
+        }
+        atomic_fetch_add(&g_ys[t_yslot].calls, 1);
+        if (w) {
+            atomic_fetch_add(&g_ys[t_yslot].waits, 1);
+            atomic_fetch_add(&g_ys[t_yslot].wait_ns, w);
+        }
+        uint64_t nd = atomic_load(&g_ynext_dump);
+        if (now >= nd && atomic_compare_exchange_strong(&g_ynext_dump, &nd, now + 5000000000ull)) {
+            if (nd) nps5_yield_dump();
+        }
     }
-  }
-  if (w) {
-    nps5_sleep_ns(w, NULL);
-    t_ys.last_ns = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
-  } else {
-    nps5_yield_plain();
-    t_ys.last_ns = now;
-  }
+    if (w) {
+        nps5_sleep_ns(w, NULL);
+        t_ys.last_ns = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+    } else {
+        nps5_yield_plain();
+        t_ys.last_ns = now;
+    }
 }
 
 void shim_scePthreadYield(GuestContext *ctx) {
@@ -1086,21 +1103,21 @@ void shim_scePthreadGetthreadid(GuestContext *ctx) {
 }
 
 void shim_scePthreadSetprio(GuestContext *ctx) { // (thread, prio)
-  if (thrprio_mode()) thrprio_set(ctx->rdi ? find_thread(ctx->rdi) : NULL, (int)ctx->rsi, "setprio");
-  ctx->rax = 0;
-  SHIM_RETURN();
+    if (thrprio_mode()) thrprio_set(ctx->rdi ? find_thread(ctx->rdi) : NULL, (int)ctx->rsi, "setprio");
+    ctx->rax = 0;
+    SHIM_RETURN();
 }
 
 void shim_scePthreadGetprio(GuestContext *ctx) {
   uint64_t prio_ptr = ctx->rsi;
   if (prio_ptr) {
-    int prio = 700;
-    if (thrprio_mode()) {
-      RecompThread *t = ctx->rdi ? find_thread(ctx->rdi) : g_current_thread;
-      const int gp = t ? atomic_load_explicit(&t->guest_prio, memory_order_relaxed) : 0;
-      if (gp) prio = gp;
-    }
-    *(int32_t *)(ctx->mem_base + prio_ptr) = prio;
+      int prio = 700;
+      if (thrprio_mode()) {
+          RecompThread *t = ctx->rdi ? find_thread(ctx->rdi) : g_current_thread;
+          const int gp = t ? atomic_load_explicit(&t->guest_prio, memory_order_relaxed) : 0;
+          if (gp) prio = gp;
+      }
+      *(int32_t *)(ctx->mem_base + prio_ptr) = prio;
   }
   ctx->rax = 0;
   SHIM_RETURN();
@@ -1146,12 +1163,12 @@ void shim_scePthreadAttrSetschedpolicy(GuestContext *ctx) {
 }
 
 void shim_scePthreadAttrSetschedparam(GuestContext *ctx) { // (attr, const SceKernelSchedParam *)
-  if (thrprio_mode() && ctx->rdi && ctx->rsi && ctx->rsi < ctx->mem_size) {
-    PthreadAttr *attr = (PthreadAttr *)(*(uint64_t *)(ctx->mem_base + ctx->rdi));
-    if (attr) attr->prio = *(int32_t *)(ctx->mem_base + ctx->rsi);
-  }
-  ctx->rax = 0;
-  SHIM_RETURN();
+    if (thrprio_mode() && ctx->rdi && ctx->rsi && ctx->rsi < ctx->mem_size) {
+        PthreadAttr *attr = (PthreadAttr *)(*(uint64_t *)(ctx->mem_base + ctx->rdi));
+        if (attr) attr->prio = *(int32_t *)(ctx->mem_base + ctx->rsi);
+    }
+    ctx->rax = 0;
+    SHIM_RETURN();
 }
 
 void shim_scePthreadAttrGetschedparam(GuestContext *ctx) {
@@ -1261,10 +1278,10 @@ void shim_scePthreadGetschedparam(GuestContext *ctx) {
 }
 
 void shim_scePthreadSetschedparam(GuestContext *ctx) { // (thread, policy, const SceKernelSchedParam *)
-  if (thrprio_mode() && ctx->rdx && ctx->rdx < ctx->mem_size)
-    thrprio_set(ctx->rdi ? find_thread(ctx->rdi) : NULL, *(int32_t *)(ctx->mem_base + ctx->rdx), "setschedparam");
-  ctx->rax = 0;
-  SHIM_RETURN();
+    if (thrprio_mode() && ctx->rdx && ctx->rdx < ctx->mem_size)
+        thrprio_set(ctx->rdi ? find_thread(ctx->rdi) : NULL, *(int32_t *)(ctx->mem_base + ctx->rdx), "setschedparam");
+    ctx->rax = 0;
+    SHIM_RETURN();
 }
 
 void shim_scePthreadKeyCreate(GuestContext *ctx) {
@@ -1585,9 +1602,9 @@ void ps4_stall_watchdog_note_present(void) {
 // and PS4_STALL_WATCHDOG printed nothing. With either word set, every call of a registered flip shim (the guest's
 // sceVideoOutSubmitFlip / sceAgcDcbSetFlip, core/nps5_perf.c) counts as a present. Nothing changes without the words.
 __attribute__((constructor)) static void stall_watchdog_flip_hook_init(void) {
-  const char *e = getenv("PS4_STALL_WATCHDOG");
-  const char *p = getenv("PS4_STALL_PROFILE");
-  if ((e && atol(e) > 0) || (p && atol(p) > 0)) g_nps5_guest_flip_hook = ps4_stall_watchdog_note_present;
+    const char *e = getenv("PS4_STALL_WATCHDOG");
+    const char *p = getenv("PS4_STALL_PROFILE");
+    if ((e && atol(e) > 0) || (p && atol(p) > 0)) g_nps5_guest_flip_hook = ps4_stall_watchdog_note_present;
 }
 #else
 void ps4_stall_watchdog_arm(void) {}

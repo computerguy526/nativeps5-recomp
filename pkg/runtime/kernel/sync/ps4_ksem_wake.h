@@ -15,9 +15,9 @@
 // Number of pthread_cond_signal calls for one sceKernelSignalSema(signalCount); -1 = pthread_cond_broadcast.
 // targeted: NPS5_SEMA_WAKE on; waiters: threads inside the wait loop; big_waiters: those of them with needCount > 1.
 static inline int ps4_ksem_wake_count(int targeted, int waiters, int big_waiters, int32_t signal_count) {
-  if (!targeted || big_waiters > 0) return -1;
-  if (waiters <= 0 || signal_count <= 0) return 0;
-  return signal_count < waiters ? (int)signal_count : waiters;
+    if (!targeted || big_waiters > 0) return -1;
+    if (waiters <= 0 || signal_count <= 0) return 0;
+    return signal_count < waiters ? (int)signal_count : waiters;
 }
 
 #endif

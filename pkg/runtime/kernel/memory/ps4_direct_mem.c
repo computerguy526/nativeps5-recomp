@@ -89,7 +89,8 @@ static DirectMemBlock *dm_cover(uint64_t phys, uint64_t len, int *n) {
     if (n) *n = 0;
     if (end < phys) return NULL;
     DirectMemBlock *first = g_direct_blocks;
-    while (first && (uint64_t)first->phys_offset + first->size <= phys) first = first->next;
+    while (first && (uint64_t)first->phys_offset + first->size <= phys)
+        first = first->next;
     if (!first || first->is_free || (uint64_t)first->phys_offset > phys) return NULL;
     int k = 1;
     for (DirectMemBlock *b = first; (uint64_t)b->phys_offset + b->size < end; k++) {
@@ -747,20 +748,21 @@ int sceKernelMapDirectMemory(GuestContext *ctx, void **addrInOut, size_t length,
         PS4_LOGF(NPS5_S_MEM, NPS5_L_WARN, "ps4-mem", "ERROR: sceKernelMapDirectMemory: physAddr 0x%llx (len 0x%zx) not in an allocated block!\n", (unsigned long long)physAddr, length);
         if (dm_trace() && g_trace_fails++ < 8) {
             const uint64_t lo = (uint64_t)physAddr, hi = lo + length;
-            fprintf(stderr, "[ps4-mem] dmtrace: FAILED map phys [0x%llx, 0x%llx): blocks there:\n", (unsigned long long)lo,
-                    (unsigned long long)hi);
+            fprintf(stderr, "[ps4-mem] dmtrace: FAILED map phys [0x%llx, 0x%llx): blocks there:\n",
+                    (unsigned long long)lo, (unsigned long long)hi);
             for (const DirectMemBlock *b = g_direct_blocks; b; b = b->next)
                 if ((uint64_t)b->phys_offset < hi && (uint64_t)b->phys_offset + b->size > lo)
-                    fprintf(stderr, "[ps4-mem] dmtrace:   block [0x%llx +0x%zx) %s\n", (unsigned long long)b->phys_offset,
-                            b->size, b->is_free ? "free" : "allocated");
+                    fprintf(stderr, "[ps4-mem] dmtrace:   block [0x%llx +0x%zx) %s\n",
+                            (unsigned long long)b->phys_offset, b->size, b->is_free ? "free" : "allocated");
             unsigned shown = 0;
             for (unsigned i = 0; i < DM_EV_N && i < g_ev_n && shown < 24; i++) {
                 const DmEv *e = &g_ev[(g_ev_n - 1 - i) % DM_EV_N];
-                if ((e->phys >= hi || e->phys + e->len <= lo) && (e->bstart >= hi || e->bstart + e->bsize <= lo)) continue;
+                if ((e->phys >= hi || e->phys + e->len <= lo) && (e->bstart >= hi || e->bstart + e->bsize <= lo))
+                    continue;
                 shown++;
-                fprintf(stderr, "[ps4-mem] dmtrace:   -%u %c phys [0x%llx +0x%llx) block [0x%llx +0x%llx) rc 0x%x\n", i + 1,
-                        e->op, (unsigned long long)e->phys, (unsigned long long)e->len, (unsigned long long)e->bstart,
-                        (unsigned long long)e->bsize, (unsigned)e->rc);
+                fprintf(stderr, "[ps4-mem] dmtrace:   -%u %c phys [0x%llx +0x%llx) block [0x%llx +0x%llx) rc 0x%x\n",
+                        i + 1, e->op, (unsigned long long)e->phys, (unsigned long long)e->len,
+                        (unsigned long long)e->bstart, (unsigned long long)e->bsize, (unsigned)e->rc);
             }
         }
         dm_ev('F', (uint64_t)physAddr, length, NULL, 0x80020016);
@@ -839,7 +841,8 @@ static void dm_unmap_phys(uint64_t plo, uint64_t phi) {
             k = dm_release_range(m, plo, phi, rng, k);
         }
         t_direct_held = true;
-        for (size_t i = 0; i < k; i++) recomp_vm_free(g_nps5_vm_root, rng[i][0], rng[i][1]);
+        for (size_t i = 0; i < k; i++)
+            recomp_vm_free(g_nps5_vm_root, rng[i][0], rng[i][1]);
         t_direct_held = false;
         free(rng);
     }
@@ -903,7 +906,8 @@ static int dm_release_ranges(uint64_t plo, uint64_t len) {
         b->is_free = 1;
         b->mapped_guest_vaddr = 0;
     }
-    for (int i = used; i < 2; i++) free(spare[i]);
+    for (int i = used; i < 2; i++)
+        free(spare[i]);
     dm_merge_free();
     return 0;
 }
@@ -916,14 +920,15 @@ int sceKernelReleaseDirectMemory(off_t physAddr, size_t length) {
     if (dm_trace()) {
         // What the two semantics do differently: a release that is not exactly one allocation.
         DirectMemBlock *b = g_direct_blocks;
-        while (b && (b->is_free || b->phys_offset != physAddr)) b = b->next;
+        while (b && (b->is_free || b->phys_offset != physAddr))
+            b = b->next;
         if (!b || b->size != length) {
             int nb = 0;
             dm_cover((uint64_t)physAddr, length, &nb);
             dm_tracef("release phys 0x%llx len 0x%zx: %s%s%llx +0x%zx), range covered by %d allocations",
                       (unsigned long long)physAddr, length,
-                      b ? "allocation starting there is " : "no allocation starts there", b ? "[0x" : " (", b ? (unsigned long long)b->phys_offset : 0ULL,
-                      b ? b->size : (size_t)0, nb);
+                      b ? "allocation starting there is " : "no allocation starts there", b ? "[0x" : " (",
+                      b ? (unsigned long long)b->phys_offset : 0ULL, b ? b->size : (size_t)0, nb);
         }
         tb = b;
     }
@@ -1594,7 +1599,8 @@ int sceKernelCheckedReleaseDirectMemory(off_t physAddr, size_t length) {
         ps4_direct_mem_init();
         pthread_mutex_lock(&g_direct_mutex);
         const bool covered = dm_cover((uint64_t)physAddr, length, NULL) != NULL;
-        const int rc = covered ? dm_release_ranges((uint64_t)physAddr, length) : 0x80020016; // ORBIS_KERNEL_ERROR_EINVAL
+        const int rc =
+            covered ? dm_release_ranges((uint64_t)physAddr, length) : 0x80020016; // ORBIS_KERNEL_ERROR_EINVAL
         dm_ev('R', (uint64_t)physAddr, length, NULL, rc);
         pthread_mutex_unlock(&g_direct_mutex);
         return rc;

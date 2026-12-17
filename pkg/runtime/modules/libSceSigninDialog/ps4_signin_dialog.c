@@ -27,7 +27,8 @@ static inline void *recomp_guest_to_host(const GuestContext *ctx, uint64_t gaddr
 size_t nps5_signin_result_bytes(void) {
     const char *e = getenv("NPS5_SIGNIN_RESULT_BYTES");
     long n = (e && *e) ? strtol(e, NULL, 10) : 0;
-    if (n < (long)sizeof(OrbisCommonDialogResult) || n > (long)sizeof(OrbisSigninDialogResult)) return sizeof(OrbisSigninDialogResult);
+    if (n < (long)sizeof(OrbisCommonDialogResult) || n > (long)sizeof(OrbisSigninDialogResult))
+        return sizeof(OrbisSigninDialogResult);
     return (size_t)n;
 }
 

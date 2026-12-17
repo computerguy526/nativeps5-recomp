@@ -158,7 +158,8 @@ int nps5_addcont_parse(const char *text, Nps5Addcont *out, int max, int *bad) {
 static int image_gone(const char *data_dir) {
     char base[1024], jp[1100], buf[4096], img[1024];
     size_t n = strlen(data_dir);
-    while (n > 1 && data_dir[n - 1] == '/') n--;
+    while (n > 1 && data_dir[n - 1] == '/')
+        n--;
     if (n == 0 || n >= sizeof base) return 0;
     memcpy(base, data_dir, n);
     base[n] = 0;
@@ -174,7 +175,8 @@ static int image_gone(const char *data_dir) {
     const char *k = strstr(buf, "\"image\"");
     if (!k) return 0;
     k = strchr(k + 7, ':');
-    while (k && *++k == ' ') {}
+    while (k && *++k == ' ') {
+    }
     if (!k || *k != '"') return 0;
     size_t o = 0;
     for (k++; *k && *k != '"'; k++) {
@@ -195,15 +197,17 @@ int nps5_addcont_check_data(Nps5Addcont *set, int count, int *dropped) {
     int k = 0, nd = 0;
     for (int i = 0; i < count; i++) {
         struct stat st;
-        if (set[i].data_dir && (stat(set[i].data_dir, &st) != 0 || !S_ISDIR(st.st_mode) || access(set[i].data_dir, R_OK | X_OK) != 0)) {
-            NPS5_LOG(NPS5_S_HLE, NPS5_L_WARN, "addcont: %s left out: its data folder %s is not there (not entitled)", set[i].label,
-                     set[i].data_dir);
+        if (set[i].data_dir &&
+            (stat(set[i].data_dir, &st) != 0 || !S_ISDIR(st.st_mode) || access(set[i].data_dir, R_OK | X_OK) != 0)) {
+            NPS5_LOG(NPS5_S_HLE, NPS5_L_WARN, "addcont: %s left out: its data folder %s is not there (not entitled)",
+                     set[i].label, set[i].data_dir);
             free(set[i].data_dir);
             nd++;
             continue;
         }
         if (set[i].data_dir && image_gone(set[i].data_dir)) {
-            NPS5_LOG(NPS5_S_HLE, NPS5_L_WARN, "addcont: %s left out: its image is not readable (disk unplugged?) (not entitled)", set[i].label);
+            NPS5_LOG(NPS5_S_HLE, NPS5_L_WARN,
+                     "addcont: %s left out: its image is not readable (disk unplugged?) (not entitled)", set[i].label);
             free(set[i].data_dir);
             nd++;
             continue;
@@ -211,7 +215,8 @@ int nps5_addcont_check_data(Nps5Addcont *set, int count, int *dropped) {
         if (k != i) set[k] = set[i];
         k++;
     }
-    for (int i = k; i < count; i++) memset(&set[i], 0, sizeof set[i]);
+    for (int i = k; i < count; i++)
+        memset(&set[i], 0, sizeof set[i]);
     if (dropped) *dropped = nd;
     return k;
 }
@@ -237,9 +242,11 @@ int nps5_addcont_merge_extra(Nps5Addcont *set, int count, int max, const char *e
     }
     const char *p = extra ? extra : "";
     while (*p) {
-        while (*p == ',' || *p == ' ' || *p == '\t' || *p == '\n') p++;
+        while (*p == ',' || *p == ' ' || *p == '\t' || *p == '\n')
+            p++;
         const char *s = p;
-        while (*p && *p != ',' && *p != ' ' && *p != '\t' && *p != '\n') p++;
+        while (*p && *p != ',' && *p != ' ' && *p != '\t' && *p != '\n')
+            p++;
         size_t n = (size_t)(p - s);
         if (n == 0) continue;
         int dup = 0;

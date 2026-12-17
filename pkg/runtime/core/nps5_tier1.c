@@ -397,8 +397,15 @@ static int srv_ensure(void) {
   char par[24], logp[1200];
   snprintf(par, sizeof par, "%d", (int)getpid());
   snprintf(logp, sizeof logp, "%s/server.log", g_cfg.cache);
-  char *argv[] = {(char *)T1_TRANSLATOR, "fragment-serve", "--manifest", (char *)T1_MANIFEST, "--socket", g_srv_sock,
-                  "--parent", par, NULL};
+  char *argv[] = {(char *)T1_TRANSLATOR,
+                  "fragment-serve",
+                  "--manifest",
+                  (char *)T1_MANIFEST,
+                  "--socket",
+                  g_srv_sock,
+                  "--parent",
+                  par,
+                  NULL};
   posix_spawn_file_actions_t fa;
   posix_spawn_file_actions_init(&fa);
   posix_spawn_file_actions_addopen(&fa, 0, "/dev/null", O_RDONLY, 0);
@@ -502,8 +509,9 @@ static int run_translator_proc(uint64_t rip, const char *work, Outcome *o) {
   snprintf(rip_s, sizeof rip_s, "0x%llx", (unsigned long long)rip);
   snprintf(tmo, sizeof tmo, "%d", g_cfg.timeout_ms);
   snprintf(logp, sizeof logp, "%s/log.txt", work);
-  char *argv[] = {(char *)T1_TRANSLATOR, "fragment", "--manifest", (char *)T1_MANIFEST, "--entry",
-                  rip_s, "--out", (char *)work, "--timeout-ms", tmo, NULL};
+  char *argv[] = {
+      (char *)T1_TRANSLATOR, "fragment", "--manifest", (char *)T1_MANIFEST, "--entry", rip_s, "--out", (char *)work,
+      "--timeout-ms",        tmo,        NULL};
   posix_spawn_file_actions_t fa;
   posix_spawn_file_actions_init(&fa);
   posix_spawn_file_actions_addopen(&fa, 0, "/dev/null", O_RDONLY, 0);
@@ -523,8 +531,8 @@ static int run_translator_proc(uint64_t rip, const char *work, Outcome *o) {
   posix_spawn_file_actions_destroy(&fa);
   posix_spawnattr_destroy(&at);
   if (rc != 0) {
-    out_fail(o, "translator_spawn_failed", "cannot run %s: %s", T1_TRANSLATOR, strerror(rc));
-    return -1;
+      out_fail(o, "translator_spawn_failed", "cannot run %s: %s", T1_TRANSLATOR, strerror(rc));
+      return -1;
   }
   double deadline = mono_ms() + g_cfg.timeout_ms + 5000.0;
   int status = 0;

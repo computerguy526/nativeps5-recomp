@@ -14,10 +14,20 @@ typedef struct {
 } GuestContext;
 #define SHIM_RETURN() return
 typedef int32_t OrbisKernelAioSubmitId;
-typedef struct { int64_t returnValue; uint32_t state; } OrbisKernelAioResult;
-typedef struct { int fd; uint64_t buf, nbyte, offset, result; } OrbisKernelAioRWRequest;
-enum { ORBIS_KERNEL_AIO_STATE_SUBMITTED = 1, ORBIS_KERNEL_AIO_STATE_PROCESSING,
-       ORBIS_KERNEL_AIO_STATE_COMPLETED, ORBIS_KERNEL_AIO_STATE_ABORTED };
+typedef struct {
+    int64_t returnValue;
+    uint32_t state;
+} OrbisKernelAioResult;
+typedef struct {
+    int fd;
+    uint64_t buf, nbyte, offset, result;
+} OrbisKernelAioRWRequest;
+enum {
+    ORBIS_KERNEL_AIO_STATE_SUBMITTED = 1,
+    ORBIS_KERNEL_AIO_STATE_PROCESSING,
+    ORBIS_KERNEL_AIO_STATE_COMPLETED,
+    ORBIS_KERNEL_AIO_STATE_ABORTED
+};
 #endif
 #include <errno.h>
 #include <pthread.h>
@@ -41,7 +51,7 @@ static ssize_t test_io(int fd, void *buf, size_t size, off_t offset);
 #define ORBIS_KERNEL_AIO_MAX_QUEUES 512
 
 #ifndef ORBIS_KERNEL_ERROR_EAGAIN
-#define ORBIS_KERNEL_ERROR_EAGAIN   0x80020023u
+#define ORBIS_KERNEL_ERROR_EAGAIN 0x80020023u
 #endif
 #define ORBIS_KERNEL_ERROR_EFAULT   0x8002000E
 #define ORBIS_KERNEL_ERROR_EINVAL   0x80020016
@@ -79,8 +89,7 @@ static void publish_request(GuestContext *ctx, uint64_t result, uint32_t state, 
 }
 
 static int32_t cancel_locked(int32_t id) {
-    if (id <= 0 || id >= ORBIS_KERNEL_AIO_MAX_QUEUES)
-        return ORBIS_KERNEL_AIO_STATE_PROCESSING;
+    if (id <= 0 || id >= ORBIS_KERNEL_AIO_MAX_QUEUES) return ORBIS_KERNEL_AIO_STATE_PROCESSING;
     if (ps4_aio_order_enabled()) {
         if (!g_id_state[id]) return ORBIS_KERNEL_AIO_STATE_PROCESSING;
         if (g_id_state[id] != ORBIS_KERNEL_AIO_STATE_PROCESSING) return g_id_state[id];
@@ -385,8 +394,7 @@ static ssize_t execute_request(GuestContext *ctx, const OrbisKernelAioRWRequest 
     if (writing) return nps5_kpwrite(fd, buf, nbyte, offset);
     const int vfd = ps4_vfs_is_virtual_fd(fd);
     ssize_t ret = vfd ? ps4_vfs_pread(fd, buf, nbyte, offset) : nps5_kpread(fd, buf, nbyte, offset);
-    if (ret > 0 && !vfd)
-        ps4_vfs_readlog_note(fd, (long long)offset, (long long)ret);
+    if (ret > 0 && !vfd) ps4_vfs_readlog_note(fd, (long long)offset, (long long)ret);
     return ret;
 }
 
@@ -441,14 +449,15 @@ static uint32_t submit_commands(GuestContext *ctx, bool writing, bool multiple) 
             // Cancel may already have published this and all remaining results.
             if (ordered && g_id_state[id] == ORBIS_KERNEL_AIO_STATE_ABORTED) break;
             failed |= ret < 0;
-            publish_request(ctx, req.result, ret < 0 ? ORBIS_KERNEL_AIO_STATE_ABORTED
-                                                     : ORBIS_KERNEL_AIO_STATE_COMPLETED, value);
+            publish_request(ctx, req.result,
+                            ret < 0 ? ORBIS_KERNEL_AIO_STATE_ABORTED : ORBIS_KERNEL_AIO_STATE_COMPLETED, value);
             if (ordered) ++g_pending[id].next;
         }
         if (!ordered) {
             g_id_state[id] = ORBIS_KERNEL_AIO_STATE_COMPLETED;
         } else {
-            if (g_pending[id].deleted) g_id_state[id] = 0;
+            if (g_pending[id].deleted)
+                g_id_state[id] = 0;
             else if (g_id_state[id] == ORBIS_KERNEL_AIO_STATE_PROCESSING)
                 g_id_state[id] = failed ? ORBIS_KERNEL_AIO_STATE_ABORTED : ORBIS_KERNEL_AIO_STATE_COMPLETED;
             g_pending[id] = (AioPending){0};
@@ -490,8 +499,8 @@ typedef struct {
     int32_t ids[512], states[512];
 } TestGuest;
 static TestGuest guest;
-static GuestContext submit = {.mem_base = (uint8_t *)&guest, .rdi = offsetof(TestGuest, req),
-                              .rcx = offsetof(TestGuest, ids)};
+static GuestContext submit = {
+    .mem_base = (uint8_t *)&guest, .rdi = offsetof(TestGuest, req), .rcx = offsetof(TestGuest, ids)};
 static pthread_mutex_t gate = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t changed = PTHREAD_COND_INITIALIZER;
 static bool blocked;
@@ -501,12 +510,16 @@ static ssize_t test_io(int fd, void *buf, size_t size, off_t offset) {
     (void)buf;
     (void)offset;
     ++calls;
-    if (fd < 0) { errno = EIO; return -1; }
+    if (fd < 0) {
+        errno = EIO;
+        return -1;
+    }
     if (fd == 42) {
         pthread_mutex_lock(&gate);
         blocked = true;
         pthread_cond_signal(&changed);
-        while (blocked) pthread_cond_wait(&changed, &gate);
+        while (blocked)
+            pthread_cond_wait(&changed, &gate);
         pthread_mutex_unlock(&gate);
     }
     return size;
@@ -520,8 +533,8 @@ static void *submit_thread(void *arg) {
 int main(void) {
     const bool ordered = ps4_aio_order_enabled();
     const int done = ORBIS_KERNEL_AIO_STATE_COMPLETED, aborted = ORBIS_KERNEL_AIO_STATE_ABORTED;
-    GuestContext batch = {.mem_base = submit.mem_base, .rdi = offsetof(TestGuest, ids),
-                          .rsi = 2, .rdx = offsetof(TestGuest, states)};
+    GuestContext batch = {
+        .mem_base = submit.mem_base, .rdi = offsetof(TestGuest, ids), .rsi = 2, .rdx = offsetof(TestGuest, states)};
     GuestContext single = {.mem_base = submit.mem_base, .rdi = 1, .rsi = offsetof(TestGuest, states)};
     for (int i = 0; i < 512; ++i) {
         guest.req[i].result = offsetof(TestGuest, result) + i * sizeof(OrbisKernelAioResult);
@@ -564,7 +577,8 @@ int main(void) {
     assert(guest.result[0].state == ORBIS_KERNEL_AIO_STATE_COMPLETED);
     assert(guest.result[0].returnValue == 7);
     pthread_mutex_lock(&gate);
-    while (!blocked) pthread_cond_wait(&changed, &gate);
+    while (!blocked)
+        pthread_cond_wait(&changed, &gate);
     shim_sceKernelAioCancelRequest(&single);
     assert(guest.states[0] == aborted);
     for (int i = 1; i < 3; ++i) {

@@ -126,14 +126,25 @@ int main() {
     if (bad_ts) { printf("FAIL %llu frames with a timestamp beyond the clip\n", (unsigned long long)bad_ts); fails++; }
     delete p; // stops the workers: must not hang or crash either
   }
-  for (int with_event = 0; with_event < 2; with_event++)
-  { // sceAvPlayerJumpToTime while paused (Unity's VideoPlayer prepare: Start, Pause, JumpToTime, wait for that frame).
+  for (
+      int with_event = 0; with_event < 2;
+      with_event++) { // sceAvPlayerJumpToTime while paused (Unity's VideoPlayer prepare: Start, Pause, JumpToTime, wait for that frame).
       // Second pass: NPS5_AVPLAYER_JUMP_EVENT=1, the jump-complete warning the Unity player's seek waits 15 s for; the
       // first pass (the word unset) is the negative control: no such event, everything else the same.
-      if (with_event) setenv("NPS5_AVPLAYER_JUMP_EVENT", "1", 1); else unsetenv("NPS5_AVPLAYER_JUMP_EVENT");
+      if (with_event)
+          setenv("NPS5_AVPLAYER_JUMP_EVENT", "1", 1);
+      else
+          unsetenv("NPS5_AVPLAYER_JUMP_EVENT");
       auto jump_events = [&]() -> int {
-          char c[400]; snprintf(c, sizeof c, "grep -c 'jump complete: WARNING_ID 0x806a00a3' '%s'", logp);
-          FILE *f = popen(c, "r"); int n = 0; if (f) { if (fscanf(f, "%d", &n) != 1) n = 0; pclose(f); } return n;
+          char c[400];
+          snprintf(c, sizeof c, "grep -c 'jump complete: WARNING_ID 0x806a00a3' '%s'", logp);
+          FILE *f = popen(c, "r");
+          int n = 0;
+          if (f) {
+              if (fscanf(f, "%d", &n) != 1) n = 0;
+              pclose(f);
+          }
+          return n;
       };
       const int events_before = jump_events();
       // A 2 s clip: the demuxer reads at most 30 packets ahead, so it has not finished the source (a jump after the
@@ -182,9 +193,11 @@ int main() {
       }
       { // the frame is ready before the event is said, so by now it is in the log (or never, without the word)
           int ev = 0;
-          for (int i = 0; i < 50 && (ev = jump_events() - events_before) < with_event; i++) usleep(10000);
+          for (int i = 0; i < 50 && (ev = jump_events() - events_before) < with_event; i++)
+              usleep(10000);
           if (ev != with_event) {
-              printf("FAIL jump: %d jump-complete events with NPS5_AVPLAYER_JUMP_EVENT %s (want %d)\n", ev, with_event ? "on" : "off", with_event);
+              printf("FAIL jump: %d jump-complete events with NPS5_AVPLAYER_JUMP_EVENT %s (want %d)\n", ev,
+                     with_event ? "on" : "off", with_event);
               fails++;
           }
       }
@@ -204,13 +217,28 @@ int main() {
       }
       // a second jump while playing (VideoPlayer.time = t in a playing clip pauses first; a title may not): one more event
       p->pause_playback();
-      if (!p->jump_to(1000)) { printf("FAIL jump: second refused\n"); fails++; }
+      if (!p->jump_to(1000)) {
+          printf("FAIL jump: second refused\n");
+          fails++;
+      }
       got = false;
-      for (int i = 0; i < 200 && !got; i++) { got = p->get_video_data(&fi); if (!got) usleep(10000); }
-      if (!got || fi.timestamp < 1000 || fi.timestamp > 1017) { printf("FAIL jump: second frame %d ts %llu (want 1000..1017)\n", got, (unsigned long long)fi.timestamp); fails++; }
-      { int ev = 0;
-        for (int i = 0; i < 50 && (ev = jump_events() - events_before) < 2 * with_event; i++) usleep(10000);
-        if (ev != 2 * with_event) { printf("FAIL jump: %d events after two jumps (want %d)\n", ev, 2 * with_event); fails++; } }
+      for (int i = 0; i < 200 && !got; i++) {
+          got = p->get_video_data(&fi);
+          if (!got) usleep(10000);
+      }
+      if (!got || fi.timestamp < 1000 || fi.timestamp > 1017) {
+          printf("FAIL jump: second frame %d ts %llu (want 1000..1017)\n", got, (unsigned long long)fi.timestamp);
+          fails++;
+      }
+      {
+          int ev = 0;
+          for (int i = 0; i < 50 && (ev = jump_events() - events_before) < 2 * with_event; i++)
+              usleep(10000);
+          if (ev != 2 * with_event) {
+              printf("FAIL jump: %d events after two jumps (want %d)\n", ev, 2 * with_event);
+              fails++;
+          }
+      }
       delete p;
   }
   snprintf(cmd, sizeof cmd, "rm -rf '%s'", dir); system(cmd);

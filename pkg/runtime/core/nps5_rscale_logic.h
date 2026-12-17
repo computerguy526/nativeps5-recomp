@@ -190,13 +190,12 @@ static inline void nps5_rs_burst_defaults(Nps5RsBurst *b, const char *word, Nps5
     nps5_rs_burst_scene(b);
 }
 
-static inline int nps5_rs_burst_level(const Nps5RsBurst *b) {
-    return b->rung >= 1 ? NPS5_RS_LOW : NPS5_RS_HIGH;
-}
+static inline int nps5_rs_burst_level(const Nps5RsBurst *b) { return b->rung >= 1 ? NPS5_RS_LOW : NPS5_RS_HIGH; }
 
 static inline int nps5_rs_hits(unsigned window) {
     int hits = 0;
-    for (; window; window >>= 1) hits += window & 1;
+    for (; window; window >>= 1)
+        hits += window & 1;
     return hits;
 }
 

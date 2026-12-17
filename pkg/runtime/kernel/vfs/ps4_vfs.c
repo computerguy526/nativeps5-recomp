@@ -1360,9 +1360,7 @@ static char g_scene_skip[160] = "ui_";
 // opens, including revisits (the known-name path runs outside g_lvl_mu).
 static void (*g_scene_hook)(const char *);
 static pthread_mutex_t g_scene_mu = PTHREAD_MUTEX_INITIALIZER;
-void nps5_vfs_set_scene_hook(void (*hook)(const char *)) {
-    g_scene_hook = hook;
-}
+void nps5_vfs_set_scene_hook(void (*hook)(const char *)) { g_scene_hook = hook; }
 static void scene_set_current(const char *entry) {
     if (atomic_load_explicit(&g_scene_current, memory_order_relaxed) == entry) return;
     if (nps5_scene_tag_skipped(entry, g_scene_skip)) return;

@@ -29,7 +29,7 @@ extern "C" {
 
 #define NPS5_ADDCONT_FORMAT "nps5addcont/1"
 #define NPS5_ADDCONT_FORMAT2 "nps5addcont/2" // + data folder column
-#define NPS5_ADDCONT_DATA_MAX 1000           // data folder path bytes (an absolute host path)
+#define NPS5_ADDCONT_DATA_MAX 1000 // data folder path bytes (an absolute host path)
 #define NPS5_ADDCONT_FILE_NAME "addcont.tsv"
 #define NPS5_ADDCONT_MAX 2500 // ORBIS_APP_CONTENT_INFO_LIST_MAX_SIZE
 #define NPS5_ADDCONT_LABEL_MAX 16 // entitlement label characters (SceNpUnifiedEntitlementLabel data[17])

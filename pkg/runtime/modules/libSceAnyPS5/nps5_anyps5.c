@@ -398,57 +398,75 @@ static void cheat_turbo_pad(void *data, const char *fn) {
     if (pulse && (pulses++ % 25) == 0) fprintf(stderr, "[cheats] jump turbo: Cross held, pulse %u\n", pulses);
 }
 
-
 // NPS5_PAD_TRACE=<n> (diagnosis): the first n pad / user-service calls and then every 300th pad read: name, handle,
 // result, and for a read the buttons / sticks / analog triggers the guest gets. Off by default.
 static void pad_trace(GuestContext *ctx, const char *name) {
-  static int lim = -2;
-  static _Atomic uint64_t seen, reads;
-  if (lim == -2) {
-    const char *e = getenv("NPS5_PAD_TRACE");
-    lim = e && *e ? atoi(e) : 0;
-  }
-  if (lim <= 0 || name[0] != 's' || (strncmp(name, "scePad", 6) != 0 && strncmp(name, "sceUserService", 14) != 0)) return;
-  const int is_read = !strcmp(name, "scePadReadState") || !strcmp(name, "scePadRead_nid_postfix") || !strcmp(name, "scePadReadStateExt");
-  const uint64_t k = atomic_fetch_add(&seen, 1);
-  const uint64_t r = is_read ? atomic_fetch_add(&reads, 1) : 0;
-  if (k >= (uint64_t)lim && !(is_read && r % 300 == 0)) return;
-  if (is_read && (int32_t)ctx->rax >= 0 && ctx->rsi) {
-    const uint8_t *d = (const uint8_t *)NPS5_G2H(ctx, ctx->rsi);
-    uint32_t b;
-    memcpy(&b, d, 4);
-    fprintf(stderr, "[padtrace] #%llu read %llu %s(handle 0x%x) -> %d: buttons 0x%x sticks %u,%u %u,%u l2 %u r2 %u (process time %llu us)\n",
-            (unsigned long long)k, (unsigned long long)r, name, (unsigned)ctx->rdi, (int)(int32_t)ctx->rax, b, d[4], d[5], d[6], d[7], d[8], d[9],
-            (unsigned long long)sceKernelGetProcessTime());
-  } else {
-    fprintf(stderr, "[padtrace] #%llu %s(0x%llx, 0x%llx, 0x%llx) -> 0x%x\n", (unsigned long long)k, name, (unsigned long long)ctx->rdi,
-            (unsigned long long)ctx->rsi, (unsigned long long)ctx->rdx, (unsigned)(int32_t)ctx->rax);
-  }
+    static int lim = -2;
+    static _Atomic uint64_t seen, reads;
+    if (lim == -2) {
+        const char *e = getenv("NPS5_PAD_TRACE");
+        lim = e && *e ? atoi(e) : 0;
+    }
+    if (lim <= 0 || name[0] != 's' || (strncmp(name, "scePad", 6) != 0 && strncmp(name, "sceUserService", 14) != 0))
+        return;
+    const int is_read = !strcmp(name, "scePadReadState") || !strcmp(name, "scePadRead_nid_postfix") ||
+                        !strcmp(name, "scePadReadStateExt");
+    const uint64_t k = atomic_fetch_add(&seen, 1);
+    const uint64_t r = is_read ? atomic_fetch_add(&reads, 1) : 0;
+    if (k >= (uint64_t)lim && !(is_read && r % 300 == 0)) return;
+    if (is_read && (int32_t)ctx->rax >= 0 && ctx->rsi) {
+        const uint8_t *d = (const uint8_t *)NPS5_G2H(ctx, ctx->rsi);
+        uint32_t b;
+        memcpy(&b, d, 4);
+        fprintf(stderr,
+                "[padtrace] #%llu read %llu %s(handle 0x%x) -> %d: buttons 0x%x sticks %u,%u %u,%u l2 %u r2 %u "
+                "(process time %llu us)\n",
+                (unsigned long long)k, (unsigned long long)r, name, (unsigned)ctx->rdi, (int)(int32_t)ctx->rax, b, d[4],
+                d[5], d[6], d[7], d[8], d[9], (unsigned long long)sceKernelGetProcessTime());
+    } else {
+        fprintf(stderr, "[padtrace] #%llu %s(0x%llx, 0x%llx, 0x%llx) -> 0x%x\n", (unsigned long long)k, name,
+                (unsigned long long)ctx->rdi, (unsigned long long)ctx->rsi, (unsigned long long)ctx->rdx,
+                (unsigned)(int32_t)ctx->rax);
+    }
 }
 
 // NPS5_PAD_LAT=1 (input-latency instrument, off by default): a line per guest pad read whose state changed (nps5_padlat.h).
 #include "nps5_padlat.h"
 static void pad_lat(GuestContext *ctx, const char *name) {
-  static int st = 0; // 0 = not read, 1 = on, -1 = off
-  static Nps5PadLat pl;
-  static _Atomic int lock;
-  if (st < 0) return;
-  if (name[0] != 's' || strncmp(name, "scePadRead", 10) != 0) return;
-  if (!(!strcmp(name, "scePadReadState") || !strcmp(name, "scePadRead_nid_postfix") || !strcmp(name, "scePadReadStateExt"))) return;
-  if ((int32_t)ctx->rax < 0 || !ctx->rsi || (name[10] == '_' && (int32_t)ctx->rax == 0)) return; // scePadRead: rax = states written
-  while (atomic_exchange_explicit(&lock, 1, memory_order_acquire)) {}
-  if (st == 0) { nps5_padlat_init(&pl, getenv("NPS5_PAD_LAT")); st = pl.on ? 1 : -1; if (st > 0) fprintf(stderr, "[padlat] on: a line per pad read whose state changed (sticks beyond +-2), at most %d lines\n", NPS5_PADLAT_MAX_LINES); }
-  if (st > 0) {
-    const Nps5PadState s = nps5_padlat_decode((const uint8_t *)NPS5_G2H(ctx, ctx->rsi));
-    // mach_us = mach_absolute_time in us (CLOCK_UPTIME_RAW, the clock of CACurrentMediaTime and of Kyty's [psmlat] lines)
-    const uint64_t now = clock_gettime_nsec_np(CLOCK_UPTIME_RAW) / 1000;
-    uint64_t reads = 0, last = 0; uint32_t n = 0;
-    if (nps5_padlat_read(&pl, (int32_t)ctx->rdi, &s, now, &reads, &last, &n))
-      fprintf(stderr, "[padlat] change #%u mach_us=%llu buttons 0x%x sticks %u,%u %u,%u l2 %u r2 %u (reads since last %llu, last read mach_us=%llu) process_us=%llu\n", n,
-              (unsigned long long)now, s.buttons, s.lx, s.ly, s.rx, s.ry, s.l2, s.r2, (unsigned long long)reads, (unsigned long long)last,
-              (unsigned long long)sceKernelGetProcessTime());
-  }
-  atomic_store_explicit(&lock, 0, memory_order_release);
+    static int st = 0; // 0 = not read, 1 = on, -1 = off
+    static Nps5PadLat pl;
+    static _Atomic int lock;
+    if (st < 0) return;
+    if (name[0] != 's' || strncmp(name, "scePadRead", 10) != 0) return;
+    if (!(!strcmp(name, "scePadReadState") || !strcmp(name, "scePadRead_nid_postfix") ||
+          !strcmp(name, "scePadReadStateExt")))
+        return;
+    if ((int32_t)ctx->rax < 0 || !ctx->rsi || (name[10] == '_' && (int32_t)ctx->rax == 0))
+        return; // scePadRead: rax = states written
+    while (atomic_exchange_explicit(&lock, 1, memory_order_acquire)) {
+    }
+    if (st == 0) {
+        nps5_padlat_init(&pl, getenv("NPS5_PAD_LAT"));
+        st = pl.on ? 1 : -1;
+        if (st > 0)
+            fprintf(stderr,
+                    "[padlat] on: a line per pad read whose state changed (sticks beyond +-2), at most %d lines\n",
+                    NPS5_PADLAT_MAX_LINES);
+    }
+    if (st > 0) {
+        const Nps5PadState s = nps5_padlat_decode((const uint8_t *)NPS5_G2H(ctx, ctx->rsi));
+        // mach_us = mach_absolute_time in us (CLOCK_UPTIME_RAW, the clock of CACurrentMediaTime and of Kyty's [psmlat] lines)
+        const uint64_t now = clock_gettime_nsec_np(CLOCK_UPTIME_RAW) / 1000;
+        uint64_t reads = 0, last = 0;
+        uint32_t n = 0;
+        if (nps5_padlat_read(&pl, (int32_t)ctx->rdi, &s, now, &reads, &last, &n))
+            fprintf(stderr,
+                    "[padlat] change #%u mach_us=%llu buttons 0x%x sticks %u,%u %u,%u l2 %u r2 %u (reads since last "
+                    "%llu, last read mach_us=%llu) process_us=%llu\n",
+                    n, (unsigned long long)now, s.buttons, s.lx, s.ly, s.rx, s.ry, s.l2, s.r2,
+                    (unsigned long long)reads, (unsigned long long)last, (unsigned long long)sceKernelGetProcessTime());
+    }
+    atomic_store_explicit(&lock, 0, memory_order_release);
 }
 
 void nps5_anyps5_leave(GuestContext *ctx, const char *name) {
@@ -511,12 +529,13 @@ extern const char *nps5_vfs_current_scene(void) __attribute__((weak_import)); //
 // the VFS part is capped per run of busy seconds (NPS5_FRAMERATE_LOAD_MAX_MS, default 8000, 0 = no cap), after that it
 // counts as streaming until 5 quiet seconds (nps5_fr_load_step). Returns 0, or 1 video, 2 phase, 3 VFS volume.
 static int nps5_framerate_frozen(uint64_t now) {
-  if (!g_fr.no_freeze_av) {
-      if (g_fr.l.video_scene && nps5_avplayer_freezing_count) { // VIDEO=scene: looped / over-long videos do not freeze
-          if (nps5_avplayer_freezing_count(g_fr.video_max_ms) > 0) return 1;
-      } else if (nps5_avplayer_playing_count && nps5_avplayer_playing_count() > 0)
-          return 1;
-  }
+    if (!g_fr.no_freeze_av) {
+        if (g_fr.l.video_scene &&
+            nps5_avplayer_freezing_count) { // VIDEO=scene: looped / over-long videos do not freeze
+            if (nps5_avplayer_freezing_count(g_fr.video_max_ms) > 0) return 1;
+        } else if (nps5_avplayer_playing_count && nps5_avplayer_playing_count() > 0)
+            return 1;
+    }
   if (g_fr.no_freeze_load) return 0;
   if (&nps5_vfs_bytes_read && &nps5_vfs_phase) {
       const int r = nps5_fr_load_step(&g_fr.load, now, atomic_load_explicit(&nps5_vfs_phase, memory_order_relaxed),
@@ -562,46 +581,58 @@ static void nps5_framerate_init(void) {
               "[framerate] NPS5_FRAMERATE_LOAD_MAX_MS (0..600000, 0 = no cap) not a number in range: using 8000\n");
   nps5_fr_load_init(&g_fr.load, (uint64_t)(load_ms * 1e6));
   if (nps5_fr_up_cfg(&g_fr.l, getenv("NPS5_FRAMERATE_UP")))
-    fprintf(stderr, "[framerate] NPS5_FRAMERATE_UP (0 off, 1 = gain 1.15, or 1.05..2) not understood: off\n");
+      fprintf(stderr, "[framerate] NPS5_FRAMERATE_UP (0 off, 1 = gain 1.15, or 1.05..2) not understood: off\n");
   else if (g_fr.l.up_gain > 1.0)
-    fprintf(stderr, "[framerate] up: a rate above the block moves it to %.2f x the rate within 250 ms, also while a level loads\n", g_fr.l.up_gain);
+      fprintf(stderr,
+              "[framerate] up: a rate above the block moves it to %.2f x the rate within 250 ms, also while a level "
+              "loads\n",
+              g_fr.l.up_gain);
   // meshdesign 2026-12-13 4.3, both off by default: NPS5_FRAMERATE_VIDEO=scene (+ _VIDEO_MAX_MS), NPS5_FRAMERATE_UP_PROBE=1.
   if (nps5_fr_video_cfg(&g_fr.l, getenv("NPS5_FRAMERATE_VIDEO")))
-    fprintf(stderr, "[framerate] NPS5_FRAMERATE_VIDEO (all or scene) not understood: all\n");
+      fprintf(stderr, "[framerate] NPS5_FRAMERATE_VIDEO (all or scene) not understood: all\n");
   double vmax = 120000.0;
   if (nps5_fr_tune_one(getenv("NPS5_FRAMERATE_VIDEO_MAX_MS"), 0.0, 3600000.0, 0, &vmax))
-    fprintf(stderr, "[framerate] NPS5_FRAMERATE_VIDEO_MAX_MS (0..3600000, 0 = no cap) not a number in range: using 120000\n");
+      fprintf(stderr,
+              "[framerate] NPS5_FRAMERATE_VIDEO_MAX_MS (0..3600000, 0 = no cap) not a number in range: using 120000\n");
   g_fr.video_max_ms = (unsigned long long)vmax;
   if (g_fr.l.video_scene)
-    fprintf(stderr, "[framerate] video=scene: only a video that has not looped and has played < %llu ms freezes the block%s\n",
-            g_fr.video_max_ms, g_fr.l.up_gain > 1.0 ? "; up also during a video" : "");
+      fprintf(
+          stderr,
+          "[framerate] video=scene: only a video that has not looped and has played < %llu ms freezes the block%s\n",
+          g_fr.video_max_ms, g_fr.l.up_gain > 1.0 ? "; up also during a video" : "");
   if (nps5_fr_probe_cfg(&g_fr.l, getenv("NPS5_FRAMERATE_UP_PROBE")))
-    fprintf(stderr, "[framerate] NPS5_FRAMERATE_UP_PROBE (0 or 1) not understood: off\n");
+      fprintf(stderr, "[framerate] NPS5_FRAMERATE_UP_PROBE (0 or 1) not understood: off\n");
   else if (g_fr.l.probe && !(g_fr.l.up_gain > 1.0)) {
-    fprintf(stderr, "[framerate] NPS5_FRAMERATE_UP_PROBE=1 needs NPS5_FRAMERATE_UP: probe off\n");
-    g_fr.l.probe = 0;
+      fprintf(stderr, "[framerate] NPS5_FRAMERATE_UP_PROBE=1 needs NPS5_FRAMERATE_UP: probe off\n");
+      g_fr.l.probe = 0;
   } else if (g_fr.l.probe)
-    fprintf(stderr, "[framerate] up probe: step %.2f, %llu-ms verdict, fast down on a failed probe, back-off 2..32 s\n",
-            NPS5_FR_PROBE_STEP, NPS5_FR_PROBE_WINDOW_NS / 1000000ull);
+      fprintf(stderr,
+              "[framerate] up probe: step %.2f, %llu-ms verdict, fast down on a failed probe, back-off 2..32 s\n",
+              NPS5_FR_PROBE_STEP, NPS5_FR_PROBE_WINDOW_NS / 1000000ull);
   if (nps5_fr_down_cfg(&g_fr.l, getenv("NPS5_FRAMERATE_DOWN_FAST")))
-    fprintf(stderr, "[framerate] NPS5_FRAMERATE_DOWN_FAST (0 or 1) not understood: off\n");
+      fprintf(stderr, "[framerate] NPS5_FRAMERATE_DOWN_FAST (0 or 1) not understood: off\n");
   else if (g_fr.l.down_fast && !(g_fr.l.up_gain > 1.0)) {
-    fprintf(stderr, "[framerate] NPS5_FRAMERATE_DOWN_FAST=1 needs NPS5_FRAMERATE_UP: off\n");
-    g_fr.l.down_fast = 0;
+      fprintf(stderr, "[framerate] NPS5_FRAMERATE_DOWN_FAST=1 needs NPS5_FRAMERATE_UP: off\n");
+      g_fr.l.down_fast = 0;
   } else if (g_fr.l.down_fast)
-    fprintf(stderr, "[framerate] down fast: a rate %.0f %% under the block for %llu ms moves it down at once (steps of at most %.0f %%)\n",
-            NPS5_FR_DOWN_FRAC * 100, NPS5_FR_DOWN_HYST_NS / 1000000ull, NPS5_FR_DOWN_MOST * 100);
+      fprintf(stderr,
+              "[framerate] down fast: a rate %.0f %% under the block for %llu ms moves it down at once (steps of at "
+              "most %.0f %%)\n",
+              NPS5_FR_DOWN_FRAC * 100, NPS5_FR_DOWN_HYST_NS / 1000000ull, NPS5_FR_DOWN_MOST * 100);
   // ratchet 2026-12-14, off by default: NPS5_FRAMERATE_SETTLE=1 (with UP): the block follows the measured mean rate up (never above it)
   if (nps5_fr_settle_cfg(&g_fr.l, getenv("NPS5_FRAMERATE_SETTLE")))
-    fprintf(stderr, "[framerate] NPS5_FRAMERATE_SETTLE (0, 1 or 2) not understood: off\n");
+      fprintf(stderr, "[framerate] NPS5_FRAMERATE_SETTLE (0, 1 or 2) not understood: off\n");
   else if (g_fr.l.settle && !(g_fr.l.up_gain > 1.0)) {
-    fprintf(stderr, "[framerate] NPS5_FRAMERATE_SETTLE=%d needs NPS5_FRAMERATE_UP: off\n", g_fr.l.settle);
-    g_fr.l.settle = 0;
+      fprintf(stderr, "[framerate] NPS5_FRAMERATE_SETTLE=%d needs NPS5_FRAMERATE_UP: off\n", g_fr.l.settle);
+      g_fr.l.settle = 0;
   } else if (g_fr.l.settle == 2)
-    fprintf(stderr, "[framerate] settle=2: tracking controller (groups of flip intervals, at most 6 automatic writes per 10 s)\n");
+      fprintf(stderr, "[framerate] settle=2: tracking controller (groups of flip intervals, at most 6 automatic writes "
+                      "per 10 s)\n");
   else if (g_fr.l.settle)
-    fprintf(stderr, "[framerate] settle: the mean rate of two %.0f-ms windows more than %.0f %% off the block moves it to that mean (250 ms while climbing); one interval > %.0f ms is a pause, not a rate\n",
-            NPS5_FR_SETTLE_WINDOW_S * 1000, NPS5_FR_SETTLE_FRAC * 100, NPS5_FR_PAUSE_S * 1000);
+      fprintf(stderr,
+              "[framerate] settle: the mean rate of two %.0f-ms windows more than %.0f %% off the block moves it to "
+              "that mean (250 ms while climbing); one interval > %.0f ms is a pause, not a rate\n",
+              NPS5_FR_SETTLE_WINDOW_S * 1000, NPS5_FR_SETTLE_FRAC * 100, NPS5_FR_PAUSE_S * 1000);
   if (nps5_fr_tune(&g_fr.l, getenv("NPS5_FRAMERATE_EMA"), getenv("NPS5_FRAMERATE_HYST_PCT"), getenv("NPS5_FRAMERATE_HYST_MS"), getenv("NPS5_FRAMERATE_WARM")))
     fprintf(stderr, "[framerate] NPS5_FRAMERATE_EMA (0 < v <= 1) / _HYST_PCT (0..50) / _HYST_MS (0..60000) / _WARM (0..36000): a value outside its range is ignored, the default stays\n");
 }
@@ -692,39 +723,57 @@ static void nps5_framerate_tick(GuestContext *ctx) {
   const int tracking = nps5_fr_tracking(&g_fr.l);
   const int restored = tracking && atomic_load(&g_fr_restore_pending) && atomic_exchange(&g_fr_restore_pending, 0);
   if (g_fr.frames == 0 || restored) {
-    double d; float f; uint64_t us;
-    memcpy(&d, b, 8); memcpy(&f, b + 8, 4); memcpy(&us, b + 16, 8);
-    double target = 0;
-    const int adopt = tracking ? nps5_fr_tracking_adopt(&g_fr.l, &g_fr.load, d, f, us, &target) : 0;
-    const int chk = tracking ? (adopt >= 0) : nps5_fr_block_check(d, f, us);
-    if (!chk) {
-      if (!restored && ++g_fr.tries < 300) return; // the title may not have initialised its data yet
-      g_fr.state = -1;
-      fprintf(stderr, "[framerate] block 0x%llx has unexpected values (f64 %g, f32 %g, u64 %llu): feature off\n", (unsigned long long)g_fr.addr, d, (double)f,
-              (unsigned long long)us);
+      double d;
+      float f;
+      uint64_t us;
+      memcpy(&d, b, 8);
+      memcpy(&f, b + 8, 4);
+      memcpy(&us, b + 16, 8);
+      double target = 0;
+      const int adopt = tracking ? nps5_fr_tracking_adopt(&g_fr.l, &g_fr.load, d, f, us, &target) : 0;
+      const int chk = tracking ? (adopt >= 0) : nps5_fr_block_check(d, f, us);
+      if (!chk) {
+          if (!restored && ++g_fr.tries < 300) return; // the title may not have initialised its data yet
+          g_fr.state = -1;
+          fprintf(stderr, "[framerate] block 0x%llx has unexpected values (f64 %g, f32 %g, u64 %llu): feature off\n",
+                  (unsigned long long)g_fr.addr, d, (double)f, (unsigned long long)us);
+          return;
+      }
+      if (tracking) {
+          if (adopt == 1) nps5_framerate_write(b, target);
+          g_fr.cur = g_fr.l.cur;
+          g_fr.ema = g_fr.l.ema;
+          g_fr.last_ns = g_fr.last_log_ns = g_fr.l.last_ns = now;
+          g_fr.log_frames = ++g_fr.frames;
+          fprintf(stderr, "[framerate] block 0x%llx verified: %g fps, tracking at %g fps\n",
+                  (unsigned long long)g_fr.addr, d, g_fr.cur);
+          return;
+      }
+      // pristine: 60; a consistent rewritten triple (a snapshot load brings back the block as this feature wrote it): adopt it
+      g_fr.cur = d;
+      g_fr.ema = d;
+      g_fr.l.cur = d;
+      g_fr.l.ema = d;
+      g_fr.l.period = 1.0 / d;
+      g_fr.l.last_ns = now;
+      fprintf(stderr,
+              "[framerate] block 0x%llx verified before: f64 %g, f32 %.9g, u64 %llu%s; real-time speed on, clamp "
+              "%.0f..%.0f fps\n",
+              (unsigned long long)g_fr.addr, d, (double)f, (unsigned long long)us,
+              chk == 1 ? " (a rewritten value, e.g. from a snapshot: adopted)" : "", g_fr.lo, g_fr.hi);
+      if (d < g_fr.l.lo || d > g_fr.l.hi) { // outside this session's clamp: follow at once
+          const double want = d < g_fr.l.lo ? g_fr.l.lo : g_fr.l.hi;
+          g_fr.l.cur = want;
+          g_fr.l.ema = want;
+          g_fr.l.period = 1.0 / want;
+          g_fr.l.rewrites++;
+          nps5_framerate_write(b, want);
+      }
+      g_fr.last_ns = now;
+      g_fr.last_log_ns = now;
+      g_fr.log_frames = 1;
+      g_fr.frames = 1;
       return;
-    }
-    if (tracking) {
-      if (adopt == 1) nps5_framerate_write(b, target);
-      g_fr.cur = g_fr.l.cur;
-      g_fr.ema = g_fr.l.ema;
-      g_fr.last_ns = g_fr.last_log_ns = g_fr.l.last_ns = now;
-      g_fr.log_frames = ++g_fr.frames;
-      fprintf(stderr, "[framerate] block 0x%llx verified: %g fps, tracking at %g fps\n", (unsigned long long)g_fr.addr, d, g_fr.cur);
-      return;
-    }
-    // pristine: 60; a consistent rewritten triple (a snapshot load brings back the block as this feature wrote it): adopt it
-    g_fr.cur = d; g_fr.ema = d; g_fr.l.cur = d; g_fr.l.ema = d; g_fr.l.period = 1.0 / d; g_fr.l.last_ns = now;
-    fprintf(stderr, "[framerate] block 0x%llx verified before: f64 %g, f32 %.9g, u64 %llu%s; real-time speed on, clamp %.0f..%.0f fps\n", (unsigned long long)g_fr.addr, d,
-            (double)f, (unsigned long long)us, chk == 1 ? " (a rewritten value, e.g. from a snapshot: adopted)" : "", g_fr.lo, g_fr.hi);
-    if (d < g_fr.l.lo || d > g_fr.l.hi) { // outside this session's clamp: follow at once
-      const double want = d < g_fr.l.lo ? g_fr.l.lo : g_fr.l.hi;
-      g_fr.l.cur = want; g_fr.l.ema = want; g_fr.l.period = 1.0 / want; g_fr.l.rewrites++;
-      nps5_framerate_write(b, want);
-    }
-    g_fr.last_ns = now; g_fr.last_log_ns = now; g_fr.log_frames = 1;
-    g_fr.frames = 1;
-    return;
   }
   g_fr.frames++;
   nps5_framerate_clamp_update(b, now);
@@ -745,13 +794,12 @@ static void nps5_framerate_tick(GuestContext *ctx) {
             g_fr.frames, inst, g_fr.ema, d, (double)f, (unsigned long long)us, g_fr.rewrites, fz[g_fr.last_frozen & 3],
             g_fr.load.streaming ? " streaming" : "");
     if (g_fr.l.probe)
-      fprintf(stderr, " probe %u ok %u failed %u", g_fr.l.probe_steps, g_fr.l.probe_ok, g_fr.l.probe_fails);
-    if (g_fr.l.down_fast)
-      fprintf(stderr, " down %u", g_fr.l.down_steps);
-    if (g_fr.l.settle)
-      fprintf(stderr, " settle %u pauses %u", g_fr.l.settle_steps, g_fr.l.settle_pauses);
+        fprintf(stderr, " probe %u ok %u failed %u", g_fr.l.probe_steps, g_fr.l.probe_ok, g_fr.l.probe_fails);
+    if (g_fr.l.down_fast) fprintf(stderr, " down %u", g_fr.l.down_steps);
+    if (g_fr.l.settle) fprintf(stderr, " settle %u pauses %u", g_fr.l.settle_steps, g_fr.l.settle_pauses);
     // the rate over the whole interval since the last line ("measured" above is one flip's rate)
-    fprintf(stderr, " window %.1f fps", (double)(g_fr.frames - g_fr.log_frames) * 1e9 / (double)(now - g_fr.last_log_ns));
+    fprintf(stderr, " window %.1f fps",
+            (double)(g_fr.frames - g_fr.log_frames) * 1e9 / (double)(now - g_fr.last_log_ns));
     g_fr.log_frames = g_fr.frames;
     fputc('\n', stderr);
     g_fr.last_log_ns = now;

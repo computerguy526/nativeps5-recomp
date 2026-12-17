@@ -867,87 +867,91 @@ static CondNode *get_host_cond(uint64_t guest_addr) {
 // signal takes the lk of the mutex last used with the condvar (cn->m): a
 // wake-up sent after the next owner took m cannot slip in before we sleep.
 static int gm_cond_wait_inner(GuestMutex *m, CondNode *cn, uint64_t me, const struct timespec *abs) {
-  MStat *s = mstat_slot();
-  MSTAT_ADD(s, cond_waits, 1);
-  if (GM_OWNER(m) != me) return EPERM;
-  const uint32_t depth = m->count;
-  gm_lk_lock(m, s);
-  atomic_store_explicit(&cn->m, m, memory_order_relaxed);
-  m->count = 0;
-  gm_released(m, mstat_now());
-  if (g_mutex_legacy) {
-    GM_SET_OWNER(m, 0);
-    pthread_cond_signal(&m->cv);
-  } else {
-    atomic_store_explicit(&m->owner, 0, memory_order_seq_cst);
-    if (atomic_load_explicit(&m->waiters, memory_order_seq_cst)) {
-      m->rel_t = mach_absolute_time();
-      pthread_cond_signal(&m->cv);
+    MStat *s = mstat_slot();
+    MSTAT_ADD(s, cond_waits, 1);
+    if (GM_OWNER(m) != me) return EPERM;
+    const uint32_t depth = m->count;
+    gm_lk_lock(m, s);
+    atomic_store_explicit(&cn->m, m, memory_order_relaxed);
+    m->count = 0;
+    gm_released(m, mstat_now());
+    if (g_mutex_legacy) {
+        GM_SET_OWNER(m, 0);
+        pthread_cond_signal(&m->cv);
+    } else {
+        atomic_store_explicit(&m->owner, 0, memory_order_seq_cst);
+        if (atomic_load_explicit(&m->waiters, memory_order_seq_cst)) {
+            m->rel_t = mach_absolute_time();
+            pthread_cond_signal(&m->cv);
+        }
     }
-  }
-  const int ctms = condtrace_ms();
-  uint64_t ct0 = 0;
-  double ct_timeout_ms = -1;
-  if (ctms) {
-    ct0 = uptime_ns();
-    if (abs) {
-      struct timespec nowts;
-      clock_gettime(CLOCK_REALTIME, &nowts);
-      ct_timeout_ms = (double)(abs->tv_sec - nowts.tv_sec) * 1e3 + (double)(abs->tv_nsec - nowts.tv_nsec) / 1e6;
+    const int ctms = condtrace_ms();
+    uint64_t ct0 = 0;
+    double ct_timeout_ms = -1;
+    if (ctms) {
+        ct0 = uptime_ns();
+        if (abs) {
+            struct timespec nowts;
+            clock_gettime(CLOCK_REALTIME, &nowts);
+            ct_timeout_ms = (double)(abs->tv_sec - nowts.tv_sec) * 1e3 + (double)(abs->tv_nsec - nowts.tv_nsec) / 1e6;
+        }
     }
-  }
-  int r = abs ? pthread_cond_timedwait(&cn->host_cond, &m->lk, abs) : pthread_cond_wait(&cn->host_cond, &m->lk);
-  if (ctms) {
-    const uint64_t ct1 = uptime_ns();
-    if ((ct1 - ct0) / 1000000ULL >= (uint64_t)ctms) {
-      const uint64_t sn = atomic_load_explicit(&cn->sig_ns, memory_order_relaxed);
-      fprintf(stderr, "[condwait] cond=0x%llx ms=%.0f timeout_ms=%.0f rc=%d end=%.0f tid=%llu lastsig_age_ms=%.0f lastsig_tid=%llu sigs=%llu\n",
-              (unsigned long long)cn->guest_addr, (double)(ct1 - ct0) / 1e6, ct_timeout_ms, r, (double)ct1 / 1e6,
-              (unsigned long long)(uintptr_t)pthread_self(), sn ? (double)(ct1 - sn) / 1e6 : -1.0,
-              (unsigned long long)atomic_load_explicit(&cn->sig_tid, memory_order_relaxed),
-              (unsigned long long)atomic_load_explicit(&cn->sig_count, memory_order_relaxed));
+    int r = abs ? pthread_cond_timedwait(&cn->host_cond, &m->lk, abs) : pthread_cond_wait(&cn->host_cond, &m->lk);
+    if (ctms) {
+        const uint64_t ct1 = uptime_ns();
+        if ((ct1 - ct0) / 1000000ULL >= (uint64_t)ctms) {
+            const uint64_t sn = atomic_load_explicit(&cn->sig_ns, memory_order_relaxed);
+            fprintf(stderr,
+                    "[condwait] cond=0x%llx ms=%.0f timeout_ms=%.0f rc=%d end=%.0f tid=%llu lastsig_age_ms=%.0f "
+                    "lastsig_tid=%llu sigs=%llu\n",
+                    (unsigned long long)cn->guest_addr, (double)(ct1 - ct0) / 1e6, ct_timeout_ms, r, (double)ct1 / 1e6,
+                    (unsigned long long)(uintptr_t)pthread_self(), sn ? (double)(ct1 - sn) / 1e6 : -1.0,
+                    (unsigned long long)atomic_load_explicit(&cn->sig_tid, memory_order_relaxed),
+                    (unsigned long long)atomic_load_explicit(&cn->sig_count, memory_order_relaxed));
+        }
     }
-  }
-  atomic_fetch_add_explicit(&m->waiters, 1, memory_order_seq_cst);
-  if (g_mutex_legacy) {
-    while (GM_OWNER(m) != 0) pthread_cond_wait(&m->cv, &m->lk);
-    GM_SET_OWNER(m, me);
-  } else {
-    while (!gm_cas(m, me, memory_order_seq_cst)) pthread_cond_wait(&m->cv, &m->lk);
-  }
-  atomic_fetch_sub_explicit(&m->waiters, 1, memory_order_relaxed);
-  m->count = depth;
-  m->acq_t = mstat_now();
-  pthread_mutex_unlock(&m->lk);
-  return r;
+    atomic_fetch_add_explicit(&m->waiters, 1, memory_order_seq_cst);
+    if (g_mutex_legacy) {
+        while (GM_OWNER(m) != 0)
+            pthread_cond_wait(&m->cv, &m->lk);
+        GM_SET_OWNER(m, me);
+    } else {
+        while (!gm_cas(m, me, memory_order_seq_cst))
+            pthread_cond_wait(&m->cv, &m->lk);
+    }
+    atomic_fetch_sub_explicit(&m->waiters, 1, memory_order_relaxed);
+    m->count = depth;
+    m->acq_t = mstat_now();
+    pthread_mutex_unlock(&m->lk);
+    return r;
 }
 
 static int gm_cond_wait(GuestMutex *m, CondNode *cn, uint64_t me, const struct timespec *abs) {
-  NPS5_SS_BEGIN(ss);
-  int r = gm_cond_wait_inner(m, cn, me, abs);
-  NPS5_SS_END(ss, NPS5_SS_COND_WAIT, 1);
-  return r;
+    NPS5_SS_BEGIN(ss);
+    int r = gm_cond_wait_inner(m, cn, me, abs);
+    NPS5_SS_END(ss, NPS5_SS_COND_WAIT, 1);
+    return r;
 }
 
 static int gc_signal_inner(CondNode *cn, bool all);
 static int gc_signal(CondNode *cn, bool all) {
-  NPS5_SS_BEGIN(ss);
-  int r = gc_signal_inner(cn, all);
-  NPS5_SS_END(ss, NPS5_SS_COND_SIGNAL, 0);
-  return r;
+    NPS5_SS_BEGIN(ss);
+    int r = gc_signal_inner(cn, all);
+    NPS5_SS_END(ss, NPS5_SS_COND_SIGNAL, 0);
+    return r;
 }
 
 static int gc_signal_inner(CondNode *cn, bool all) {
-  if (condtrace_ms()) {
-    atomic_store_explicit(&cn->sig_ns, uptime_ns(), memory_order_relaxed);
-    atomic_store_explicit(&cn->sig_tid, (uint64_t)(uintptr_t)pthread_self(), memory_order_relaxed);
-    atomic_fetch_add_explicit(&cn->sig_count, 1, memory_order_relaxed);
-  }
-  GuestMutex *m = g_mutex_legacy ? NULL : atomic_load_explicit(&cn->m, memory_order_acquire);
-  if (m) pthread_mutex_lock(&m->lk);
-  int r = all ? pthread_cond_broadcast(&cn->host_cond) : pthread_cond_signal(&cn->host_cond);
-  if (m) pthread_mutex_unlock(&m->lk);
-  return r;
+    if (condtrace_ms()) {
+        atomic_store_explicit(&cn->sig_ns, uptime_ns(), memory_order_relaxed);
+        atomic_store_explicit(&cn->sig_tid, (uint64_t)(uintptr_t)pthread_self(), memory_order_relaxed);
+        atomic_fetch_add_explicit(&cn->sig_count, 1, memory_order_relaxed);
+    }
+    GuestMutex *m = g_mutex_legacy ? NULL : atomic_load_explicit(&cn->m, memory_order_acquire);
+    if (m) pthread_mutex_lock(&m->lk);
+    int r = all ? pthread_cond_broadcast(&cn->host_cond) : pthread_cond_signal(&cn->host_cond);
+    if (m) pthread_mutex_unlock(&m->lk);
+    return r;
 }
 
 void shim_pthread_cond_init(GuestContext *ctx) {

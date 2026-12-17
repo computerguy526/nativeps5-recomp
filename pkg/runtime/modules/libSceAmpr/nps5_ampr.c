@@ -751,9 +751,9 @@ static int apr_execute_from(const uint8_t *rec, uint32_t bytes, uint32_t *posp, 
       break;
     }
     pos += sz;
-  }
-  *posp = pos;
-  return 0;
+    }
+    *posp = pos;
+    return 0;
 }
 static void apr_execute(const uint8_t *rec, uint32_t bytes) {
     uint32_t pos = 0;
@@ -976,7 +976,7 @@ static void *apr_worker(void *arg) {
         pthread_cond_broadcast(&g_done_cv);
         job_free(j);
     }
-  return NULL;
+    return NULL;
 }
 
 static void *apr_async_job(void *arg) {

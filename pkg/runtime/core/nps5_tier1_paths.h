@@ -6,6 +6,6 @@
 #include <stdlib.h>
 
 static inline const char *nps5_tier1_path(const char *env_name, const char *baked) {
-  const char *e = getenv(env_name);
-  return (e && *e) ? e : baked;
+    const char *e = getenv(env_name);
+    return (e && *e) ? e : baked;
 }

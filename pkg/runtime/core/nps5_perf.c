@@ -115,12 +115,12 @@ void (*g_nps5_guest_flip_hook)(void) = NULL;
 
 static void perf_hle_enter(void *fn) {
   for (int i = 0; i < 4 && g_flip_fns[i]; i++)
-    if (g_flip_fns[i] == fn) {
-      perf_flip(g_nps5_perf_level ? perf_thread() : NULL);
-      void (*hook)(void) = g_nps5_guest_flip_hook;
-      if (hook) hook();
-      break;
-    }
+      if (g_flip_fns[i] == fn) {
+          perf_flip(g_nps5_perf_level ? perf_thread() : NULL);
+          void (*hook)(void) = g_nps5_guest_flip_hook;
+          if (hook) hook();
+          break;
+      }
   if (!g_nps5_perf_level) return;
   PerfThread *t = perf_thread();
   if (!t) return;

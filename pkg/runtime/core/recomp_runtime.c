@@ -1015,8 +1015,8 @@ GuestContext *recomp_init_runtime_file(const char *image_filename,
   // 0. the start guard (nps5_buildguard.c): the game is the build this binary was translated from, the app is intact.
   //    Weak: the runtime test harnesses link without it.
   {
-    extern void nps5_buildguard_start(void) __attribute__((weak));
-    if (nps5_buildguard_start) nps5_buildguard_start();
+      extern void nps5_buildguard_start(void) __attribute__((weak));
+      if (nps5_buildguard_start) nps5_buildguard_start();
   }
 
   // 1. Try relative to app_root (e.g. from VFS discovery)

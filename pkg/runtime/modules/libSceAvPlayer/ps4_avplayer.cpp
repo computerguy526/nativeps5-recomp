@@ -766,7 +766,8 @@ public:
         m_total_pause_duration = std::chrono::steady_clock::duration(0);
         m_start_time = std::chrono::steady_clock::now();
         m_ever_looped.store(false);
-        m_play_since_ns.store(std::chrono::duration_cast<std::chrono::nanoseconds>(m_start_time.time_since_epoch()).count());
+        m_play_since_ns.store(
+            std::chrono::duration_cast<std::chrono::nanoseconds>(m_start_time.time_since_epoch()).count());
         m_state.store(AvState::Play);
 
         m_demuxer_thread = std::thread([this]() { demuxer_worker(); });
@@ -846,7 +847,9 @@ public:
     bool is_freezing(unsigned long long max_ms) {
         if (!is_playing()) return false;
         const long long since = m_play_since_ns.load();
-        const long long now = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+        const long long now =
+            std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch())
+                .count();
         const unsigned long long played_ms = now > since ? (unsigned long long)((now - since) / 1000000) : 0;
         return nps5_fr_video_player_freezes(m_ever_looped.load() ? 1 : 0, played_ms, max_ms) != 0;
     }
@@ -1714,8 +1717,8 @@ private:
     std::atomic<bool> m_jump_inflight{false}; // JumpToTime called, its marker not yet reached by the video decoder
     std::atomic<bool> m_is_looping{false};
     std::atomic<bool> m_is_eof{false};
-    std::atomic<bool> m_ever_looped{false};      // the demuxer looped this source since its start ([framerate] VIDEO=scene)
-    std::atomic<long long> m_play_since_ns{0};   // steady clock at start_playback (not moved by loops or jumps)
+    std::atomic<bool> m_ever_looped{false}; // the demuxer looped this source since its start ([framerate] VIDEO=scene)
+    std::atomic<long long> m_play_since_ns{0}; // steady clock at start_playback (not moved by loops or jumps)
     std::atomic<bool> m_eof_stop_event_sent{false};
     std::atomic<bool> m_workers_stop{false};
     std::atomic<bool> m_controller_stop{false};
@@ -1729,8 +1732,9 @@ private:
     SafeQueue<int32_t> m_warning_codes;
     uint64_t m_warning_guest = 0;
     bool m_next_frame_looped = false; // video decoder thread only
-    bool m_jump_event = false;         // NPS5_AVPLAYER_JUMP_EVENT (read when the player is made)
-    bool m_jump_event_pending = false; // video decoder thread only: a jump marker was taken, its first frame is not out yet
+    bool m_jump_event = false; // NPS5_AVPLAYER_JUMP_EVENT (read when the player is made)
+    bool m_jump_event_pending =
+        false; // video decoder thread only: a jump marker was taken, its first frame is not out yet
 
     std::thread m_demuxer_thread;
     std::thread m_video_decoder_thread;
@@ -1754,7 +1758,8 @@ extern "C" int nps5_avplayer_playing_count(void) {
 extern "C" int nps5_avplayer_freezing_count(unsigned long long max_ms) {
     std::lock_guard<std::mutex> lk(g_live_mu);
     int n = 0;
-    for (AvPlayer *p : g_live_players) n += p->is_freezing(max_ms) ? 1 : 0;
+    for (AvPlayer *p : g_live_players)
+        n += p->is_freezing(max_ms) ? 1 : 0;
     return n;
 }
 

@@ -37,7 +37,7 @@ int ps4_isem_destroy(int id);
 int ps4_isem_wait(int id, uint64_t timeout_ns);
 int ps4_isem_post(int id);
 int ps4_isem_getvalue(int id);
-void ps4_isem_reload_config(void);       // re-reads NPS5_SYNC_USEM / NPS5_SEM_SPIN_US (only while no semaphore exists)
+void ps4_isem_reload_config(void); // re-reads NPS5_SYNC_USEM / NPS5_SEM_SPIN_US (only while no semaphore exists)
 void ps4_isem_usem_stats(uint64_t out[3]); // NPS5_SYNC_USEM: kernel sleeps, wakes sent, waits won by the spin
 void ps4_ksem_reload_config(void);
 
