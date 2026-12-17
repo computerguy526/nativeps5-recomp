@@ -744,3 +744,63 @@ func TestLauncherEnvLineCap(t *testing.T) {
 		t.Fatal("an over-long line must fail loudly, not truncate")
 	}
 }
+
+// NPS5_LAUNCH_HOOK runs only when a NPS5_HOOK_NEED path is missing; the words it prints replace the environment, and a
+// non-zero exit ends the launch with that code.
+func TestLauncherHook(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("macOS launcher")
+	}
+	if _, err := exec.LookPath("clang"); err != nil {
+		t.Skip("clang")
+	}
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	contents := filepath.Join(dir, "G.app", "Contents")
+	writeTree(t, contents, "Resources/launch.env", "MacOS/nps5-title")
+	out := filepath.Join(dir, "env.out")
+	hookRan := filepath.Join(dir, "hook.ran")
+	_ = os.WriteFile(filepath.Join(contents, "MacOS", "nps5-title"), []byte("#!/bin/sh\necho \"$NPS5_PKG|$NPS5_OTHER|$HOOK_TRY\" > \""+out+"\"\n"), 0o755)
+	hook := filepath.Join(contents, "Resources", "hook")
+	tmp := t.TempDir()
+	if err := writeAssets(tmp, "launcher.c", "imgmount.h"); err != nil {
+		t.Fatal(err)
+	}
+	if err := compile("-O2", filepath.Join(tmp, "launcher.c"), "-o", filepath.Join(contents, "MacOS", "G")); err != nil {
+		t.Fatal(err)
+	}
+	run := func(hookBody, need string) (int, string, bool) {
+		_ = os.Remove(out)
+		_ = os.Remove(hookRan)
+		_ = os.WriteFile(hook, []byte(hookBody), 0o755)
+		env := "NPS5_TITLE_ID=X\nNPS5_PKG=/old/place.pkg\nNPS5_OTHER=kept\nNPS5_LAUNCH_HOOK=${CONTENTS}/Resources/hook\nNPS5_HOOK_NEED=" + need + "\n"
+		_ = os.WriteFile(filepath.Join(contents, "Resources", "launch.env"), []byte(env), 0o644)
+		c := exec.Command(filepath.Join(contents, "MacOS", "G"))
+		c.Env = append(os.Environ(), "NPS5_HOME="+dir)
+		_, err := c.CombinedOutput()
+		code := 0
+		if ee, ok := err.(*exec.ExitError); ok {
+			code = ee.ExitCode()
+		} else if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := os.ReadFile(out)
+		_, ranErr := os.Stat(hookRan)
+		return code, strings.TrimSpace(string(b)), ranErr == nil
+	}
+	good := "#!/bin/sh\ntouch \"" + hookRan + "\"\necho NPS5_PKG=/new/place.pkg\necho HOOK_TRY=ignored\necho junk\n"
+	if code, got, ran := run(good, "/nonexistent/old.pkg"); code != 0 || got != "/new/place.pkg|kept|" || !ran {
+		t.Fatalf("missing path: exit %d, %q, hook ran %v", code, got, ran)
+	}
+	if code, got, ran := run(good, "/nonexistent/old.pkg:"+dir); code != 0 || got != "/new/place.pkg|kept|" || !ran {
+		t.Fatalf("one of two paths missing: exit %d, %q, hook ran %v", code, got, ran)
+	}
+	if code, got, ran := run(good, dir); code != 0 || got != "/old/place.pkg|kept|" || ran {
+		t.Fatalf("all paths there: exit %d, %q, hook ran %v", code, got, ran)
+	}
+	if code, got, _ := run("#!/bin/sh\nexit 78\n", "/nonexistent/old.pkg"); code != 78 || got != "" {
+		t.Fatalf("hook exit 78: launcher exit %d, title ran %q", code, got)
+	}
+}

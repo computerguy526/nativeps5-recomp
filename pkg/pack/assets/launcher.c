@@ -2,7 +2,7 @@
 // CFBundleExecutable of a nps5 title bundle. Reads Contents/Resources/launch.env (KEY=VALUE lines;
 // ${CONTENTS} ${SUPPORT} ${HOME} are expanded), creates the per-title directories, points stdout/stderr at
 // logs/last.log, makes run/ the working directory and execs Contents/MacOS/nps5-title.
-// Variables already in the environment win (open --env K=V, tests, a shell).
+// Variables already in the environment win (open --env K=V, tests, a shell). Optional launch hook: see run_hook.
 #include <errno.h>
 #include <libgen.h>
 #include <mach-o/dyld.h>
@@ -12,6 +12,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #include <fcntl.h>
+#include <sys/wait.h>
 
 #include "imgmount.h"
 
@@ -35,6 +36,54 @@ static void expand(char *out, size_t cap, const char *in, const char *contents, 
     else out[n++] = *in++;
   }
   out[n] = 0;
+}
+
+// NPS5_LAUNCH_HOOK=<program> (expanded launch.env word): run before the title starts when any path of NPS5_HOOK_NEED
+// (colon separated, expanded) is missing, e.g. a game package that moved. The program prints KEY=VALUE lines on stdout;
+// NPS5_* and PS4_APP_DIR words among them replace the environment. A non-zero exit ends the launch with that code.
+static int run_hook(void) {
+    const char *hook = getenv("NPS5_LAUNCH_HOOK"), *need = getenv("NPS5_HOOK_NEED");
+    if (!hook || !*hook) return 0;
+    if (need && *need) {
+        char buf[4096];
+        snprintf(buf, sizeof buf, "%s", need);
+        int missing = 0;
+        for (char *save = NULL, *tok = strtok_r(buf, ":", &save); tok; tok = strtok_r(NULL, ":", &save))
+            if (access(tok, F_OK)) missing = 1;
+        if (!missing) return 0;
+    }
+    int pfd[2];
+    if (access(hook, X_OK) || pipe(pfd)) {
+        fprintf(stderr, "nps5: launch hook %s is not runnable: %s\n", hook, strerror(errno));
+        return 79;
+    }
+    pid_t pid = fork();
+    if (pid < 0) return 79;
+    if (!pid) {
+        dup2(pfd[1], 1);
+        close(pfd[0]);
+        close(pfd[1]);
+        execl(hook, hook, (char *)NULL);
+        _exit(127);
+    }
+    close(pfd[1]);
+    static char out[65536];
+    size_t n = 0;
+    ssize_t r;
+    while (n < sizeof out - 1 && (r = read(pfd[0], out + n, sizeof out - 1 - n)) > 0)
+        n += (size_t)r;
+    close(pfd[0]);
+    out[n] = 0;
+    int st = 0;
+    waitpid(pid, &st, 0);
+    if (!WIFEXITED(st) || WEXITSTATUS(st)) return WIFEXITED(st) ? WEXITSTATUS(st) : 79;
+    for (char *save = NULL, *ln = strtok_r(out, "\n", &save); ln; ln = strtok_r(NULL, "\n", &save)) {
+        char *eq = strchr(ln, '=');
+        if (!eq) continue;
+        *eq = 0;
+        if (!strncmp(ln, "NPS5_", 5) || !strcmp(ln, "PS4_APP_DIR")) setenv(ln, eq + 1, 1);
+    }
+    return 0;
 }
 
 int main(int argc, char **argv) {
@@ -128,6 +177,11 @@ int main(int argc, char **argv) {
   if (fd >= 0) { dup2(fd, 1); dup2(fd, 2); if (fd > 2) close(fd); }
   int nul = open("/dev/null", O_RDONLY); if (nul >= 0) { dup2(nul, 0); if (nul > 2) close(nul); }
   if (chdir(run)) fprintf(stderr, "nps5: chdir %s: %s\n", run, strerror(errno));
+  int hook_rc = run_hook();
+  if (hook_rc) {
+      fprintf(stderr, "nps5: the launch hook ended the start (exit %d)\n", hook_rc);
+      return hook_rc;
+  }
   const char *dump = getenv("NPS5_APP0_DIR");
   if (!dump || !*dump) dump = getenv("PS4_APP_DIR");
   if (dump && access(dump, R_OK)) fprintf(stderr, "nps5: WARNING: the game dump %s is not readable (moved or unmounted?)\n", dump);
