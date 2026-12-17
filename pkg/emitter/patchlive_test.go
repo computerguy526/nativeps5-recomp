@@ -81,13 +81,38 @@ func TestPatchLiveBinds(t *testing.T) {
 	if _, err := applyChoice(e2, &PatchProfile{TitleID: "TEST00001", Builds: []PatchBuild{{Version: "01.007", Patches: []Patch{p}}}}, liveImg); err != nil {
 		t.Errorf("data site with the build's own word: %v", err)
 	}
-	// A 64-bit load cannot be an override.
-	img := map[uint64][]byte{0x7000: {0x48, 0x8b, 0x03}, 0x7100: liveImg[0x7100], 0x7200: liveImg[0x7200]}
-	p = liveTestPatch()
-	p.Sites[0].Bytes = "488b03"
-	e3 := replTestEmitter(img, nil, nil)
-	e3.lifter = lifter.NewArm64LifterMode(nil, lifter.AddrBase)
-	if _, err := applyChoice(e3, &PatchProfile{TitleID: "TEST00001", Builds: []PatchBuild{{Version: "01.007", Patches: []Patch{p}}}}, img); err == nil {
-		t.Errorf("override on mov rax, [rbx] accepted")
+	// A 64-bit load "mov r64, m64" is an override site whose slot replaces the whole register (p1440fix: ASTRO BOT's
+	// packed display size): values below 2^63 (bit 63 is keep), no keep_negative. A 64-bit register move stays refused.
+	img := map[uint64][]byte{0x7000: {0x48, 0x8b, 0x03}, 0x7100: liveImg[0x7100], 0x7200: liveImg[0x7200], 0x7400: {0x48, 0x89, 0xd8}}
+	bind64 := func(f func(p *Patch)) (*AsmEmitter, error) {
+		p := liveTestPatch()
+		p.Sites[0].Bytes = "488b03"
+		p.Sites[0].Values = []string{"0x5a000000a00", "keep"}
+		f(&p)
+		e := replTestEmitter(img, nil, nil)
+		e.lifter = lifter.NewArm64LifterMode(nil, lifter.AddrBase)
+		_, err := applyChoice(e, &PatchProfile{TitleID: "TEST00001", Builds: []PatchBuild{{Version: "01.007", Patches: []Patch{p}}}}, img)
+		return e, err
+	}
+	e3, err := bind64(func(p *Patch) {})
+	if err != nil {
+		t.Fatalf("override on mov rax, [rbx]: %v", err)
+	}
+	if o := e3.patch.sites[0x7000+replBias]; o.kind != lifter.PatchValueOverride || o.vals[0] != 0x5a000000a00 || o.vals[1] != lifter.PatchOverrideKeep {
+		t.Errorf("64-bit override %+v", o)
+	}
+	for name, f := range map[string]func(p *Patch){
+		"bit 63":        func(p *Patch) { p.Sites[0].Values[0] = "0x8000000000000000" },
+		"keep_negative": func(p *Patch) { p.Sites[0].KeepNegative = true },
+		"no keep":       func(p *Patch) { p.Sites[0].Values[1] = "1" },
+		"reg move":      func(p *Patch) { p.Sites[0].Addr = "0x7400"; p.Sites[0].Bytes = "4889d8" },
+	} {
+		if _, err := bind64(f); err == nil {
+			t.Errorf("64-bit override %s accepted", name)
+		}
+	}
+	// The 32-bit site keeps its 32-bit bound.
+	if _, err := bind64(func(p *Patch) { p.Sites[1].Values[0] = "0x5a000000a00" }); err == nil {
+		t.Errorf("a 32-bit override took a 64-bit value")
 	}
 }

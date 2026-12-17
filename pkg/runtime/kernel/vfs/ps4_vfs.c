@@ -1356,9 +1356,25 @@ static size_t g_scene_klen = 7;
 // are immutable once published, so the pointer stays valid.
 static _Atomic(const char *) g_scene_current;
 static char g_scene_skip[160] = "ui_";
+// Installed once before guest threads start. Serialize transitions from concurrent
+// opens, including revisits (the known-name path runs outside g_lvl_mu).
+static void (*g_scene_hook)(const char *);
+static pthread_mutex_t g_scene_mu = PTHREAD_MUTEX_INITIALIZER;
+void nps5_vfs_set_scene_hook(void (*hook)(const char *)) {
+    g_scene_hook = hook;
+}
 static void scene_set_current(const char *entry) {
     if (atomic_load_explicit(&g_scene_current, memory_order_relaxed) == entry) return;
     if (nps5_scene_tag_skipped(entry, g_scene_skip)) return;
+    if (g_scene_hook) {
+        pthread_mutex_lock(&g_scene_mu);
+        if (atomic_load_explicit(&g_scene_current, memory_order_relaxed) != entry) {
+            g_scene_hook(entry);
+            atomic_store_explicit(&g_scene_current, entry, memory_order_release);
+        }
+        pthread_mutex_unlock(&g_scene_mu);
+        return;
+    }
     atomic_store_explicit(&g_scene_current, entry, memory_order_release);
 }
 __attribute__((visibility("default"), used)) const char *nps5_vfs_current_scene(void) {
@@ -1382,6 +1398,7 @@ int ps4_vfs_scene_key_parse(const char *v, char *key, size_t cap, size_t *klen) 
 // Re-read the environment and forget every logged name (constructor; also used by tests).
 void ps4_vfs_scene_reset(void) {
   pthread_mutex_lock(&g_lvl_mu);
+  if (g_scene_hook) atomic_store_explicit(&g_scene_current, NULL, memory_order_release);
   atomic_store_explicit(&g_lvl_count, 0, memory_order_release);
   g_lvl_off = getenv("NPS5_NO_LEVEL_LOG") != NULL;
   g_lvl_alias = getenv("NPS5_NO_LEVEL_ALIAS") == NULL;

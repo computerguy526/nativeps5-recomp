@@ -327,3 +327,28 @@ func firstDiff(a, b string) string {
 	}
 	return fmt.Sprintf("lengths %d vs %d lines", len(la), len(lb))
 }
+
+// TestDmemRanges: NPS5_DMEM_RANGES=1 (console range semantics for direct memory: a release frees exactly its range, a
+// map may span adjacent allocations) on synthetic sequences, and the same sequences with the word off as the negative
+// control (whole-allocation release, a map inside one allocation only). tests/memory_vm_test/dmem_ranges_test.c.
+func TestDmemRanges(t *testing.T) {
+	bin := buildVMProgram(t, "dmem_ranges_test.c")
+	for _, c := range []struct {
+		mode string
+		env  []string
+	}{
+		{"ranges", []string{"NPS5_DMEM_RANGES=1"}},
+		{"ranges", []string{"NPS5_DMEM_RANGES=1", "NPS5_DMEM_FASTMAP=1", "NPS5_DMEM_TRACE=1"}},
+		{"legacy", []string{"NPS5_DMEM_RANGES=0"}},
+		{"legacy", []string{"NPS5_DMEM_RANGES=0", "NPS5_DMEM_TRACE=1"}},
+	} {
+		out, err := runVMProgram(t, bin, c.env, c.mode)
+		if err != nil || !strings.Contains(out, "DMEM RANGES OK") {
+			t.Errorf("%s %v: %v\n%s", c.mode, c.env, err, out)
+		}
+	}
+	// The mode and the word must agree: a ranges run without the word fails (the test checks it is not vacuous).
+	if out, err := runVMProgram(t, bin, []string{"NPS5_DMEM_RANGES=0"}, "ranges"); err == nil || strings.Contains(out, "DMEM RANGES OK") {
+		t.Errorf("ranges mode without the word must fail:\n%s", out)
+	}
+}

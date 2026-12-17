@@ -74,6 +74,25 @@ func TestPatchProfileBindsTheMatchingBuild(t *testing.T) {
 	}
 }
 
+func TestPatchFunctionGuard(t *testing.T) {
+	p := patchTestProfile()
+	p.Builds = p.Builds[1:]
+	patch := &p.Builds[0].Patches[0]
+	patch.FunctionGuards = []PatchFunctionGuard{{"0x3000", 5, hexSHA([]byte{0xb8, 1, 0, 0, 0})}}
+	e := patchTestEmitter()
+	rep, err := e.ApplyPatchProfile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, bound := e.patch.sites[0x3000+replBias]; bound || rep.Sites != 2 {
+		t.Fatalf("guard created a patch site: %+v", rep)
+	}
+	patch.FunctionGuards[0].FuncSHA256 = hexSHA([]byte{0xb8, 2, 0, 0, 0})
+	if _, err := patchTestEmitter().ApplyPatchProfile(p); err == nil || !strings.Contains(err.Error(), "different build") {
+		t.Fatalf("mismatched guard: %v", err)
+	}
+}
+
 func TestPatchProfileRefusals(t *testing.T) {
 	mut := func(f func(p *Patch)) *PatchProfile {
 		p := patchTestProfile()

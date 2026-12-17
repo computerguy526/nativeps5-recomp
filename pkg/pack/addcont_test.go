@@ -19,7 +19,7 @@ func TestParseAddcont(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(a) != 2 || a[0] != (Addon{"ADDONA0000000001", "UP0000-PPSA00000_00-ADDONA0000000001", 3, 4}) || a[1] != (Addon{"B", "", 2, 0}) {
+	if len(a) != 2 || a[0] != (Addon{"ADDONA0000000001", "UP0000-PPSA00000_00-ADDONA0000000001", 3, 4, ""}) || a[1] != (Addon{"B", "", 2, 0, ""}) {
 		t.Fatalf("parsed %+v", a)
 	}
 	// the text written back is what the runtime reads, and parses to the same set
@@ -32,7 +32,9 @@ func TestParseAddcont(t *testing.T) {
 func TestParseAddcontRejects(t *testing.T) {
 	for name, text := range map[string]string{
 		"no format line":      "LABEL\t-\t3\t4\n",
-		"other format":        "# nps5addcont/2\nLABEL\t-\t3\t4\n",
+		"other format":        "# nps5addcont/9\nLABEL\t-\t3\t4\n",
+		"v2 four columns":     "# nps5addcont/2\nLABEL\t-\t3\t4\n",
+		"v2 relative data":    "# nps5addcont/2\nLABEL\t-\t2\t4\tdlc/x\n",
 		"empty":               "",
 		"17-char label":       "# nps5addcont/1\nADDONA00000000017\t-\t3\t4\n",
 		"space in label":      "# nps5addcont/1\nA B\t-\t3\t4\n",
@@ -97,5 +99,22 @@ func TestWriteAddcont(t *testing.T) {
 	}
 	if b, err := os.ReadFile(filepath.Join(res, AddcontFile)); err != nil || string(b) != testManifest {
 		t.Fatalf("bundled %q %v", b, err)
+	}
+}
+
+// nps5addcont/2: content add-ons carry their data folder; a set without one is written in the old format (USER 12-14).
+func TestParseAddcontV2(t *testing.T) {
+	text := "# nps5addcont/2\n# label\tcontent_id\tpackage_type\tdownload_status\tdata\n" +
+		"KEYONLY000000001\t-\t3\t4\t-\n" +
+		"STAGE00000000002\tUP0000-PPSA00000_00-STAGE00000000002\t2\t4\t/Volumes/x/DLC/STAGE00000000002\n"
+	a, err := ParseAddcont(text)
+	if err != nil || len(a) != 2 || a[0].Data != "" || a[1].Data != "/Volumes/x/DLC/STAGE00000000002" || a[1].PackageType != 2 {
+		t.Fatalf("parsed %+v %v", a, err)
+	}
+	if got := AddcontText(a); got != text {
+		t.Fatalf("round trip:\n%s", got)
+	}
+	if got := AddcontText(a[:1]); !strings.HasPrefix(got, "# nps5addcont/1\n") || strings.Count(got, "\t") != 3+3 {
+		t.Fatalf("licence-only set must stay nps5addcont/1:\n%s", got)
 	}
 }

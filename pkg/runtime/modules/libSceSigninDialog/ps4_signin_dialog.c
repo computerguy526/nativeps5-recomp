@@ -20,6 +20,17 @@ static inline void *recomp_guest_to_host(const GuestContext *ctx, uint64_t gaddr
     return NULL;
 }
 
+/* NPS5_SIGNIN_RESULT_BYTES=<n> (profile word; Cronos PPSA24096 sets 16): sceSigninDialogGetResult writes only the first n
+ * bytes of the result. Cronos' SceSigninDialogResult is { i32 result; i32 reserved[3]; } (16 bytes on its stack) and the
+ * whole 48-byte host struct smashed the guest stack ("stack smashing" right after sceSigninDialogUpdateStatus). Unset, 0
+ * or out of range = the whole struct (the old behaviour, every other title). */
+size_t nps5_signin_result_bytes(void) {
+    const char *e = getenv("NPS5_SIGNIN_RESULT_BYTES");
+    long n = (e && *e) ? strtol(e, NULL, 10) : 0;
+    if (n < (long)sizeof(OrbisCommonDialogResult) || n > (long)sizeof(OrbisSigninDialogResult)) return sizeof(OrbisSigninDialogResult);
+    return (size_t)n;
+}
+
 int32_t sceSigninDialogInitialize(void) {
     pthread_mutex_lock(&g_signin_mutex);
     g_signin_status = ORBIS_COMMON_DIALOG_STATUS_INITIALIZED;
@@ -77,7 +88,7 @@ int32_t sceSigninDialogGetResult(OrbisSigninDialogResult *result) {
         pthread_mutex_unlock(&g_signin_mutex);
         return (int32_t)0x80b80006;
     }
-    *result = g_signin_result;
+    memcpy(result, &g_signin_result, nps5_signin_result_bytes());
     pthread_mutex_unlock(&g_signin_mutex);
     return 0;
 }

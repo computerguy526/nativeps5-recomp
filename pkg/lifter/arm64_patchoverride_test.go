@@ -16,7 +16,8 @@ import (
 )
 
 // Override sites (live choice settings): a 32-bit register move whose result the slot replaces
-// unless the slot is "keep" (bit 63) or, with KeepNegative, the own result is negative.
+// unless the slot is "keep" (bit 63) or, with KeepNegative, the own result is negative; or a 64-bit
+// load "mov r64, m64" whose whole register the slot replaces (wide).
 var overrideSeqs = []struct {
 	name    string
 	code    []string
@@ -25,21 +26,32 @@ var overrideSeqs = []struct {
 	rcx     uint64 // RCX before the sequence
 	own     uint64 // RAX without a patch
 	rcxOut  func(r14 uint64) uint64
+	wide    bool // mov r64, m64: the slot's bits 0-62 replace the whole register
 }{
 	// mov eax, dword ptr [rbx]            (rbx -> 1920.0f)
-	{"load", []string{"8b03"}, 0, false, 0x1234, uint64(math.Float32bits(1920)), nil},
+	{"load", []string{"8b03"}, 0, false, 0x1234, uint64(math.Float32bits(1920)), nil, false},
+	// mov rax, qword ptr [rbx]            (rbx -> 0x0000abcd_<1920.0f>)
+	{"load64", []string{"488b03"}, 0, false, 0x1234, 0xabcd00000000 | uint64(math.Float32bits(1920)), nil, true},
+	// lea rsp, [rax+0x100] ; cmp r14, 1 ; mov rax, [rax+0x500] ; pushfq ; pop rcx
+	// The load overwrites its own base. Check all arithmetic flags across both slot paths.
+	{"load64-alias", []string{"488da000010000", "4983fe01", "488b8000050000", "9c", "59"}, 11, false, 0x1234, 0x87000000f00, func(r14 uint64) uint64 {
+		if r14 == 0 {
+			return 0x297 // 0 - 1: SF, AF, PF, CF
+		}
+		return 0x246 // 1 - 1: ZF, PF
+	}, true},
 	// mov eax, ecx
-	{"reg", []string{"89c8"}, 0, false, 0x1234, 0x1234, nil},
+	{"reg", []string{"89c8"}, 0, false, 0x1234, 0x1234, nil, false},
 	// mov eax, ecx with keep_negative, a positive and a negative own value
-	{"reg-kn-pos", []string{"89c8"}, 0, true, 0x1234, 0x1234, nil},
-	{"reg-kn-neg", []string{"89c8"}, 0, true, 0x80000005, 0x80000005, nil},
+	{"reg-kn-pos", []string{"89c8"}, 0, true, 0x1234, 0x1234, nil, false},
+	{"reg-kn-neg", []string{"89c8"}, 0, true, 0x80000005, 0x80000005, nil, false},
 	// cmp r14, 1 ; mov eax, [rbx] ; sbb ecx, ecx    (CF of the compare is live across the site)
 	{"cmp-load-sbb", []string{"4983fe01", "8b03", "19c9"}, 4, false, 0x1234, uint64(math.Float32bits(1920)), func(r14 uint64) uint64 {
 		if r14 == 0 {
 			return 0xffffffff
 		}
 		return 0
-	}},
+	}, false},
 }
 
 func TestPatchOverrideTarget(t *testing.T) {
@@ -50,7 +62,10 @@ func TestPatchOverrideTarget(t *testing.T) {
 		{"8b03", true},        // mov eax, [rbx]
 		{"89c8", true},        // mov eax, ecx
 		{"448b7b0c", true},    // mov r15d, [rbx+0xc]
-		{"488b03", false},     // mov rax, [rbx]
+		{"488b03", true},      // mov rax, [rbx] (64-bit: the whole register)
+		{"4c8b7b0c", true},    // mov r15, [rbx+0xc]
+		{"4889d8", false},     // mov rax, rbx (a 64-bit register move)
+		{"480303", false},     // add rax, [rbx]
 		{"8a03", false},       // mov al, [rbx]
 		{"b878563412", false}, // mov eax, imm (a "value" site)
 		{"0303", true},        // add eax, [rbx] (allowed with keep_negative only: PatchOverrideAddOK)
@@ -66,6 +81,10 @@ func TestPatchOverrideTarget(t *testing.T) {
 	if PatchOverrideAddOK(decodeHex(t, "44037308"), false) == nil || PatchOverrideAddOK(decodeHex(t, "44037308"), true) != nil ||
 		PatchOverrideAddOK(decodeHex(t, "8b03"), false) != nil {
 		t.Errorf("an override on an add needs keep_negative, a mov does not")
+	}
+	if PatchOverrideAddOK(decodeHex(t, "488b03"), true) == nil || PatchOverrideAddOK(decodeHex(t, "488b03"), false) != nil ||
+		!PatchOverride64(decodeHex(t, "488b03")) || PatchOverride64(decodeHex(t, "8b03")) || PatchOverride64(decodeHex(t, "4889d8")) {
+		t.Errorf("a 64-bit override site: mov r64, m64 only, never keep_negative")
 	}
 	l := NewArm64LifterMode(nil, AddrBase)
 	l.SetPatchValueSites(map[uint64]PatchValueSite{0x30000: {Slot: 1, Kind: PatchValueData32}})
@@ -139,13 +158,17 @@ func TestPatchOverrideExec(t *testing.T) {
 	}
 	fmt.Fprintf(&c, `};
 int main(void) {
-    static float konst = 1920.0f;
+    static uint64_t display[0x500 / 8 + 1]; /* space for the guest flags stack and the packed size */
+    display[0x500 / 8] = 0x87000000f00ull;
+    static uint64_t konst; /* 1920.0f in the low half (the 32-bit loads), 0xabcd in the high half (the 64-bit load) */
+    union { float f; uint32_t u; } k = {1920.0f};
+    konst = 0xabcd00000000ull | k.u;
     for (int f = 0; f < %d; f++)
         for (int v = 0; v < %d; v++)
             for (uint64_t r14 = 0; r14 < 2; r14++) {
                 static uint64_t tcb[32], ctx[512];
                 tcb[0x70 / 8] = (uint64_t)ctx;
-                uint64_t st[6] = {0x1111, (uint64_t)&konst, rcx0[f], 0x2222, r14, (uint64_t)tcb};
+                uint64_t st[6] = {(uint64_t)display, (uint64_t)&konst, rcx0[f], 0x2222, r14, (uint64_t)tcb};
                 for (int i = 0; i < 64; i++) nps5_guest_patch_values[i] = 0x5a5a5a5a5a5a5a5aull + i;
                 nps5_guest_patch_values[%d] = vals[v];
                 fns[f](st);
@@ -178,6 +201,9 @@ int main(void) {
 					rax := s.own
 					if on && sv>>63 == 0 && !(s.keepNeg && s.own&0x80000000 != 0) {
 						rax = sv & 0xffffffff
+						if s.wide {
+							rax = sv
+						}
 					}
 					rcx := s.rcx
 					if s.rcxOut != nil {

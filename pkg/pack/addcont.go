@@ -21,12 +21,18 @@ import (
 //	EXAMPLEADDON0001	UP0000-PPSA00000_00-EXAMPLEADDON0001	3	4
 //
 // Ids only: an entitlement label (1-16 of A-Z a-z 0-9 _ - .), the content id or "-", the package type (0-6) and the
-// download status (0-4). No paths, no keys, no game content.
+// download status (0-4). No keys, no game content.
+//
+// Format nps5addcont/2 (content add-ons, e.g. an extra stage) has a fifth column: the absolute folder on the player's
+// machine that holds the add-on's files (a decrypted folder dump), or "-". The runtime mounts it read-only at /addcont<N>
+// and leaves the add-on out when the folder is missing. A set without data folders is written as nps5addcont/1, as before.
 const (
-	AddcontEnv    = "NPS5_ADDCONT_FILE"
-	AddcontFile   = "addcont.tsv"
-	addcontFormat = "nps5addcont/1"
-	addcontMax    = 2500
+	AddcontEnv     = "NPS5_ADDCONT_FILE"
+	AddcontFile    = "addcont.tsv"
+	addcontFormat  = "nps5addcont/1"
+	addcontFormat2 = "nps5addcont/2"
+	addcontDataMax = 1000
+	addcontMax     = 2500
 )
 
 // Addon is one row of the manifest.
@@ -35,6 +41,7 @@ type Addon struct {
 	ContentID      string // "" for "-"
 	PackageType    uint32
 	DownloadStatus uint32
+	Data           string // nps5addcont/2: the add-on's data folder on this machine, "" = none
 }
 
 var (
@@ -46,15 +53,16 @@ var (
 func ParseAddcont(text string) ([]Addon, error) {
 	var out []Addon
 	seen := map[string]bool{}
-	format := false
+	format, v2 := false, false
 	for n, line := range strings.Split(text, "\n") {
 		line = strings.TrimRight(line, "\r ")
 		if line == "" {
 			continue
 		}
 		if !format {
-			if line != "# "+addcontFormat {
-				return nil, fmt.Errorf("add-on manifest: the first line must be %q, got %q", "# "+addcontFormat, line)
+			v2 = line == "# "+addcontFormat2
+			if line != "# "+addcontFormat && !v2 {
+				return nil, fmt.Errorf("add-on manifest: the first line must be %q or %q, got %q", "# "+addcontFormat, "# "+addcontFormat2, line)
 			}
 			format = true
 			continue
@@ -63,8 +71,19 @@ func ParseAddcont(text string) ([]Addon, error) {
 			continue
 		}
 		f := strings.Split(line, "\t")
-		if len(f) != 4 {
-			return nil, fmt.Errorf("add-on manifest line %d: want 4 tab-separated columns, got %d", n+1, len(f))
+		want := 4
+		if v2 {
+			want = 5
+		}
+		if len(f) != want {
+			return nil, fmt.Errorf("add-on manifest line %d: want %d tab-separated columns, got %d", n+1, want, len(f))
+		}
+		data := ""
+		if v2 && f[4] != "-" {
+			if !strings.HasPrefix(f[4], "/") || len(f[4]) < 2 || len(f[4]) > addcontDataMax || strings.ContainsFunc(f[4], func(r rune) bool { return r < 0x20 || r == 0x7f }) {
+				return nil, fmt.Errorf("add-on manifest line %d: data folder %q must be \"-\" or an absolute path", n+1, f[4])
+			}
+			data = f[4]
 		}
 		if !addcontLabelRe.MatchString(f[0]) {
 			return nil, fmt.Errorf("add-on manifest line %d: %q is not an entitlement label (1-16 of A-Z a-z 0-9 _ - .)", n+1, f[0])
@@ -85,7 +104,7 @@ func ParseAddcont(text string) ([]Addon, error) {
 		if cid == "-" {
 			cid = ""
 		}
-		out = append(out, Addon{Label: f[0], ContentID: cid, PackageType: uint32(pt), DownloadStatus: uint32(ds)})
+		out = append(out, Addon{Label: f[0], ContentID: cid, PackageType: uint32(pt), DownloadStatus: uint32(ds), Data: data})
 		if len(out) > addcontMax {
 			return nil, fmt.Errorf("add-on manifest: more than %d add-ons", addcontMax)
 		}
@@ -98,14 +117,30 @@ func ParseAddcont(text string) ([]Addon, error) {
 
 // AddcontText writes the manifest of a set of add-ons (the form the runtime reads).
 func AddcontText(addons []Addon) string {
+	v2 := false
+	for _, a := range addons {
+		v2 = v2 || a.Data != ""
+	}
 	var b strings.Builder
-	b.WriteString("# " + addcontFormat + "\n# label\tcontent_id\tpackage_type\tdownload_status\n")
+	if v2 {
+		b.WriteString("# " + addcontFormat2 + "\n# label\tcontent_id\tpackage_type\tdownload_status\tdata\n")
+	} else {
+		b.WriteString("# " + addcontFormat + "\n# label\tcontent_id\tpackage_type\tdownload_status\n")
+	}
 	for _, a := range addons {
 		cid := a.ContentID
 		if cid == "" {
 			cid = "-"
 		}
-		fmt.Fprintf(&b, "%s\t%s\t%d\t%d\n", a.Label, cid, a.PackageType, a.DownloadStatus)
+		fmt.Fprintf(&b, "%s\t%s\t%d\t%d", a.Label, cid, a.PackageType, a.DownloadStatus)
+		if v2 {
+			d := a.Data
+			if d == "" {
+				d = "-"
+			}
+			b.WriteString("\t" + d)
+		}
+		b.WriteString("\n")
 	}
 	return b.String()
 }

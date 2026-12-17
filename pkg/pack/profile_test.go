@@ -98,6 +98,17 @@ func TestRepoProfilesLoad(t *testing.T) {
 	if p.Env["NPS5_VQ_RESERVED_UNCOMMITTED"] != "1" || p.Env["NPS5_AVPLAYER_CLOSE_CALLER_CTX"] != "1" {
 		t.Fatalf("PPSA28997: base + title env not merged: %v", p.Env)
 	}
+	// The jump-complete event is this title's alone: the Unity base (and so the other Unity titles) does not set it.
+	if p.Env["NPS5_AVPLAYER_JUMP_EVENT"] != "1" {
+		t.Fatalf("PPSA28997: NPS5_AVPLAYER_JUMP_EVENT not in the title profile: %v", p.Env)
+	}
+	baseText, err := os.ReadFile(filepath.Join(repo, "profiles", "engines", "unity-ps5.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(baseText), "\"NPS5_AVPLAYER_JUMP_EVENT\":") {
+		t.Fatalf("unity-ps5 base sets NPS5_AVPLAYER_JUMP_EVENT: title-only until the other Unity title is checked")
+	}
 }
 
 // TestSarosProfileLightFunctionQuality: the SAROS (PPSA07631) profile keeps the approved r.LightFunctionQuality=1 in its UE
@@ -476,6 +487,40 @@ func TestPpsa19461ProfileUlt(t *testing.T) {
 		}
 		if v, ok := q.Env["NPS5_ULT"]; ok {
 			t.Errorf("%s must not set NPS5_ULT (=%q): opt-in per title", f, v)
+		}
+	}
+}
+
+// TestCronosProfileSigninResultBytes: Cronos (PPSA24096) gets a 16-byte sceSigninDialogGetResult (NPS5_SIGNIN_RESULT_BYTES=16;
+// the whole struct smashed its stack); the word stays opt-in: no other profile and no engine base sets it.
+func TestCronosProfileSigninResultBytes(t *testing.T) {
+	repo, err := filepath.Abs(filepath.Join("..", ".."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("NPS5_PROFILES", "")
+	p, _, err := LoadProfile("", "PPSA24096", repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Env["NPS5_SIGNIN_RESULT_BYTES"] != "16" {
+		t.Fatalf("PPSA24096: NPS5_SIGNIN_RESULT_BYTES=%q, want 16", p.Env["NPS5_SIGNIN_RESULT_BYTES"])
+	}
+	files, err := filepath.Glob(filepath.Join(repo, "profiles", "*.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	more, _ := filepath.Glob(filepath.Join(repo, "profiles", "engines", "*.json"))
+	for _, f := range append(files, more...) {
+		if filepath.Base(f) == "PPSA24096.json" {
+			continue
+		}
+		q, _, err := LoadProfile(f, "", repo)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if v, ok := q.Env["NPS5_SIGNIN_RESULT_BYTES"]; ok {
+			t.Errorf("%s must not set NPS5_SIGNIN_RESULT_BYTES (=%q): Cronos only", filepath.Base(f), v)
 		}
 	}
 }

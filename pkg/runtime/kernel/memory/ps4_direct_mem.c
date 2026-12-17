@@ -4,6 +4,7 @@
 #include "nps5_thunk.h"
 #include "nps5_libkernel_hle.h"
 #include "nps5_ordidx.h"
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -26,6 +27,79 @@ typedef struct DirectMemBlock {
 
 static DirectMemBlock *g_direct_blocks = NULL;
 static pthread_mutex_t g_direct_mutex = PTHREAD_MUTEX_INITIALIZER;
+
+// ---- Range semantics (NPS5_DMEM_RANGES=1, default off) ------------------------------------------------------------
+// On the console direct memory is a set of allocated page ranges, not a list of allocations:
+// sceKernelReleaseDirectMemory(phys, len) frees exactly [phys, phys+len) (the front, middle or back of one allocation,
+// or several adjacent ones) and sceKernelMapDirectMemory accepts any range allocated memory covers, across the
+// boundary of two allocations (shadPS4 MemoryManager::Free carves the freed range out of its areas; allocated areas
+// next to each other merge, so a map may span them). Without the word a release frees the whole allocation that
+// starts at phys whatever the length (and fails for any other start), and a map must lie inside one allocation.
+// A game that releases the front of a big allocation and maps the rest later then gets EINVAL from the map (UE5 on
+// Cronos PPSA24096 aborts on it ~15 s into gameplay, 12-13). With the word, release and map follow the console.
+// NPS5_DMEM_TRACE=1 (diagnostic, changes no result): logs every release and map the two semantics treat differently,
+// and on a failed map the allocations and releases of the last DM_EV_N calls that overlap its range.
+static int g_ranges_word = -1, g_trace_word = -1;
+static int dm_word(const char *name, int *cache) {
+    if (*cache < 0) {
+        const char *e = getenv(name);
+        *cache = e && *e && *e != '0';
+    }
+    return *cache;
+}
+static int dm_ranges(void) { return dm_word("NPS5_DMEM_RANGES", &g_ranges_word); }
+static int dm_trace(void) { return dm_word("NPS5_DMEM_TRACE", &g_trace_word); }
+
+typedef struct DmEv {
+    char op; // 'A' allocate, 'R' release, 'M' map, 'F' failed map
+    int rc;
+    uint64_t phys, len, bstart, bsize;
+} DmEv;
+#define DM_EV_N 512
+#define DM_TRACE_MAX 600
+static DmEv g_ev[DM_EV_N]; // protected by g_direct_mutex
+static unsigned g_ev_n, g_trace_lines, g_trace_fails;
+
+static void dm_ev(char op, uint64_t phys, uint64_t len, const DirectMemBlock *b, int rc) {
+    if (!dm_trace()) return;
+    DmEv *e = &g_ev[g_ev_n++ % DM_EV_N];
+    e->op = op;
+    e->rc = rc;
+    e->phys = phys;
+    e->len = len;
+    e->bstart = b ? (uint64_t)b->phys_offset : 0;
+    e->bsize = b ? b->size : 0;
+}
+
+__attribute__((format(printf, 1, 2))) static void dm_tracef(const char *fmt, ...) {
+    if (!dm_trace() || g_trace_lines >= DM_TRACE_MAX) return;
+    g_trace_lines++;
+    char buf[512];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(buf, sizeof buf, fmt, ap);
+    va_end(ap);
+    fprintf(stderr, "[ps4-mem] dmtrace: %s\n", buf);
+}
+
+// The allocated block that holds phys, and through *n how many adjacent allocated blocks [phys, phys+len) covers;
+// NULL when a part of it is free or outside direct memory. Caller holds g_direct_mutex.
+static DirectMemBlock *dm_cover(uint64_t phys, uint64_t len, int *n) {
+    const uint64_t end = phys + len;
+    if (n) *n = 0;
+    if (end < phys) return NULL;
+    DirectMemBlock *first = g_direct_blocks;
+    while (first && (uint64_t)first->phys_offset + first->size <= phys) first = first->next;
+    if (!first || first->is_free || (uint64_t)first->phys_offset > phys) return NULL;
+    int k = 1;
+    for (DirectMemBlock *b = first; (uint64_t)b->phys_offset + b->size < end; k++) {
+        DirectMemBlock *nb = b->next;
+        if (!nb || nb->is_free || (uint64_t)nb->phys_offset != (uint64_t)b->phys_offset + b->size) return NULL;
+        b = nb;
+    }
+    if (n) *n = k;
+    return first;
+}
 
 // ---------------------------------------------------------------------------------
 // Physical backing for direct memory. Every direct-memory page lives at
@@ -624,6 +698,7 @@ int sceKernelAllocateDirectMemory(off_t searchStart, off_t searchEnd, size_t len
 
     best->is_free = 0;
     *physAddrOut = best->phys_offset;
+    dm_ev('A', (uint64_t)best->phys_offset, best->size, best, 0);
     pthread_mutex_unlock(&g_direct_mutex);
 
     return 0;
@@ -658,8 +733,37 @@ int sceKernelMapDirectMemory(GuestContext *ctx, void **addrInOut, size_t length,
         curr = curr->next;
     }
 
+    if (!found && (dm_ranges() || dm_trace())) {
+        // Range semantics: adjacent allocations together cover the range (see NPS5_DMEM_RANGES).
+        int nb = 0;
+        DirectMemBlock *cover = dm_cover((uint64_t)physAddr, length, &nb);
+        if (cover)
+            dm_tracef("map phys 0x%llx len 0x%zx spans %d allocations from [0x%llx +0x%zx): %s",
+                      (unsigned long long)physAddr, length, nb, (unsigned long long)cover->phys_offset, cover->size,
+                      dm_ranges() ? "mapped (NPS5_DMEM_RANGES)" : "EINVAL without NPS5_DMEM_RANGES");
+        if (dm_ranges()) found = cover;
+    }
     if (!found) {
         PS4_LOGF(NPS5_S_MEM, NPS5_L_WARN, "ps4-mem", "ERROR: sceKernelMapDirectMemory: physAddr 0x%llx (len 0x%zx) not in an allocated block!\n", (unsigned long long)physAddr, length);
+        if (dm_trace() && g_trace_fails++ < 8) {
+            const uint64_t lo = (uint64_t)physAddr, hi = lo + length;
+            fprintf(stderr, "[ps4-mem] dmtrace: FAILED map phys [0x%llx, 0x%llx): blocks there:\n", (unsigned long long)lo,
+                    (unsigned long long)hi);
+            for (const DirectMemBlock *b = g_direct_blocks; b; b = b->next)
+                if ((uint64_t)b->phys_offset < hi && (uint64_t)b->phys_offset + b->size > lo)
+                    fprintf(stderr, "[ps4-mem] dmtrace:   block [0x%llx +0x%zx) %s\n", (unsigned long long)b->phys_offset,
+                            b->size, b->is_free ? "free" : "allocated");
+            unsigned shown = 0;
+            for (unsigned i = 0; i < DM_EV_N && i < g_ev_n && shown < 24; i++) {
+                const DmEv *e = &g_ev[(g_ev_n - 1 - i) % DM_EV_N];
+                if ((e->phys >= hi || e->phys + e->len <= lo) && (e->bstart >= hi || e->bstart + e->bsize <= lo)) continue;
+                shown++;
+                fprintf(stderr, "[ps4-mem] dmtrace:   -%u %c phys [0x%llx +0x%llx) block [0x%llx +0x%llx) rc 0x%x\n", i + 1,
+                        e->op, (unsigned long long)e->phys, (unsigned long long)e->len, (unsigned long long)e->bstart,
+                        (unsigned long long)e->bsize, (unsigned)e->rc);
+            }
+        }
+        dm_ev('F', (uint64_t)physAddr, length, NULL, 0x80020016);
         t_direct_held = false;
         pthread_mutex_unlock(&g_direct_mutex);
         return 0x80020016; // ORBIS_KERNEL_ERROR_EINVAL
@@ -711,45 +815,131 @@ int sceKernelMapDirectMemory(GuestContext *ctx, void **addrInOut, size_t length,
 
 extern GuestContext *g_nps5_vm_root; // nps5_vm.c
 
+// The guest mappings of physical [plo, phi) go with it, as on the console: a later access is a classified fault, not a
+// silent use of memory another allocation may now own. Collected first: the unmap hook edits g_dmaps. t_direct_held
+// lets that hook run under the lock the caller holds. Caller holds g_direct_mutex.
+static void dm_unmap_phys(uint64_t plo, uint64_t phi) {
+    if (!g_nps5_vm_root) return;
+    DmHits h;
+    const bool fast = dm_hits_collect(&g_mp, plo, phi, &h);
+    size_t n = 0;
+    if (fast)
+        n = h.n;
+    else
+        for (DirectMapping *m = g_dmaps; m; m = m->next)
+            if (m->phys < phi && m->phys + m->size > plo) n++;
+    uint64_t (*rng)[2] = n ? malloc(n * sizeof(*rng)) : NULL;
+    size_t k = 0;
+    if (rng) {
+        // fast: the hits are exactly the overlapping entries, in list order
+        for (size_t i = 0; fast && i < n; i++)
+            k = dm_release_range(h.v[i], plo, phi, rng, k);
+        for (DirectMapping *m = fast ? NULL : g_dmaps; m && k < n; m = m->next) {
+            if (m->phys >= phi || m->phys + m->size <= plo) continue;
+            k = dm_release_range(m, plo, phi, rng, k);
+        }
+        t_direct_held = true;
+        for (size_t i = 0; i < k; i++) recomp_vm_free(g_nps5_vm_root, rng[i][0], rng[i][1]);
+        t_direct_held = false;
+        free(rng);
+    }
+    if (fast) dm_hits_free(&h);
+}
+
+// Splits b at `at` (strictly inside it) with the spare node nb: b keeps [start, at), nb gets [at, end) with b's state.
+static void dm_split(DirectMemBlock *b, DirectMemBlock *nb, uint64_t at) {
+    nb->phys_offset = (off_t)at;
+    nb->size = (uint64_t)b->phys_offset + b->size - at;
+    nb->is_free = b->is_free;
+    nb->mapped_guest_vaddr = 0;
+    nb->prev = b;
+    nb->next = b->next;
+    if (b->next) b->next->prev = nb;
+    b->next = nb;
+    b->size = at - (uint64_t)b->phys_offset;
+}
+
+// Merges every run of adjacent free blocks into one. Caller holds g_direct_mutex.
+static void dm_merge_free(void) {
+    for (DirectMemBlock *b = g_direct_blocks; b && b->next;) {
+        DirectMemBlock *n = b->next;
+        if (b->is_free && n->is_free) {
+            b->size += n->size;
+            b->next = n->next;
+            if (n->next) n->next->prev = b;
+            free(n);
+        } else {
+            b = n;
+        }
+    }
+}
+
+// NPS5_DMEM_RANGES=1: frees exactly the allocated part of [phys, phys+len). EINVAL when none of it is allocated.
+// Caller holds g_direct_mutex.
+static int dm_release_ranges(uint64_t plo, uint64_t len) {
+    const uint64_t phi = plo + len;
+    if (len == 0 || phi < plo) return 0x80020016;
+    bool any = false;
+    for (const DirectMemBlock *b = g_direct_blocks; b && !any; b = b->next)
+        any = !b->is_free && (uint64_t)b->phys_offset < phi && (uint64_t)b->phys_offset + b->size > plo;
+    if (!any) return 0x80020016;
+    // At most two splits (at plo and at phi): their nodes first, so a failure changes nothing.
+    DirectMemBlock *spare[2] = {calloc(1, sizeof(DirectMemBlock)), calloc(1, sizeof(DirectMemBlock))};
+    if (!spare[0] || !spare[1]) {
+        free(spare[0]);
+        free(spare[1]);
+        return 0x8002000c; // ORBIS_KERNEL_ERROR_ENOMEM
+    }
+    int used = 0;
+    dm_unmap_phys(plo, phi);
+    for (DirectMemBlock *b = g_direct_blocks; b; b = b->next) {
+        const uint64_t bs = (uint64_t)b->phys_offset, be = bs + b->size;
+        if (b->is_free || be <= plo || bs >= phi) continue;
+        if (bs < plo) { // keep the front allocated; the loop reaches the split-off rest next
+            dm_split(b, spare[used++], plo);
+            continue;
+        }
+        if (be > phi) dm_split(b, spare[used++], phi); // keep the back allocated
+        b->is_free = 1;
+        b->mapped_guest_vaddr = 0;
+    }
+    for (int i = used; i < 2; i++) free(spare[i]);
+    dm_merge_free();
+    return 0;
+}
+
 int sceKernelReleaseDirectMemory(off_t physAddr, size_t length) {
-    (void)length;
     ps4_direct_mem_init();
 
     pthread_mutex_lock(&g_direct_mutex);
+    const DirectMemBlock *tb = NULL; // NPS5_DMEM_TRACE: the allocation starting at physAddr, if any
+    if (dm_trace()) {
+        // What the two semantics do differently: a release that is not exactly one allocation.
+        DirectMemBlock *b = g_direct_blocks;
+        while (b && (b->is_free || b->phys_offset != physAddr)) b = b->next;
+        if (!b || b->size != length) {
+            int nb = 0;
+            dm_cover((uint64_t)physAddr, length, &nb);
+            dm_tracef("release phys 0x%llx len 0x%zx: %s%s%llx +0x%zx), range covered by %d allocations",
+                      (unsigned long long)physAddr, length,
+                      b ? "allocation starting there is " : "no allocation starts there", b ? "[0x" : " (", b ? (unsigned long long)b->phys_offset : 0ULL,
+                      b ? b->size : (size_t)0, nb);
+        }
+        tb = b;
+    }
+    // Range semantics only for 16 KiB-aligned requests (the checked form's rule). An unaligned one would split blocks
+    // and unmap host pages at offsets no allocation uses; it keeps the whole-allocation behaviour of the word off.
+    if (dm_ranges() && ((uint64_t)physAddr & 0x3fff) == 0 && (length & 0x3fff) == 0) {
+        const int rc = dm_release_ranges((uint64_t)physAddr, length);
+        dm_ev('R', (uint64_t)physAddr, length, tb, rc);
+        pthread_mutex_unlock(&g_direct_mutex);
+        return rc;
+    }
+    dm_ev('R', (uint64_t)physAddr, length, tb, 0);
     DirectMemBlock *curr = g_direct_blocks;
     while (curr) {
         if (!curr->is_free && curr->phys_offset == physAddr) {
-            // The guest mappings of the released memory go with it, as on the console: a later
-            // access is a classified fault, not a silent use of memory another allocation may now own.
-            // Collected first: the unmap hook edits g_dmaps. t_direct_held lets that hook run under
-            // the lock this call already holds.
-            if (g_nps5_vm_root) {
-                const uint64_t plo = (uint64_t)curr->phys_offset, phi = plo + curr->size;
-                DmHits h;
-                const bool fast = dm_hits_collect(&g_mp, plo, phi, &h);
-                size_t n = 0;
-                if (fast)
-                    n = h.n;
-                else
-                    for (DirectMapping *m = g_dmaps; m; m = m->next)
-                        if (m->phys < phi && m->phys + m->size > plo) n++;
-                uint64_t (*rng)[2] = n ? malloc(n * sizeof(*rng)) : NULL;
-                size_t k = 0;
-                if (rng) {
-                    // fast: the hits are exactly the overlapping entries, in list order
-                    for (size_t i = 0; fast && i < n; i++)
-                        k = dm_release_range(h.v[i], plo, phi, rng, k);
-                    for (DirectMapping *m = fast ? NULL : g_dmaps; m && k < n; m = m->next) {
-                        if (m->phys >= phi || m->phys + m->size <= plo) continue;
-                        k = dm_release_range(m, plo, phi, rng, k);
-                    }
-                    t_direct_held = true;
-                    for (size_t i = 0; i < k; i++) recomp_vm_free(g_nps5_vm_root, rng[i][0], rng[i][1]);
-                    t_direct_held = false;
-                    free(rng);
-                }
-                if (fast) dm_hits_free(&h);
-            }
+            dm_unmap_phys((uint64_t)curr->phys_offset, (uint64_t)curr->phys_offset + curr->size);
             curr->is_free = 1;
             curr->mapped_guest_vaddr = 0;
 
@@ -1397,6 +1587,18 @@ int sceKernelCheckedReleaseDirectMemory(off_t physAddr, size_t length) {
         return 0x80020016; // ORBIS_KERNEL_ERROR_EINVAL
     }
     if (length == 0) return 0;
+    if (dm_ranges()) {
+        // The checked form frees nothing unless the whole range is allocated. The check and the release share one
+        // hold of the lock: a release by another thread in between could otherwise leave the range partly free and
+        // this call would free the rest instead of refusing.
+        ps4_direct_mem_init();
+        pthread_mutex_lock(&g_direct_mutex);
+        const bool covered = dm_cover((uint64_t)physAddr, length, NULL) != NULL;
+        const int rc = covered ? dm_release_ranges((uint64_t)physAddr, length) : 0x80020016; // ORBIS_KERNEL_ERROR_EINVAL
+        dm_ev('R', (uint64_t)physAddr, length, NULL, rc);
+        pthread_mutex_unlock(&g_direct_mutex);
+        return rc;
+    }
     return sceKernelReleaseDirectMemory(physAddr, length);
 }
 

@@ -14,6 +14,8 @@ GOFLAGS=-mod=vendor go test ./pkg/runtime -run TestHostAccessHooks -count=1
 GOFLAGS=-mod=vendor go test ./pkg/emitter/ -run 'Patch|Shipped|Physsub|SkipStore|VP9Host|RyFog|ReplacementFiles|TwoReplacementTables' -count=1
 GOFLAGS=-mod=vendor go test ./pkg/lifter/ -run 'PatchValue|PatchSkip|PatchGodmode|PatchLoadZero' -count=1
 bash tools/framerate_unit.sh
+bash tools/padlat_unit.sh
+bash tools/rscale_unit.sh
 bash tools/tickclamp_unit.sh
 bash tools/scene_prepare_unit.sh
 bash tools/guest_args_unit.sh
@@ -31,3 +33,11 @@ bash tools/vp9host_unit.sh
 bash tools/ryfog_unit.sh
 GOFLAGS=-mod=vendor go test ./pkg/runtime -run 'TestFastmapDifferential|TestAstroMapsFastmap' -short -count=1
 bash tools/kyty_ranges_unit.sh
+GOFLAGS=-mod=vendor go test ./pkg/runtime -run 'TestBuildGuard' -count=1   # start guard: game build, app seal, verify cache (core/nps5_buildguard.c)
+GOFLAGS=-mod=vendor go test ./pkg/emitter/ -run 'TestEveryProfileChangeIsSigned' -count=1   # every patch site / replaced function carries its signature
+bash tests/patch_levels.sh   # NPS5_PATCH_LEVELS per-level patch flags (KYTY_SRC for the Shift+6 half)
+bash tests/m1_native_build_spaces.sh   # m1_native_build.sh with blanks/non-ASCII in paths; broken sources fail loudly
+bash tests/signin_result/run.sh   # NPS5_SIGNIN_RESULT_BYTES
+GOFLAGS=-mod=vendor go test ./pkg/runtime -run 'TestAioPublishOrder|TestAioSynthetic|TestDmemRanges|TestGuestArena' -count=1   # NPS5_AIO_ORDER, NPS5_DMEM_RANGES
+GOFLAGS=-mod=vendor go test ./pkg/pack/ -run 'TestRpathsWithBlanks' -count=1
+GOFLAGS=-mod=vendor go test ./pkg/cli/ -run 'SyncDir|CopyFileComparesContents|PruneTo' -count=1   # build folder follows the toolkit's runtime/3rdparty set (upgrade in place)

@@ -125,12 +125,12 @@ func TestFreeTypeHomebrewAndNone(t *testing.T) {
 
 func TestShellQuote(t *testing.T) {
 	for in, want := range map[string]string{
-		"-O3":                     "-O3",
-		"-I/w/3rdparty/ft":        "-I/w/3rdparty/ft",
-		"-I/A/PS4 Recomp.app/x":   "'-I/A/PS4 Recomp.app/x'",
-		"it's":                    `'it'\''s'`,
-		"":                        "''",
-		"$HOME":                   "'$HOME'",
+		"-O3":                   "-O3",
+		"-I/w/3rdparty/ft":      "-I/w/3rdparty/ft",
+		"-I/A/PS4 Recomp.app/x": "'-I/A/PS4 Recomp.app/x'",
+		"it's":                  `'it'\''s'`,
+		"":                      "''",
+		"$HOME":                 "'$HOME'",
 	} {
 		if got := shellQuote(in); got != want {
 			t.Errorf("shellQuote(%q) = %q, want %q", in, got, want)
@@ -175,5 +175,33 @@ func TestNinjaBuildPathsWithSpace(t *testing.T) {
 		if !strings.Contains(text, want) {
 			t.Errorf("build.ninja lacks %q:\n%s", want, text)
 		}
+	}
+}
+
+func TestPkgConfigWordsBlanksAndNonASCII(t *testing.T) {
+	cases := map[string][]string{
+		"-I/x/include -I/y\n":                      {"-I/x/include", "-I/y"},
+		"-I/Volumes/My\\ Disk/include -lavcodec\n": {"-I/Volumes/My Disk/include", "-lavcodec"},
+		"-I/Users/zoë/ffmpeg/include\n":            {"-I/Users/zoë/ffmpeg/include"},
+		"'-L/a b/lib' \"-I/c d\"  -lx\n":           {"-L/a b/lib", "-I/c d", "-lx"},
+		"  \n":                                     nil,
+	}
+	for in, want := range cases {
+		if got := pkgConfigWords(in); !slices.Equal(got, want) {
+			t.Errorf("pkgConfigWords(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestFFmpegPkgConfigPathWithBlank(t *testing.T) {
+	pc := func(args ...string) ([]byte, error) {
+		if slices.Contains(args, "--cflags") {
+			return []byte("-I/Volumes/My\\ Disk/ffmpeg/include\n"), nil
+		}
+		return []byte("-L/Volumes/My\\ Disk/ffmpeg/lib -lavformat -lavcodec\n"), nil
+	}
+	cflags, libs := ffmpegIn(nil, pc, "/nonexistent")
+	if !slices.Equal(cflags, []string{"-I/Volumes/My Disk/ffmpeg/include"}) || !slices.Equal(libs, []string{"-L/Volumes/My Disk/ffmpeg/lib", "-lavformat", "-lavcodec"}) {
+		t.Fatalf("got %q %q", cflags, libs)
 	}
 }

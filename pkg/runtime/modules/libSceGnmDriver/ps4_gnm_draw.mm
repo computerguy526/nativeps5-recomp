@@ -15259,9 +15259,13 @@ extern "C" uint32_t ps4_gnm_debug_arena_chunks(void) {
 
 // CPU-side producers (e.g. the video decoder) report guest memory they rewrote so sampled
 // textures created from it are re-uploaded. Thread-safe (TextureCache has its own lock).
+// With the Kyty back end (NPS5_HAVE_ANYPS5_AGC) libSceAnyPS5/nps5_kyty.c defines this symbol; this module compiles
+// next to it whenever the gcn recompiler headers are present, so a second definition would fail the link.
+#if !NPS5_HAVE_ANYPS5_AGC
 extern "C" void ps4_gnm_notify_cpu_write(uint64_t addr, uint64_t size) {
     if (ps4draw::S.enabled.load(std::memory_order_acquire) && ps4draw::S.tex) ps4draw::S.tex->InvalidateRange(addr, size, false);
 }
+#endif
 
 // Called by the texture cache (ps4_gnm_resources.mm) for every CPU texture upload.
 extern "C" void ps4_gnm_hitch_note_upload(double ms) {

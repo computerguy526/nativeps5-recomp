@@ -73,6 +73,9 @@ func boundaryStubAddr(i int) uint64 { return 0x7f0000000 + uint64(i)*0x10 }
 // the flags of the game build (pkg/cli: -O2 -ffp-contract=off).
 var boundaryRuntimeSources = []string{
 	"core/recomp_runtime.c",
+	"core/nps5_buildguard.c",
+	"core/nps5_perf.c",
+	"core/nps5_syncstat.c",
 	"core/nps5_pcmpstr.c",
 	"core/nps5_diag.c",
 	"core/nps5_mem.c",

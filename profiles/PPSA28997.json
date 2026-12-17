@@ -3,11 +3,13 @@
     "base": "unity-ps5",
     "notes": [
         "God of War Sons of Sparta (Unity PS5).",
+        "NPS5_AVPLAYER_JUMP_EVENT: the jump-complete warning (0x806A00A3) after sceAvPlayerJumpToTime. The Unity PS5 player's seek waits 15 s for it before it resumes: without it the intro clip started 15 s late and every skip press held it 15 s (the title was not reached inside a 150 s run at 60 fps). Title-only until the other Unity title is checked with it.",
         "NPS5_NP_WEBAPI_INIT_OK (experiment, r17): with sce::Np::CppWebApi::Common::initialize failing (offline stub NOT_SIGNED_IN) the game's PS5 init stops after '@MEGACAT - Is primary user, breaking loop' and the title never fades in; with it the init runs to 'Finished Initializing PS5 Scripts'. Title-only until it is understood which caller needs it."
     ],
     "translate": {"args": ["-allow-unsupported"]},
     "env": {
         "NPS5_AVPLAYER_CLOSE_CALLER_CTX": "1",
+        "NPS5_AVPLAYER_JUMP_EVENT": "1",
         "NPS5_NP_WEBAPI_INIT_OK": "1"
     }
 }

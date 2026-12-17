@@ -1,3 +1,4 @@
+#include "nps5_syncstat.h"
 #include "recomp_runtime.h"
 #include "ps4_sync.h"
 #include "ps4_sync_objects.h"
@@ -865,7 +866,7 @@ static CondNode *get_host_cond(uint64_t guest_addr) {
 // condvar. With atomic mutexes the next owner can take m without lk, so a
 // signal takes the lk of the mutex last used with the condvar (cn->m): a
 // wake-up sent after the next owner took m cannot slip in before we sleep.
-static int gm_cond_wait(GuestMutex *m, CondNode *cn, uint64_t me, const struct timespec *abs) {
+static int gm_cond_wait_inner(GuestMutex *m, CondNode *cn, uint64_t me, const struct timespec *abs) {
   MStat *s = mstat_slot();
   MSTAT_ADD(s, cond_waits, 1);
   if (GM_OWNER(m) != me) return EPERM;
@@ -921,7 +922,22 @@ static int gm_cond_wait(GuestMutex *m, CondNode *cn, uint64_t me, const struct t
   return r;
 }
 
+static int gm_cond_wait(GuestMutex *m, CondNode *cn, uint64_t me, const struct timespec *abs) {
+  NPS5_SS_BEGIN(ss);
+  int r = gm_cond_wait_inner(m, cn, me, abs);
+  NPS5_SS_END(ss, NPS5_SS_COND_WAIT, 1);
+  return r;
+}
+
+static int gc_signal_inner(CondNode *cn, bool all);
 static int gc_signal(CondNode *cn, bool all) {
+  NPS5_SS_BEGIN(ss);
+  int r = gc_signal_inner(cn, all);
+  NPS5_SS_END(ss, NPS5_SS_COND_SIGNAL, 0);
+  return r;
+}
+
+static int gc_signal_inner(CondNode *cn, bool all) {
   if (condtrace_ms()) {
     atomic_store_explicit(&cn->sig_ns, uptime_ns(), memory_order_relaxed);
     atomic_store_explicit(&cn->sig_tid, (uint64_t)(uintptr_t)pthread_self(), memory_order_relaxed);

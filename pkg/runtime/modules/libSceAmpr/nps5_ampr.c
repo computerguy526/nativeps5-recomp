@@ -44,6 +44,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 #include "nps5_kio.h"
 #include "nps5_ampr_discard.h"
@@ -275,11 +276,28 @@ static int apr_resolve(const char *guest, uint32_t *id, uint64_t *size) {
   return 1;
 }
 
+// One file read of a buffer, resolved at submit (NPS5_APR_PARALLEL=1): pos_after = where the records after it start,
+// ctl_before = a record that must run in its turn stands between the read before it and this one.
+// skip = a gather / scatter read without a read before it: reported, not run.
+typedef struct {
+    uint32_t fid;
+    uint64_t dst, size, off;
+    uint32_t pos_after;
+    uint8_t ctl_before, skip;
+} AprRead;
+
 typedef struct AprJob {
   uint32_t id;
   int async;
   uint8_t *rec;
   uint32_t bytes;
+  uint64_t t_submit; // NPS5_APR_STATS
+  // NPS5_APR_PARALLEL=1 only (all under g_q_lock): the buffer's reads, the group [lo, hi) that may run now, the next one
+  // to hand out, how many of the group are done; pos = the record after the group; started / running: see apr_par_step.
+  AprRead *rd;
+  uint32_t nrd, lo, hi, next_rd, done, pos;
+  uint8_t started, running, wall; // wall: no buffer behind this one starts before it is done
+  uint64_t held_seq; // the value of g_par_seq when an overlap last held it back
   struct AprJob *next;
 } AprJob;
 
@@ -290,11 +308,13 @@ static AprJob *g_q_head, *g_q_tail;
 static uint32_t g_issued;
 static pthread_t g_worker;
 static int g_worker_started;
+static int g_extra_workers; // NPS5_APR_PARALLEL: threads beyond the first (under g_q_lock)
 // Outstanding (submitted, not completed) ids: small unsorted array.
 static uint32_t *g_out_ids;
 static uint32_t g_out_n, g_out_cap;
 static GuestContext g_xlat; // mem_base/mem_size copy for the worker's pointer translation
-static uint64_t g_reads_done, g_bytes_read, g_read_errors;
+static _Atomic uint64_t g_reads_done, g_bytes_read,
+    g_read_errors; // several threads read (async jobs, NPS5_APR_PARALLEL)
 // Registered AMPR events: (equeue, ident) -> udata.
 typedef struct { int32_t eq; uint64_t ident; uint64_t udata; int64_t eq64; } AmprEv;
 // -gpu anyps5: the title's equeues belong to AnyPS5's libkernel (64-bit handles); it installs this post
@@ -340,73 +360,152 @@ static void apr_discard_before_read(uint64_t dst, uint64_t size, int file_open) 
                 (unsigned long long)atomic_load_explicit(&g_discard_done, memory_order_relaxed));
 }
 
-static void apr_read_file(uint32_t id, uint64_t dst, uint64_t size, uint64_t off) {
-  char path[1024];
-  pthread_mutex_lock(&g_files_lock);
-  if (id >= g_nfiles) {
-    pthread_mutex_unlock(&g_files_lock);
-    g_read_errors++;
-    NPS5_LOG(NPS5_S_HLE, NPS5_L_ERROR, "apr: read of unknown file id %u", id);
-    return;
-  }
-  snprintf(path, sizeof(path), "%s", g_files[id].path);
-  pthread_mutex_unlock(&g_files_lock);
-  if (!RECOMP_MEM_OK(&g_xlat) || dst == 0 || dst >= g_xlat.mem_size || size > g_xlat.mem_size - dst) {
-    g_read_errors++;
-    NPS5_LOG(NPS5_S_HLE, NPS5_L_ERROR, "apr: read destination 0x%llx+0x%llx of %s is outside guest memory",
-             (unsigned long long)dst, (unsigned long long)size, path);
-    return;
-  }
-  int fd = open(path, O_RDONLY);
-  nps5_segfile *sf = (fd < 0 && errno == ENOENT) ? nps5_segfile_lookup(path) : NULL;
-  {
-      const int e = errno;
-      apr_discard_before_read(dst, size, sf != NULL || fd >= 0);
-      errno = e;
-  } // errno: the open's, logged below
-  if (sf) {
-      uint8_t *sout = (uint8_t *)NPS5_G2H(&g_xlat, dst);
-      const ssize_t n = nps5_segfile_pread(sf, sout, (size_t)size, off, apr_kpread);
-      const uint64_t got = n > 0 ? (uint64_t)n : 0;
-      if (n < 0 || (got < size && off + got < nps5_segfile_size(sf))) {
-          g_read_errors++;
-          NPS5_LOG(NPS5_S_HLE, NPS5_L_ERROR, "apr: read failed on segmented %s at 0x%llx (errno %d)", path,
-                   (unsigned long long)(off + got), errno);
-      }
-      if (got < size) memset(sout + got, 0, size - got); // past EOF reads as zeros
-      g_reads_done++;
-      g_bytes_read += got;
-      return;
-  }
-  if (fd < 0) {
-    g_read_errors++;
-    NPS5_LOG(NPS5_S_HLE, NPS5_L_ERROR, "apr: cannot open %s (errno %d)", path, errno);
-    return;
-  }
-  uint8_t *out = (uint8_t *)NPS5_G2H(&g_xlat, dst);
-  uint64_t got = 0;
-  while (got < size) {
-    ssize_t n = nps5_kpread(fd, out + got, size - got, (off_t)(off + got));
-    if (n < 0) {
-      if (errno == EINTR) continue;
-      g_read_errors++;
-      NPS5_LOG(NPS5_S_HLE, NPS5_L_ERROR, "apr: read failed on %s at 0x%llx (errno %d)", path,
-               (unsigned long long)(off + got), errno);
-      break;
+// NPS5_APR_STATS=1 (default off): at most one line a second while files are read, "[apr] t=<seconds since start> ...": buffers
+// completed, reads, MB and their mean size, the share of the time in which at least one read was under way, the most
+// buffers waiting at once, and how long a buffer took from submit to its last record.
+static int g_stats_on = -1;
+static pthread_mutex_t g_stats_mu = PTHREAD_MUTEX_INITIALIZER;
+static struct {
+    uint64_t t0, from, reads, small, bytes, busy_ns, busy_from, jobs, job_ns, job_max;
+    uint32_t inflight, inflight_max, queued_max;
+} g_st; // under g_stats_mu
+static uint64_t apr_now_ns(void) {
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (uint64_t)t.tv_sec * 1000000000ull + (uint64_t)t.tv_nsec;
+}
+__attribute__((constructor)) static void apr_stats_init(void) {
+    const char *e = getenv("NPS5_APR_STATS");
+    g_stats_on = e && e[0] == '1';
+    g_st.t0 = g_st.from = apr_now_ns();
+}
+static void apr_stats_read_begin(void) {
+    if (g_stats_on <= 0) return;
+    pthread_mutex_lock(&g_stats_mu);
+    if (g_st.inflight++ == 0) g_st.busy_from = apr_now_ns();
+    if (g_st.inflight > g_st.inflight_max) g_st.inflight_max = g_st.inflight;
+    pthread_mutex_unlock(&g_stats_mu);
+}
+static void apr_stats_read_end(uint64_t size) {
+    if (g_stats_on <= 0) return;
+    pthread_mutex_lock(&g_stats_mu);
+    const uint64_t now = apr_now_ns();
+    g_st.reads++;
+    g_st.bytes += size;
+    g_st.small += size < 128 * 1024;
+    if (--g_st.inflight == 0) g_st.busy_ns += now - g_st.busy_from;
+    if (now - g_st.from >= 1000000000ull) {
+        if (g_st.inflight) {
+            g_st.busy_ns += now - g_st.busy_from;
+            g_st.busy_from = now;
+        }
+        fprintf(stderr,
+                "[apr] t=%.1f over %.1f s: %llu buffers, %llu reads (%llu under 128 KB), %.1f MB, mean %.0f KB; "
+                "reading %.0f %% of the time, up to %u at once; "
+                "up to %u buffers waiting; a buffer took %.1f ms, at most %.1f\n",
+                (double)(now - g_st.t0) * 1e-9, (double)(now - g_st.from) * 1e-9, (unsigned long long)g_st.jobs,
+                (unsigned long long)g_st.reads, (unsigned long long)g_st.small, (double)g_st.bytes * 1e-6,
+                (double)g_st.bytes / 1024.0 / (double)g_st.reads,
+                100.0 * (double)g_st.busy_ns / (double)(now - g_st.from), g_st.inflight_max, g_st.queued_max,
+                g_st.jobs ? (double)g_st.job_ns * 1e-6 / (double)g_st.jobs : 0.0, (double)g_st.job_max * 1e-6);
+        g_st.from = now;
+        g_st.reads = g_st.small = g_st.bytes = g_st.busy_ns = g_st.jobs = g_st.job_ns = g_st.job_max = 0;
+        g_st.inflight_max = g_st.inflight;
+        g_st.queued_max = 0;
     }
-    if (n == 0) break;
-    got += (uint64_t)n;
-  }
-  ps4_vfs_readlog_note_path(path, fd, (long long)off, (long long)got); // NPS5_VFS_RANGELOG / NPS5_VFS_HOLE_CHECK
-  if (got < size) memset(out + got, 0, size - got); // past EOF reads as zeros
-  close(fd);
-  { // NPS5_VFS_TRACE_INI=1: show which *.ini files the title reads (the uecvar overlay, docs/m3/uecvar.md)
-    const char *e = getenv("NPS5_VFS_TRACE_INI"); size_t n = strlen(path);
-    if (e && *e == '1' && n > 4 && !strcasecmp(path + n - 4, ".ini"))
-      fprintf(stderr, "[apr] ini read: %s off=%llu got=%llu\n", path, (unsigned long long)off, (unsigned long long)got);
-  }
-  g_reads_done++;
-  g_bytes_read += got;
+    pthread_mutex_unlock(&g_stats_mu);
+}
+static void apr_stats_job(AprJob *j, uint32_t waiting, int done) { // under g_q_lock: submitted / completed
+    if (g_stats_on <= 0) return;
+    pthread_mutex_lock(&g_stats_mu);
+    const uint64_t now = apr_now_ns();
+    if (!done)
+        j->t_submit = now;
+    else {
+        const uint64_t d = now - j->t_submit;
+        g_st.jobs++;
+        g_st.job_ns += d;
+        if (d > g_st.job_max) g_st.job_max = d;
+    }
+    if (waiting > g_st.queued_max) g_st.queued_max = waiting;
+    pthread_mutex_unlock(&g_stats_mu);
+}
+
+static void apr_read_file_now(uint32_t id, uint64_t dst, uint64_t size, uint64_t off);
+static void apr_read_file(uint32_t id, uint64_t dst, uint64_t size, uint64_t off) {
+    apr_stats_read_begin();
+    apr_read_file_now(id, dst, size, off);
+    apr_stats_read_end(size);
+}
+static void apr_read_file_now(uint32_t id, uint64_t dst, uint64_t size, uint64_t off) {
+    char path[1024];
+    pthread_mutex_lock(&g_files_lock);
+    if (id >= g_nfiles) {
+        pthread_mutex_unlock(&g_files_lock);
+        g_read_errors++;
+        NPS5_LOG(NPS5_S_HLE, NPS5_L_ERROR, "apr: read of unknown file id %u", id);
+        return;
+    }
+    snprintf(path, sizeof(path), "%s", g_files[id].path);
+    pthread_mutex_unlock(&g_files_lock);
+    if (!RECOMP_MEM_OK(&g_xlat) || dst == 0 || dst >= g_xlat.mem_size || size > g_xlat.mem_size - dst) {
+        g_read_errors++;
+        NPS5_LOG(NPS5_S_HLE, NPS5_L_ERROR, "apr: read destination 0x%llx+0x%llx of %s is outside guest memory",
+                 (unsigned long long)dst, (unsigned long long)size, path);
+        return;
+    }
+    int fd = open(path, O_RDONLY);
+    nps5_segfile *sf = (fd < 0 && errno == ENOENT) ? nps5_segfile_lookup(path) : NULL;
+    {
+        const int e = errno;
+        apr_discard_before_read(dst, size, sf != NULL || fd >= 0);
+        errno = e;
+    } // errno: the open's, logged below
+    if (sf) {
+        uint8_t *sout = (uint8_t *)NPS5_G2H(&g_xlat, dst);
+        const ssize_t n = nps5_segfile_pread(sf, sout, (size_t)size, off, apr_kpread);
+        const uint64_t got = n > 0 ? (uint64_t)n : 0;
+        if (n < 0 || (got < size && off + got < nps5_segfile_size(sf))) {
+            g_read_errors++;
+            NPS5_LOG(NPS5_S_HLE, NPS5_L_ERROR, "apr: read failed on segmented %s at 0x%llx (errno %d)", path,
+                     (unsigned long long)(off + got), errno);
+        }
+        if (got < size) memset(sout + got, 0, size - got); // past EOF reads as zeros
+        g_reads_done++;
+        g_bytes_read += got;
+        return;
+    }
+    if (fd < 0) {
+        g_read_errors++;
+        NPS5_LOG(NPS5_S_HLE, NPS5_L_ERROR, "apr: cannot open %s (errno %d)", path, errno);
+        return;
+    }
+    uint8_t *out = (uint8_t *)NPS5_G2H(&g_xlat, dst);
+    uint64_t got = 0;
+    while (got < size) {
+        ssize_t n = nps5_kpread(fd, out + got, size - got, (off_t)(off + got));
+        if (n < 0) {
+            if (errno == EINTR) continue;
+            g_read_errors++;
+            NPS5_LOG(NPS5_S_HLE, NPS5_L_ERROR, "apr: read failed on %s at 0x%llx (errno %d)", path,
+                     (unsigned long long)(off + got), errno);
+            break;
+        }
+        if (n == 0) break;
+        got += (uint64_t)n;
+    }
+    ps4_vfs_readlog_note_path(path, fd, (long long)off, (long long)got); // NPS5_VFS_RANGELOG / NPS5_VFS_HOLE_CHECK
+    if (got < size) memset(out + got, 0, size - got); // past EOF reads as zeros
+    close(fd);
+    { // NPS5_VFS_TRACE_INI=1: show which *.ini files the title reads (the uecvar overlay, docs/m3/uecvar.md)
+        const char *e = getenv("NPS5_VFS_TRACE_INI");
+        size_t n = strlen(path);
+        if (e && *e == '1' && n > 4 && !strcasecmp(path + n - 4, ".ini"))
+            fprintf(stderr, "[apr] ini read: %s off=%llu got=%llu\n", path, (unsigned long long)off,
+                    (unsigned long long)got);
+    }
+    g_reads_done++;
+    g_bytes_read += got;
 }
 
 // Record encoding (ours). Legacy fixed 24-byte records: REC_READFILE, REC_EQUEUE (packed in w[0..5]).
@@ -555,20 +654,35 @@ static int apr_scan(const uint8_t *rec, uint32_t bytes, int *has_wait) {
   }
 }
 
-static void apr_execute(const uint8_t *rec, uint32_t bytes) {
-  ReadCur rc = {0};
-  uint32_t pos = 0;
-  for (;;) {
-    uint32_t op, sz;
-    int k = rec_next(rec, bytes, pos, &op, &sz);
-    if (k < 0) { NPS5_LOG(NPS5_S_HLE, NPS5_L_ERROR, "apr: malformed record op %u size %u", op, sz); break; }
-    if (k == 0) break;
-    if (k == 2) { pos += sz; continue; }
-    uint32_t first;
-    memcpy(&first, rec + pos, 4);
-    uint32_t w[6] = {0};
-    memcpy(w, rec + pos, sz < 24 ? sz : 24);
-    const uint8_t *r = rec + pos;
+static int rec_is_read(uint32_t op) {
+    return op == REC_READFILE || op == 29 || op == OP_GATHER || op == OP_SCATTER || op == OP_GATHERSCATTER;
+}
+
+// Runs the records from *posp on. stop_at_read: returns 1 with *posp at the next file read; 0 = the buffer is done.
+static int apr_execute_from(const uint8_t *rec, uint32_t bytes, uint32_t *posp, int stop_at_read) {
+    ReadCur rc = {0};
+    uint32_t pos = *posp;
+    for (;;) {
+        uint32_t op, sz;
+        int k = rec_next(rec, bytes, pos, &op, &sz);
+        if (k < 0) {
+            NPS5_LOG(NPS5_S_HLE, NPS5_L_ERROR, "apr: malformed record op %u size %u", op, sz);
+            break;
+        }
+        if (k == 0) break;
+        if (k == 2) {
+            pos += sz;
+            continue;
+        }
+        if (stop_at_read && rec_is_read(op)) {
+            *posp = pos;
+            return 1;
+        }
+        uint32_t first;
+        memcpy(&first, rec + pos, 4);
+        uint32_t w[6] = {0};
+        memcpy(w, rec + pos, sz < 24 ? sz : 24);
+        const uint8_t *r = rec + pos;
 #define Q(o) ({ uint64_t q_; memcpy(&q_, r + (o), 8); q_; })
 #define D(o) ({ uint32_t d_; memcpy(&d_, r + (o), 4); d_; })
     switch (op) {
@@ -638,25 +752,230 @@ static void apr_execute(const uint8_t *rec, uint32_t bytes) {
     }
     pos += sz;
   }
+  *posp = pos;
+  return 0;
+}
+static void apr_execute(const uint8_t *rec, uint32_t bytes) {
+    uint32_t pos = 0;
+    (void)apr_execute_from(rec, bytes, &pos, 0);
+}
+
+static void job_free(AprJob *j) {
+    free(j->rd);
+    free(j->rec);
+    free(j);
+}
+
+// ---- NPS5_APR_PARALLEL=1 (default off): file reads run several at a time (NPS5_APR_WORKERS threads, default 4), as the
+// console's reader keeps many under way; one thread reads a disk at the pace of one request at a time (a USB disk gave 105 to
+// 285 MB/s that way for 64 to 256 KB reads, about 400 with four at once, 2026-12-11). What the title can observe stays in
+// order: buffers complete in the order they were submitted, and every record that is not a read (label and counter writes,
+// events) runs after all reads before it, in its buffer and in the buffers before it. Only the bytes of a read may arrive
+// early, and never when they overlap a read that comes before it: then it waits its turn. A buffer with a wait record runs
+// on its own thread, as before. Off: one worker, one record after the other.
+// The in-buffer half follows superkeka/KytyPS5-Native 054bb71d and c78e0e8d (GPL-2.0-only).
+#define APR_AHEAD_JOBS 64 // how far behind the oldest buffer a read may start
+#define APR_AHEAD_READS 1024 // a buffer with more reads than this: nothing behind it starts before it is done
+#define APR_GROUP_READS 64
+static int g_par = -1, g_par_workers = 4;
+static uint64_t g_par_seq = 1; // under g_q_lock: counts finished buffers
+static uint64_t g_par_ahead,
+    g_par_held; // under g_q_lock: reads handed out of a buffer that is not the oldest / refused for an overlap
+static int apr_parallel_on(void) { // under g_q_lock
+    if (g_par < 0) {
+        const char *e = getenv("NPS5_APR_PARALLEL"), *w = getenv("NPS5_APR_WORKERS");
+        if (w && atoi(w) >= 1 && atoi(w) <= 16) g_par_workers = atoi(w);
+        g_par = e && e[0] == '1';
+        if (g_par) fprintf(stderr, "[apr] NPS5_APR_PARALLEL=1: %d file reads at a time\n", g_par_workers);
+    }
+    return g_par;
+}
+void nps5_apr_parallel_reset_for_test(void) {
+    pthread_mutex_lock(&g_q_lock);
+    g_par = -1;
+    pthread_mutex_unlock(&g_q_lock);
+}
+void nps5_apr_parallel_stats(uint64_t *ahead, uint64_t *held) {
+    pthread_mutex_lock(&g_q_lock);
+    *ahead = g_par_ahead;
+    *held = g_par_held;
+    pthread_mutex_unlock(&g_q_lock);
+}
+
+// The reads of a whole (validated) buffer, with the gather / scatter cursor resolved, go to j->rd / j->nrd: one entry per
+// read record. Returns 0 without memory for them.
+static int apr_parse_reads(AprJob *j) {
+    const uint8_t *rec = j->rec;
+    const uint32_t bytes = j->bytes;
+    AprRead *v = NULL;
+    uint32_t n = 0, cap = 0, pos = 0, op, sz;
+    ReadCur rc = {0};
+    uint8_t ctl = 0;
+    for (int k; (k = rec_next(rec, bytes, pos, &op, &sz)) > 0; pos += sz) {
+        if (k == 2) continue;
+        const uint8_t *r = rec + pos;
+        if (!rec_is_read(op)) {
+            if (op == OP_RESETGS)
+                rc.valid = 0;
+            else if (op != OP_PUSHMARK && op != OP_POPMARK && op != OP_SETMARK && op != OP_MAP && op != OP_MAPDIRECT &&
+                     op != OP_MAPEND)
+                ctl = 1;
+            continue;
+        }
+        uint32_t w[6] = {0};
+        memcpy(w, r, sz < 24 ? sz : 24);
+        AprRead a = {0};
+        if (op == REC_READFILE) {
+            a.fid = w[1];
+            a.off = (uint64_t)((w[0] >> 8) & 0xff) << 32 | w[4];
+            a.dst = (uint64_t)(w[0] >> 16) << 32 | w[2];
+            a.size = (uint64_t)w[3] + 1;
+        } else if (!rc.valid) {
+            a.skip = 1;
+        } else {
+            a.fid = rc.fid;
+            if (op == 29) {
+                a.off = (uint64_t)(w[0] >> 8) << 32 | w[2];
+                a.size = (uint64_t)w[1] + 1;
+                a.dst = rc.next_dst;
+            } else {
+                memcpy(&a.dst, r + 16, 8);
+                memcpy(&a.size, r + 24, 8);
+                memcpy(&a.off, r + 32, 8);
+                if (op == OP_GATHER) a.dst = rc.next_dst;
+                if (op == OP_SCATTER) a.off = rc.next_off;
+            }
+        }
+        if (!a.skip) {
+            rc.valid = 1;
+            rc.fid = a.fid;
+            rc.next_dst = a.dst + a.size;
+            rc.next_off = a.off + a.size;
+        }
+        a.pos_after = pos + sz;
+        a.ctl_before = ctl;
+        ctl = 0;
+        if (n == cap) {
+            AprRead *nv = (AprRead *)realloc(v, (cap ? cap * 2 : 16) * sizeof(*v));
+            if (!nv) {
+                free(v);
+                return 0;
+            }
+            v = nv;
+            cap = cap ? cap * 2 : 16;
+        }
+        v[n++] = a;
+    }
+    j->rd = v;
+    j->nrd = n;
+    j->wall = n > APR_AHEAD_READS;
+    return 1;
+}
+
+static int reads_overlap(const AprRead *a, const AprRead *b) {
+    return a->dst < b->dst + b->size && b->dst < a->dst + a->size;
+}
+
+// The next group of a buffer: reads that follow one another without a record in between and do not overlap.
+static void job_group(AprJob *j) {
+    j->lo = j->next_rd = j->hi;
+    j->done = 0;
+    while (j->hi < j->nrd && j->hi - j->lo < APR_GROUP_READS && (j->hi == j->lo || !j->rd[j->hi].ctl_before)) {
+        for (uint32_t i = j->lo; i < j->hi; i++)
+            if (reads_overlap(&j->rd[i], &j->rd[j->hi])) return;
+        j->hi++;
+    }
+}
+// May this buffer's first reads start while the buffers before it are unfinished? Not when it starts with another record,
+// and not when one of them overlaps any read of those buffers. The buffers before it only get fewer, so a yes stays one; a
+// no is asked again after the next buffer has finished.
+static int job_try_start(AprJob *j) {
+    if (j->nrd == 0 || j->rd[0].ctl_before || j->held_seq == g_par_seq) return 0;
+    job_group(j);
+    uint32_t left = 20000; // comparisons: past it the buffer waits its turn
+    for (const AprJob *e = g_q_head; e != j; e = e->next)
+        for (uint32_t i = 0; i < e->nrd; i++)
+            for (uint32_t k = j->lo; k < j->hi; k++)
+                if (left-- == 0 || reads_overlap(&e->rd[i], &j->rd[k])) {
+                    if (!j->held_seq) g_par_held++;
+                    j->held_seq = g_par_seq;
+                    j->lo = j->hi = j->next_rd = 0;
+                    return 0;
+                }
+    j->started = 1;
+    j->pos = j->rd[j->hi - 1].pos_after;
+    return 1;
+}
+
+// One piece of work under g_q_lock (given up while it runs). Returns 0 when there is nothing to do now.
+static int apr_par_step(void) {
+    AprJob *h = g_q_head;
+    if (h && !h->running && h->next_rd == h->hi && h->done == h->hi - h->lo) {
+        // the oldest buffer, no read of it under way: its other records, up to its next read or its end
+        h->running = h->started = 1;
+        pthread_mutex_unlock(&g_q_lock);
+        const int more = apr_execute_from(h->rec, h->bytes, &h->pos, 1);
+        pthread_mutex_lock(&g_q_lock);
+        h->running = 0;
+        if (more) { // at its next read (every read record has its entry in the list)
+            job_group(h);
+            h->pos = h->rd[h->hi - 1].pos_after;
+        } else {
+            g_par_seq++;
+            g_q_head = h->next;
+            if (!g_q_head) g_q_tail = NULL;
+            out_remove(h->id);
+            apr_stats_job(h, 0, 1);
+            job_free(h);
+            pthread_cond_broadcast(&g_done_cv);
+        }
+        pthread_cond_broadcast(&g_q_cv);
+        return 1;
+    }
+    uint32_t n = 0;
+    for (AprJob *j = g_q_head; j && n < APR_AHEAD_JOBS; j = j->next, n++) {
+        if (j != h && !j->started) (void)job_try_start(j);
+        if (j->next_rd < j->hi) {
+            const AprRead r = j->rd[j->next_rd++];
+            if (j != h) g_par_ahead++;
+            pthread_mutex_unlock(&g_q_lock);
+            if (r.skip)
+                ampr_once("gather", "gather/scatter read without a preceding ReadFile");
+            else
+                apr_read_file(r.fid, r.dst, r.size, r.off);
+            pthread_mutex_lock(&g_q_lock);
+            j->done++; // j is still queued: it cannot finish while a read of it is under way
+            if (j->done == j->hi - j->lo) pthread_cond_broadcast(&g_q_cv);
+            return 1;
+        }
+        if (j->wall) break;
+    }
+    return 0;
 }
 
 static void *apr_worker(void *arg) {
-  (void)arg;
-  for (;;) {
+    const int first = arg == NULL; // the others only serve NPS5_APR_PARALLEL
     pthread_mutex_lock(&g_q_lock);
-    while (!g_q_head) pthread_cond_wait(&g_q_cv, &g_q_lock);
-    AprJob *j = g_q_head;
-    g_q_head = j->next;
-    if (!g_q_head) g_q_tail = NULL;
-    pthread_mutex_unlock(&g_q_lock);
-    apr_execute(j->rec, j->bytes);
-    pthread_mutex_lock(&g_q_lock);
-    out_remove(j->id);
-    pthread_cond_broadcast(&g_done_cv);
-    pthread_mutex_unlock(&g_q_lock);
-    free(j->rec);
-    free(j);
-  }
+    for (;;) {
+        if (apr_parallel_on()) {
+            if (!apr_par_step()) pthread_cond_wait(&g_q_cv, &g_q_lock);
+            continue;
+        }
+        if (!first || !g_q_head) {
+            pthread_cond_wait(&g_q_cv, &g_q_lock);
+            continue;
+        }
+        AprJob *j = g_q_head;
+        g_q_head = j->next;
+        if (!g_q_head) g_q_tail = NULL;
+        pthread_mutex_unlock(&g_q_lock);
+        apr_execute(j->rec, j->bytes);
+        pthread_mutex_lock(&g_q_lock);
+        out_remove(j->id);
+        apr_stats_job(j, 0, 1);
+        pthread_cond_broadcast(&g_done_cv);
+        job_free(j);
+    }
   return NULL;
 }
 
@@ -665,10 +984,10 @@ static void *apr_async_job(void *arg) {
   apr_execute(j->rec, j->bytes);
   pthread_mutex_lock(&g_q_lock);
   out_remove(j->id);
+  apr_stats_job(j, 0, 1);
   pthread_cond_broadcast(&g_done_cv);
   pthread_mutex_unlock(&g_q_lock);
-  free(j->rec);
-  free(j);
+  job_free(j);
   return NULL;
 }
 
@@ -696,6 +1015,12 @@ static int apr_submit(GuestContext *ctx, uint64_t cb_g, uint32_t *id_out) {
   // a buffer that waits on a counter/address may depend on a later submission: own thread
   j->async = has_wait;
   pthread_mutex_lock(&g_q_lock);
+  const int par = apr_parallel_on();
+  if (par && !has_wait && !apr_parse_reads(j)) {
+      pthread_mutex_unlock(&g_q_lock);
+      job_free(j);
+      return ENOMEM;
+  }
   if (!g_worker_started) {
     g_xlat.mem_base = ctx->mem_base;
     g_xlat.mem_size = ctx->mem_size;
@@ -704,30 +1029,55 @@ static int apr_submit(GuestContext *ctx, uint64_t cb_g, uint32_t *id_out) {
     pthread_attr_setdetachstate(&at, PTHREAD_CREATE_DETACHED);
     int prc = pthread_create(&g_worker, &at, apr_worker, NULL);
     pthread_attr_destroy(&at);
-    if (prc) { pthread_mutex_unlock(&g_q_lock); free(j->rec); free(j); return EAGAIN; }
+    if (prc) {
+        pthread_mutex_unlock(&g_q_lock);
+        job_free(j);
+        return EAGAIN;
+    }
     g_worker_started = 1;
+  }
+  if (par && g_extra_workers < g_par_workers - 1) {
+      pthread_attr_t at;
+      pthread_attr_init(&at);
+      pthread_attr_setdetachstate(&at, PTHREAD_CREATE_DETACHED);
+      for (pthread_t t; g_extra_workers < g_par_workers - 1; g_extra_workers++)
+          if (pthread_create(&t, &at, apr_worker, &g_extra_workers)) break; // fewer threads: slower, not wrong
+      pthread_attr_destroy(&at);
   }
   if (g_out_n == g_out_cap) {
     uint32_t ncap = g_out_cap ? g_out_cap * 2 : 64;
     uint32_t *ni = (uint32_t *)realloc(g_out_ids, ncap * sizeof(uint32_t));
-    if (!ni) { pthread_mutex_unlock(&g_q_lock); free(j->rec); free(j); return ENOMEM; }
+    if (!ni) {
+        pthread_mutex_unlock(&g_q_lock);
+        job_free(j);
+        return ENOMEM;
+    }
     g_out_ids = ni;
     g_out_cap = ncap;
   }
   const uint32_t id = g_issued + 1;
   j->id = id;
   g_out_ids[g_out_n++] = id;
+  apr_stats_job(j, g_out_n, 0);
   if (j->async) {
     pthread_t t; pthread_attr_t at;
     pthread_attr_init(&at);
     pthread_attr_setdetachstate(&at, PTHREAD_CREATE_DETACHED);
     int prc = pthread_create(&t, &at, apr_async_job, j);
     pthread_attr_destroy(&at);
-    if (prc) { out_remove(id); pthread_mutex_unlock(&g_q_lock); free(j->rec); free(j); return EAGAIN; }
+    if (prc) {
+        out_remove(id);
+        pthread_mutex_unlock(&g_q_lock);
+        job_free(j);
+        return EAGAIN;
+    }
   } else {
     if (g_q_tail) g_q_tail->next = j; else g_q_head = j;
     g_q_tail = j;
-    pthread_cond_signal(&g_q_cv);
+    if (g_extra_workers)
+        pthread_cond_broadcast(&g_q_cv); // several threads wait, and not every one serves every mode
+    else
+        pthread_cond_signal(&g_q_cv);
   }
   g_issued = id;
   pthread_mutex_unlock(&g_q_lock);

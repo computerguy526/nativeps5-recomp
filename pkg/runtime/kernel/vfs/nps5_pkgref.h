@@ -35,11 +35,21 @@ extern "C" {
 // 1 when NPS5_PKG and NPS5_PKGFSD are both set and non-empty.
 int nps5_pkgref_enabled(void);
 
+// 1 when NPS5_PKGFSD is set and non-empty: a stub that names its own image ("pkg" key of the manifest, e.g. a content
+// add-on served at /addcont<N>) needs only the helper, not NPS5_PKG.
+int nps5_pkgref_helper_set(void);
+
 // Opens <pkg_path> (the path inside the package, as the helper's `list` prints it) and checks that its size is
 // <want_size>. Returns the file id (>= 0; the same id for the same path), or -1 (logged) when the helper cannot be
 // started, does not know the file or reports another size, or the path cannot be sent on one protocol line (control
 // characters, blanks at either end).
 int nps5_pkgref_open(const char *pkg_path, uint64_t want_size);
+
+// The same for a file of ANOTHER image (a package or a decrypted UFS2 .ffpkg, found by its magic bytes by the helper):
+// <image> is its path on this machine (absolute; NULL or "" = the NPS5_PKG one, exactly nps5_pkgref_open). Each extra
+// image gets its own helper process (one, started on first use; at most 8 images); needs only NPS5_PKGFSD. The same
+// (image, path) gives the same id.
+int nps5_pkgref_open_image(const char *image, const char *pkg_path, uint64_t want_size);
 
 // One round trip: up to min(n, helper max_read) bytes at <off> of file <id> into <buf>. The payload lands in a private
 // buffer and is copied to <buf> with user-mode stores after every lock is released (<buf> may be guest memory under

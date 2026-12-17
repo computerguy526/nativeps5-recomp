@@ -29,6 +29,8 @@
 extern char **environ;
 
 #define PR_MAX_PROCS 8
+#define PR_MAX_IMAGES 8 // extra images (add-ons): one helper each, g_h[PR_MAX_PROCS + k]
+#define PR_ALL (PR_MAX_PROCS + PR_MAX_IMAGES)
 #define PR_DEF_PROCS 2
 #define PR_LINE_MAX 4096 // protocol: request lines are at most 4096 bytes, replies are short
 #define PR_MAX_READ_CAP (4u << 20)
@@ -49,6 +51,7 @@ typedef struct Buf {
 
 typedef struct {
     pthread_mutex_t mu;
+    const char *image; // NULL = NPS5_PKG; else the extra image this helper serves (g_img[k], never freed while running)
     pid_t pid; // 0 = not running
     int to_fd, from_fd; // our ends: requests out, replies in
     int restarts; // restart attempts used (one allowed after a death)
@@ -61,7 +64,8 @@ typedef struct {
     size_t rpos, rlen;
 } Helper;
 
-static Helper g_h[PR_MAX_PROCS];
+static Helper g_h[PR_ALL];
+static char *g_img[PR_MAX_IMAGES]; // extra image paths (g_tab_mu), slot k+1 = g_h[PR_MAX_PROCS + k]
 static int g_nprocs;
 static int g_timeout_ms; // 0 = wait forever
 static pthread_mutex_t g_init_mu = PTHREAD_MUTEX_INITIALIZER;
@@ -76,6 +80,7 @@ static _Atomic int g_enabled = -1;
 static pthread_mutex_t g_tab_mu = PTHREAD_MUTEX_INITIALIZER;
 static char *g_tab_path[PR_MAX_FILES];
 static uint64_t g_tab_size[PR_MAX_FILES];
+static unsigned char g_tab_img[PR_MAX_FILES]; // 0 = NPS5_PKG, k = g_img[k-1]
 static _Atomic int g_ntab;
 
 static pthread_mutex_t g_pool_mu = PTHREAD_MUTEX_INITIALIZER;
@@ -96,6 +101,8 @@ int nps5_pkgref_enabled(void) {
     return e;
 }
 
+int nps5_pkgref_helper_set(void) { return env_set("NPS5_PKGFSD"); }
+
 static void init_pool(void) { // g_init_mu held
     if (g_inited) return;
     const char *e = getenv("NPS5_PKGFSD_PROCS");
@@ -108,7 +115,7 @@ static void init_pool(void) { // g_init_mu held
     if (ts < 0) ts = PR_DEF_TIMEOUT_SEC;
     if (ts > 3600) ts = 3600;
     g_timeout_ms = ts * 1000;
-    for (int i = 0; i < PR_MAX_PROCS; i++) {
+    for (int i = 0; i < PR_ALL; i++) {
         memset(&g_h[i], 0, sizeof g_h[i]);
         pthread_mutex_init(&g_h[i].mu, NULL);
         g_h[i].to_fd = g_h[i].from_fd = -1;
@@ -317,7 +324,7 @@ static int keepfd(int fd) { // above 2 and close-on-exec
 
 static int spawn_helper(Helper *h) {
     const char *bin = getenv("NPS5_PKGFSD");
-    const char *pkg = getenv("NPS5_PKG");
+    const char *pkg = h->image ? h->image : getenv("NPS5_PKG");
     const char *cdir = getenv("NPS5_PKG_CACHE_DIR");
     const char *cmib = getenv("NPS5_PKG_CACHE_MIB");
     if (!bin || !*bin || !pkg || !*pkg) return -1;
@@ -404,7 +411,7 @@ static int spawn_helper(Helper *h) {
 // At exit: never block and never free (other threads may still be inside a read). Closing our write end is enough:
 // the helper exits on stdin EOF; the kernel does the same for us at process end, also after SIGKILL or a crash.
 static void at_exit_shutdown(void) {
-    for (int i = 0; i < PR_MAX_PROCS && g_inited; i++) {
+    for (int i = 0; i < PR_ALL && g_inited; i++) {
         Helper *h = &g_h[i];
         if (pthread_mutex_trylock(&h->mu) != 0) continue;
         if (h->to_fd >= 0) {
@@ -488,10 +495,19 @@ static void note_err(const char *line) {
         fprintf(stderr, "[vfs] pkgref: helper replied: %.200s\n", line);
 }
 
-static Helper *acquire_helper(void) {
+static Helper *acquire_helper(int img) {
     pthread_mutex_lock(&g_init_mu);
     init_pool();
     const int np = g_nprocs;
+    if (img > 0 && img <= PR_MAX_IMAGES) { // an extra image: its own single helper (started lazily by ensure_locked)
+        Helper *h = &g_h[PR_MAX_PROCS + img - 1];
+        if (!h->image) h->image = g_img[img - 1]; // set before the first start; never changes while running
+        pthread_mutex_unlock(&g_init_mu);
+        pthread_mutex_lock(&h->mu);
+        if (!h->dead) return h;
+        pthread_mutex_unlock(&h->mu);
+        return NULL;
+    }
     pthread_mutex_unlock(&g_init_mu);
     for (int i = 0; i < np; i++) { // a free one first (the next ones start only when the first ones are busy)
         Helper *h = &g_h[i];
@@ -579,18 +595,39 @@ static int map_id_locked(Helper *h, int cid, int *hid) {
 
 // ---- API ----------------------------------------------------------------------------------------------------------
 
-int nps5_pkgref_open(const char *pkg_path, uint64_t want_size) {
-    if (!nps5_pkgref_enabled() || !path_ok(pkg_path)) return -1;
-    pthread_mutex_lock(&g_tab_mu); // the same path again: the same id (checked against the same size)
+// The slot (1..PR_MAX_IMAGES) of an extra image path, registered on first use; 0 = none free / refused.
+static int image_slot(const char *image) {
+    int r = 0;
+    pthread_mutex_lock(&g_tab_mu);
+    for (int k = 0; k < PR_MAX_IMAGES && !r; k++)
+        if (g_img[k] && !strcmp(g_img[k], image)) r = k + 1;
+    for (int k = 0; k < PR_MAX_IMAGES && !r; k++)
+        if (!g_img[k] && (g_img[k] = strdup(image)) != NULL) r = k + 1;
+    pthread_mutex_unlock(&g_tab_mu);
+    return r;
+}
+
+int nps5_pkgref_open(const char *pkg_path, uint64_t want_size) { return nps5_pkgref_open_image(NULL, pkg_path, want_size); }
+
+int nps5_pkgref_open_image(const char *image, const char *pkg_path, uint64_t want_size) {
+    int img = 0; // 0 = NPS5_PKG
+    if (image && *image) {
+        if (!nps5_pkgref_helper_set() || image[0] != '/' || !path_ok(image) || !path_ok(pkg_path)) return -1;
+        img = image_slot(image);
+        if (!img) return -1;
+    } else if (!nps5_pkgref_enabled() || !path_ok(pkg_path)) {
+        return -1;
+    }
+    pthread_mutex_lock(&g_tab_mu); // the same (image, path) again: the same id (checked against the same size)
     const int nt = atomic_load_explicit(&g_ntab, memory_order_acquire);
     for (int i = 0; i < nt; i++)
-        if (!strcmp(g_tab_path[i], pkg_path)) {
+        if (g_tab_img[i] == img && !strcmp(g_tab_path[i], pkg_path)) {
             pthread_mutex_unlock(&g_tab_mu);
             return g_tab_size[i] == want_size ? i : -1;
         }
     pthread_mutex_unlock(&g_tab_mu);
     for (int attempt = 0; attempt < 2; attempt++) {
-        Helper *h = acquire_helper();
+        Helper *h = acquire_helper(img);
         if (!h) return -1;
         int hid = -1, retry = 0;
         if (ensure_locked(h) == 0) {
@@ -606,9 +643,10 @@ int nps5_pkgref_open(const char *pkg_path, uint64_t want_size) {
             pthread_mutex_lock(&g_tab_mu);
             const int n = atomic_load_explicit(&g_ntab, memory_order_relaxed);
             for (int i = 0; i < n && cid < 0; i++) // raced with another opener of the same path
-                if (!strcmp(g_tab_path[i], pkg_path)) cid = g_tab_size[i] == want_size ? i : -2;
+                if (g_tab_img[i] == img && !strcmp(g_tab_path[i], pkg_path)) cid = g_tab_size[i] == want_size ? i : -2;
             if (cid == -1 && n < PR_MAX_FILES && (g_tab_path[n] = strdup(pkg_path)) != NULL) {
                 g_tab_size[n] = want_size;
+                g_tab_img[n] = (unsigned char)img;
                 atomic_store_explicit(&g_ntab, n + 1, memory_order_release);
                 cid = n;
             }
@@ -624,12 +662,12 @@ int nps5_pkgref_open(const char *pkg_path, uint64_t want_size) {
 
 ssize_t nps5_pkgref_read(int id, void *buf, size_t n, uint64_t off) {
     if (n == 0) return 0;
-    if (id < 0 || id >= atomic_load_explicit(&g_ntab, memory_order_acquire) || !nps5_pkgref_enabled()) {
+    if (id < 0 || id >= atomic_load_explicit(&g_ntab, memory_order_acquire) || !nps5_pkgref_helper_set()) {
         errno = EIO;
         return -1;
     }
     for (int attempt = 0; attempt < 2; attempt++) {
-        Helper *h = acquire_helper();
+        Helper *h = acquire_helper(g_tab_img[id]); // append-only table, published by g_ntab: id is below it
         if (!h) break;
         ssize_t res = -1;
         int retry = 0;
@@ -683,7 +721,7 @@ ssize_t nps5_pkgref_read(int id, void *buf, size_t n, uint64_t off) {
 void nps5_pkgref_shutdown(void) {
     pthread_mutex_lock(&g_init_mu);
     if (g_inited) {
-        for (int i = 0; i < PR_MAX_PROCS; i++) {
+        for (int i = 0; i < PR_ALL; i++) {
             Helper *h = &g_h[i];
             pthread_mutex_lock(&h->mu); // the caller guarantees no read is in flight; this only orders memory
             if (h->pid > 0 || h->to_fd >= 0) reap(h, 0);
@@ -702,6 +740,10 @@ void nps5_pkgref_shutdown(void) {
         g_tab_path[i] = NULL;
     }
     atomic_store(&g_ntab, 0);
+    for (int k = 0; k < PR_MAX_IMAGES; k++) {
+        free(g_img[k]);
+        g_img[k] = NULL;
+    }
     pthread_mutex_unlock(&g_tab_mu);
     pool_free_all();
     atomic_store(&g_enabled, -1);

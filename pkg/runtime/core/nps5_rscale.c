@@ -38,6 +38,9 @@
 
 const char *nps5_vfs_current_scene(void); // kernel/vfs/ps4_vfs.c
 
+void nps5_vfs_set_scene_hook(void (*hook)(const char *));
+#include "nps5_patch_levels.h"
+
 #define RS_KEY "render_scale"
 #define RS_MAX_SITES 16
 #define RS_DATA_FLIP 600
@@ -152,6 +155,8 @@ static int rs_tune(Nps5Rs *r, const char *s) {
 void nps5_rscale_start(void) {
     if (g_rs.state) return;
     g_rs.state = -1;
+    // Independent of render_scale availability and mode.
+    patch_levels_start(getenv("NPS5_PATCH_LEVELS"));
     const int i = rs_find_choice();
     if (i < 0) return;
     const Nps5ChoiceDesc *d = nps5_choices_desc(i);

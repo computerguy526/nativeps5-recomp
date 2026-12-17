@@ -60,6 +60,10 @@ import (
 // the user's environment already has the variable), so that one setting can switch a guest
 // constant and a host feature together (ASTRO BOT "Upscaling": render size + MetalFX).
 //
+// An override site may also be a 64-bit load "mov r64, m64" (lifter.PatchOverride64): the slot replaces the whole
+// register, values below 2^63. An override site can sit in a choice setting that is set once at start too (ASTRO BOT
+// "output": the VideoOut start's packed display size); the runtime writes every value slot the same way.
+//
 // An override site may also be "add r32, r32|m32" with keep_negative (lifter.PatchOverrideAddOK):
 // the flags stay the add's own, and only its sign flag is guaranteed to agree with the register.
 //
@@ -104,6 +108,8 @@ type Patch struct {
 	Default     bool        `json:"default"`       // patched by default
 	Env         string      `json:"env,omitempty"` // environment override (0|1); NPS5_PATCH_<KEY> always works
 	Sites       []PatchSite `json:"sites"`
+	// Additional function fingerprints required by this setting.
+	FunctionGuards []PatchFunctionGuard `json:"function_guards,omitempty"`
 	// A choice setting: two to MaxPatchOptions options, value sites only. On, Off and Default
 	// stay empty; DefaultOption names the default (the first option when empty).
 	Options       []PatchOption `json:"options,omitempty"`
@@ -114,6 +120,13 @@ type Patch struct {
 	// back end's G-buffer copy remap, KYTY_GBCOPY_REMAP=auto) finds the sizes also on a build whose size sites are table
 	// words (data32) instead of {width, height} constants.
 	RenderSizes []string `json:"render_sizes,omitempty"`
+}
+
+// PatchFunctionGuard checks a function at bind time without creating a patch site.
+type PatchFunctionGuard struct {
+	Func       string `json:"func"`
+	FuncSize   uint64 `json:"func_size"`
+	FuncSHA256 string `json:"func_sha256"`
 }
 
 // PatchOption is one option of a choice setting.
@@ -326,14 +339,19 @@ func (e *AsmEmitter) bindPatchBuild(b *PatchBuild) (*patchState, error) {
 		if len(p.Sites) == 0 {
 			return nil, fmt.Errorf("patch %s: no sites", p.Key)
 		}
+		for _, guard := range p.FunctionGuards {
+			if err := e.checkPatchFunction(guard, nil); err != nil {
+				return nil, fmt.Errorf("patch %s: function guard %s: %w", p.Key, guard.Func, err)
+			}
+		}
 		var guests []uint64
 		for _, s := range p.Sites {
 			_, guest, err := biasedAddr(s.Addr, e.elf.Bias)
 			if err != nil {
 				return nil, fmt.Errorf("patch %s: address %q: %v", p.Key, s.Addr, err)
 			}
-			if err := e.checkSiteFunction(&s, guest); err != nil {
-				return nil, fmt.Errorf("patch %s: %w", p.Key, err)
+			if err := e.checkPatchFunction(PatchFunctionGuard{s.Func, s.FuncSize, s.FuncSHA256}, &guest); err != nil {
+				return nil, fmt.Errorf("patch %s: site %s: %w", p.Key, s.Addr, err)
 			}
 			want, err := hex.DecodeString(strings.ReplaceAll(s.Bytes, " ", ""))
 			if err != nil || len(want) == 0 {
@@ -476,34 +494,31 @@ func (e *AsmEmitter) bindPatchBuild(b *PatchBuild) (*patchState, error) {
 	return st, nil
 }
 
-// checkSiteFunction verifies the identity of the function that contains the site at guest: it
-// starts at s.Func, spans s.FuncSize bytes, includes the site, and its image bytes have the
-// SHA-256 s.FuncSHA256. Without that identity a profile could bind to another build that happens
-// to have the same instruction at the same address.
-func (e *AsmEmitter) checkSiteFunction(s *PatchSite, guest uint64) error {
+// checkPatchFunction verifies the image fingerprint and, for a patch site, its containment.
+func (e *AsmEmitter) checkPatchFunction(s PatchFunctionGuard, guest *uint64) error {
 	if s.Func == "" || s.FuncSize == 0 || s.FuncSHA256 == "" {
-		return fmt.Errorf("site %s: func, func_size and func_sha256 are required", s.Addr)
+		return fmt.Errorf("func, func_size and func_sha256 are required")
 	}
 	want, err := hex.DecodeString(s.FuncSHA256)
 	if err != nil || len(want) != sha256.Size {
-		return fmt.Errorf("site %s: func_sha256 %q is not a hex SHA-256", s.Addr, s.FuncSHA256)
+		return fmt.Errorf("func_sha256 %q is not a hex SHA-256", s.FuncSHA256)
 	}
 	_, fn, err := biasedAddr(s.Func, e.elf.Bias)
 	if err != nil {
-		return fmt.Errorf("site %s: func %q: %v", s.Addr, s.Func, err)
+		return fmt.Errorf("func %q: %v", s.Func, err)
 	}
 	if s.FuncSize >= maxLinkAddr || fn+s.FuncSize < fn {
-		return fmt.Errorf("site %s: func_size %d is out of range", s.Addr, s.FuncSize)
+		return fmt.Errorf("func_size %d is out of range", s.FuncSize)
 	}
-	if guest < fn || guest >= fn+s.FuncSize {
-		return fmt.Errorf("site %s is not inside the function %s (+%d)", s.Addr, s.Func, s.FuncSize)
+	if guest != nil && (*guest < fn || *guest >= fn+s.FuncSize) {
+		return fmt.Errorf("not inside the function %s (+%d)", s.Func, s.FuncSize)
 	}
 	b := e.elf.MemoryImage.Bytes(fn, s.FuncSize)
 	if b == nil {
-		return fmt.Errorf("site %s: the function %s (+%d) is not in the image", s.Addr, s.Func, s.FuncSize)
+		return fmt.Errorf("the function %s (+%d) is not in the image", s.Func, s.FuncSize)
 	}
 	if got := sha256.Sum256(b); !bytes.Equal(got[:], want) {
-		return fmt.Errorf("site %s: the function at %s is not the one this profile was made for (sha256 %x, want %.12s): a different build of the title", s.Addr, s.Func, got[:6], s.FuncSHA256)
+		return fmt.Errorf("the function at %s is not the one this profile was made for (sha256 %x, want %.12s): a different build of the title", s.Func, got[:6], s.FuncSHA256)
 	}
 	return nil
 }
@@ -571,7 +586,11 @@ func (e *AsmEmitter) bindValueSite(p *Patch, s PatchSite, inst x86asm.Inst, gues
 		if err := lifter.PatchOverrideAddOK(inst, s.KeepNegative); err != nil {
 			return b, err
 		}
-		vals, err := liveValues(p, s, lifter.PatchOverrideKeep)
+		limit := uint64(math.MaxUint32)
+		if lifter.PatchOverride64(inst) {
+			limit = 1<<63 - 1 // mov r64, m64: the whole slot below bit 63 ("keep")
+		}
+		vals, err := liveValuesMax(p, s, lifter.PatchOverrideKeep, limit)
 		if err != nil {
 			return b, err
 		}
@@ -666,6 +685,12 @@ func renderSizeValues(sizes []string, nopt int) ([]uint64, error) {
 // lifter.PatchOverrideKeep) or a 32-bit unsigned integer. One option must keep the game's
 // behaviour: "keep", or (data32) the build's own word own.
 func liveValues(p *Patch, s PatchSite, own uint64) ([]uint64, error) {
+	return liveValuesMax(p, s, own, math.MaxUint32)
+}
+
+// liveValuesMax is liveValues with another bound for a number: an override site on a "mov r64, m64"
+// takes values below 2^63 (lifter.PatchOverride64), every other live site a 32-bit word.
+func liveValuesMax(p *Patch, s PatchSite, own, limit uint64) ([]uint64, error) {
 	if len(s.Values) != len(p.Options) {
 		return nil, fmt.Errorf("%d values for %d options", len(s.Values), len(p.Options))
 	}
@@ -679,7 +704,10 @@ func liveValues(p *Patch, s PatchSite, own uint64) ([]uint64, error) {
 			continue
 		}
 		n, err := strconv.ParseUint(v, 0, 64)
-		if err != nil || n > math.MaxUint32 {
+		if err != nil || n > limit {
+			if limit > math.MaxUint32 {
+				return nil, fmt.Errorf("value %q is neither \"keep\" nor an unsigned integer below 2^63", v)
+			}
 			return nil, fmt.Errorf("value %q is neither \"keep\" nor a 32-bit unsigned integer", v)
 		}
 		game = game || n == own

@@ -10,6 +10,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #if defined(__APPLE__)
 #include <mach-o/dyld.h>
@@ -93,7 +94,7 @@ static void test_parse(void) {
                         "HAS SPACE\t-\t3\t4\n";
     CHECK(nps5_addcont_parse(mixed, a, 8, &bad) == 1 && bad == 7 && !strcmp(a[0].label, "GOOD"));
     CHECK(nps5_addcont_parse("LABEL\t-\t3\t4\n", a, 8, &bad) == -1); // no format line
-    CHECK(nps5_addcont_parse("# nps5addcont/2\nLABEL\t-\t3\t4\n", a, 8, &bad) == -1);
+    CHECK(nps5_addcont_parse("# nps5addcont/9\nLABEL\t-\t3\t4\n", a, 8, &bad) == -1);
     CHECK(nps5_addcont_parse("", a, 8, &bad) == -1 && nps5_addcont_parse(NULL, a, 8, &bad) == -1);
     CHECK(nps5_addcont_parse("# nps5addcont/1\n", a, 8, &bad) == 0); // a manifest with no add-on
     CHECK(nps5_addcont_parse("# nps5addcont/1\nA\t-\t3\t4\nB\t-\t3\t4\nC\t-\t3\t4\n", a, 2, &bad) == 2 && bad == 1);
@@ -256,6 +257,49 @@ static void test_not_a_manifest(void) {
     CHECK(nps5_addcont_count() == 0 && g_logs == before + 1 && strstr(g_last_log, "not an nps5addcont/1") != NULL);
 }
 
+// NPS5_ADDCONT_EXTRA (the local test switch): the pure merge, then the process set with and without a manifest. Off by default.
+static void test_extra(void) {
+    Nps5Addcont a[8];
+    int added = -1, skipped = -1;
+    memset(a, 0, sizeof a);
+    int n = nps5_addcont_merge_extra(a, 0, 8, "TESTLABEL0000001, TESTLABEL0000002,,TESTLABEL0000001,bad!", "XX0000-PPSA00001_00-BASE000000000000",
+                                     &added, &skipped);
+    CHECK(n == 2 && added == 2 && skipped == 2); // the repeat and the invalid label are skipped
+    CHECK(!strcmp(a[0].label, "TESTLABEL0000001") && !strcmp(a[0].content_id, "XX0000-PPSA00001_00-TESTLABEL0000001"));
+    CHECK(a[0].package_type == 3 && a[0].download_status == 4);
+    // an existing row keeps its place and values; max and a missing base id are honoured
+    memset(a, 0, sizeof a);
+    strcpy(a[0].label, "TESTLABEL0000001");
+    a[0].package_type = 2;
+    n = nps5_addcont_merge_extra(a, 1, 2, "TESTLABEL0000001,TESTLABEL0000002,TESTLABEL0000003", NULL, &added, &skipped);
+    CHECK(n == 2 && added == 1 && skipped == 2 && a[0].package_type == 2 && a[1].content_id[0] == 0);
+    CHECK(nps5_addcont_merge_extra(a, 0, 8, NULL, NULL, &added, &skipped) == 0 && added == 0);
+    CHECK(nps5_addcont_merge_extra(a, 0, 8, "", "x-y", NULL, NULL) == 0);
+
+    // process set: manifest + extra (merged, deduped, content id from the manifest's first row), logged as TEST
+    nps5_addcont_reset_for_test();
+    setenv("NPS5_ADDCONT_MANIFEST", write_manifest("x.tsv", "# nps5addcont/1\nREALLABEL0000001\tUP0000-PPSA00009_00-REALLABEL0000001\t3\t4\n"), 1);
+    setenv("NPS5_ADDCONT_EXTRA", "REALLABEL0000001,TESTLABEL0000009", 1);
+    CHECK(nps5_addcont_count() == 2);
+    const Nps5Addcont *x = nps5_addcont_find("TESTLABEL0000009", 17);
+    CHECK(x && !strcmp(x->content_id, "UP0000-PPSA00009_00-TESTLABEL0000009") && x->package_type == 3 && x->download_status == 4);
+    CHECK(nps5_addcont_find("REALLABEL0000001", 17) != NULL);
+    // no manifest at all (off) + extra: the extras alone; NPS5_ADDCONT_BASE_ID gives the prefix
+    nps5_addcont_reset_for_test();
+    setenv("NPS5_ADDCONT_MANIFEST", "off", 1);
+    setenv("NPS5_ADDCONT_BASE_ID", "EP0001-PPSA00002_00-GAME000000000000", 1);
+    CHECK(nps5_addcont_count() == 2);
+    x = nps5_addcont_find("TESTLABEL0000009", 17);
+    CHECK(x && !strcmp(x->content_id, "EP0001-PPSA00002_00-TESTLABEL0000009"));
+    // off again (the default): nothing
+    unsetenv("NPS5_ADDCONT_EXTRA");
+    unsetenv("NPS5_ADDCONT_BASE_ID");
+    nps5_addcont_reset_for_test();
+    CHECK(nps5_addcont_count() == 0);
+    nps5_addcont_reset_for_test();
+    printf("addcont: NPS5_ADDCONT_EXTRA ok\n");
+}
+
 #if defined(__APPLE__)
 // The player's path: no NPS5_ADDCONT_MANIFEST, the manifest `nps5 build` bundled in <app>/Contents/Resources is found from the
 // executable in <app>/Contents/MacOS. A copy of this test runs from a synthetic bundle (child mode "--bundled <want>"): with the
@@ -300,6 +344,82 @@ static void test_bundled(void) {
 }
 #endif
 
+// nps5addcont/2 (USER 12-14, content add-ons): the data column, and a content add-on is entitled only while its data folder
+// exists (a stage the title cannot read would hang it); licence rows ("-") and v1 files behave as before.
+static void test_v2_data(void) {
+    Nps5Addcont a[8];
+    int bad = -1;
+    const char *t = "# nps5addcont/2\nKEYONLY000000001\tUP0000-PPSA00000_00-KEYONLY000000001\t3\t4\t-\n"
+                    "STAGE00000000002\tUP0000-PPSA00000_00-STAGE00000000002\t2\t4\t/some/folder\textra\n"
+                    "NOCOLUMN00000003\t-\t3\t4\n"                 // v2 needs the fifth column
+                    "RELATIVE00000004\t-\t2\t4\trelative/path\n";  // only absolute folders
+    CHECK(nps5_addcont_parse(t, a, 8, &bad) == 2 && bad == 2);
+    CHECK(a[0].data_dir == NULL && a[1].data_dir && !strcmp(a[1].data_dir, "/some/folder") && a[1].package_type == 2);
+    nps5_addcont_free_rows(a, 2);
+    // a v1 file keeps ignoring a fifth column: no data folder
+    CHECK(nps5_addcont_parse("# nps5addcont/1\nA\t-\t3\t4\t/x\n", a, 8, &bad) == 1 && a[0].data_dir == NULL);
+    CHECK(nps5_addcont_parse("# nps5addcont/3\nA\t-\t3\t4\n", a, 8, &bad) == -1);
+
+    // the loaded set: the stage whose folder exists is entitled, the one whose folder is missing is left out (logged)
+    char data[400], text[1200];
+    snprintf(data, sizeof data, "%s/STAGE00000000002", g_dir);
+    CHECK(mkdir(data, 0755) == 0);
+    snprintf(text, sizeof text,
+             "# nps5addcont/2\nKEYONLY000000001\tUP0000-PPSA00000_00-KEYONLY000000001\t3\t4\t-\n"
+             "STAGE00000000002\tUP0000-PPSA00000_00-STAGE00000000002\t2\t4\t%s\n"
+             "GONE000000000003\tUP0000-PPSA00000_00-GONE000000000003\t2\t4\t%s/missing\n", data, g_dir);
+    nps5_addcont_reset_for_test();
+    setenv("NPS5_ADDCONT_MANIFEST", write_manifest("v2.tsv", text), 1);
+    CHECK(nps5_addcont_count() == 2);
+    CHECK(nps5_addcont_find("STAGE00000000002", 17) && !strcmp(nps5_addcont_find("STAGE00000000002", 17)->data_dir, data));
+    CHECK(nps5_addcont_find("GONE000000000003", 17) == NULL && nps5_addcont_find("KEYONLY000000001", 17)->data_dir == NULL);
+    const uint64_t LIST = 0x1000, HIT = 0x2000;
+    regs(0, LIST, 4, HIT);
+    CALL(shim_sceNpEntitlementAccessGetAddcontEntitlementInfoList);
+    CHECK(RET32 == 0 && u32(HIT) == 2 && !strcmp((char *)H(LIST + 28), "STAGE00000000002") && u32(LIST + 48) == 2);
+    rmdir(data);
+    nps5_addcont_reset_for_test();
+    CHECK(nps5_addcont_count() == 1); // folder gone at the next load: only the licence add-on
+    printf("addcont: nps5addcont/2 data folders ok\n");
+}
+
+// An add-on served from an image (.ffpkg) whose disk is gone at start (USER 12-14: T5 unplugged) is left out with a message, never entitled
+// (its stubs would hang the title); a folder dump, an image that is there, and an image.json this cannot decode stay entitled.
+static void test_image_gone(void) {
+    char base[400], data[440], img[440], js[600], text[1500];
+    snprintf(base, sizeof base, "%s/IMGSTAGE", g_dir);
+    snprintf(data, sizeof data, "%s/data", base);
+    snprintf(img, sizeof img, "%s/Stage [PPSA1].ffpkg", g_dir); // spaces and brackets
+    CHECK(mkdir(base, 0755) == 0 && mkdir(data, 0755) == 0);
+    snprintf(js, sizeof js, "{\"format\": 1, \"image\": \"%s\", \"size\": 5}", img);
+    char jp[480];
+    snprintf(jp, sizeof jp, "%s/image.json", base);
+    FILE *f = fopen(jp, "w");
+    CHECK(f != NULL);
+    fputs(js, f);
+    fclose(f);
+    snprintf(text, sizeof text, "# nps5addcont/2\nIMGSTAGE00000002\tUP0000-PPSA00000_00-IMGSTAGE00000002\t2\t4\t%s\n", data);
+    setenv("NPS5_ADDCONT_MANIFEST", write_manifest("img.tsv", text), 1);
+    nps5_addcont_reset_for_test();
+    CHECK(nps5_addcont_count() == 0 && nps5_addcont_find("IMGSTAGE00000002", 17) == NULL); // image absent: left out, no hang
+    f = fopen(img, "w");
+    CHECK(f != NULL);
+    fputs("x", f);
+    fclose(f);
+    nps5_addcont_reset_for_test();
+    CHECK(nps5_addcont_count() == 1 && nps5_addcont_find("IMGSTAGE00000002", 17) != NULL);  // plugged in: entitled
+    unlink(img);
+    f = fopen(jp, "w");
+    fputs("{\"image\": \"/caf\\u00e9/x.ffpkg\"}", f);                                   // an escape it cannot decode: not guessed, kept
+    fclose(f);
+    nps5_addcont_reset_for_test();
+    CHECK(nps5_addcont_count() == 1);
+    unlink(jp);
+    nps5_addcont_reset_for_test();
+    CHECK(nps5_addcont_count() == 1);                                                      // no image.json: a folder dump, as before
+    printf("addcont: image gone at start ok\n");
+}
+
 int main(int argc, char **argv) {
     g_nps5_level[NPS5_S_HLE] = 0; // let every level through to the recording nps5_log above
 #if defined(__APPLE__)
@@ -324,6 +444,9 @@ int main(int argc, char **argv) {
     test_addons();
     test_no_addons_tail();
     test_not_a_manifest();
+    test_extra();
+    test_v2_data();
+    test_image_gone();
     printf("addcont: no-manifest answers unchanged ok\n");
 #if defined(__APPLE__)
     test_bundled();

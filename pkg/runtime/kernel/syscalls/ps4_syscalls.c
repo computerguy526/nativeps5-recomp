@@ -1,4 +1,5 @@
 #include "nps5_sleep.h"
+#include "nps5_syncstat.h"
 #include "ps4_syscalls.h"
 #include "ps4_hitch.h"
 #include "ps4_vfs.h"
@@ -72,7 +73,9 @@ void shim_sceKernelUsleep(GuestContext *ctx) {
   const uint64_t t0 = trace_ms ? clock_gettime_nsec_np(CLOCK_UPTIME_RAW) : 0;
   const uint32_t req_usec = (uint32_t)ctx->rdi;
   // sceKernelUsleep is not interrupted: after a signal sleep the remaining time (not 0).
+  NPS5_SS_BEGIN(ss);
   while (ns && nps5_sleep_ns(ns, &rem) != 0 && errno == EINTR) ns = rem;
+  NPS5_SS_END(ss, NPS5_SS_USLEEP, req_usec != 0);
   if (trace_ms) {
     const uint64_t t1 = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
     if ((t1 - t0) / 1000000ull >= (uint64_t)trace_ms) {

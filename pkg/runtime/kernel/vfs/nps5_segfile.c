@@ -216,12 +216,14 @@ typedef struct {
     int want; // 1 = a valid nps5pkgref/1 manifest: inner/size filled
     uint64_t size;
     char inner[2048];
+    char image[2048]; // "pkg" key: the image the file is in (a content add-on's package / .ffpkg), "" = NPS5_PKG
 } PkgPending;
 
 static void parse_pkgref(const char *txt, const char *shown, PkgPending *pp) {
-    if (!nps5_pkgref_enabled()) {
-        fprintf(stderr, "[vfs] segfile %s: nps5pkgref/1 manifest but NPS5_PKG / NPS5_PKGFSD are not set: not used\n",
-                shown);
+    const int own = json_str(txt, "pkg", pp->image, sizeof pp->image); // names its own image (needs only the helper)
+    if (!own ? !nps5_pkgref_enabled() : !nps5_pkgref_helper_set()) {
+        fprintf(stderr, "[vfs] segfile %s: nps5pkgref/1 manifest but %s not set: not used\n", shown,
+                own ? "NPS5_PKGFSD is" : "NPS5_PKG / NPS5_PKGFSD are");
         return;
     }
     if (!json_u64(txt, "total_size", &pp->size) || !json_str(txt, "pkg_path", pp->inner, sizeof pp->inner)) {
@@ -369,7 +371,7 @@ nps5_segfile *nps5_segfile_lookup(const char *host) {
                 res = load_locked(segdir, host, pp);
                 if (!res && pp->want) { // package stub: ask the helper without g_mu
                     pthread_mutex_unlock(&g_mu);
-                    const int id = nps5_pkgref_open(pp->inner, pp->size);
+                    const int id = nps5_pkgref_open_image(pp->image, pp->inner, pp->size);
                     pthread_mutex_lock(&g_mu);
                     for (nps5_segfile *f = g_files; f; f = f->next) // another thread loaded it meanwhile
                         if (f->dev == ds.st_dev && f->ino == ds.st_ino) {
@@ -564,7 +566,8 @@ int nps5_segfile_dirent(int dirfd, const char *name, unsigned char dtype, char *
             close(mfd);
             if (got > 0) {
                 head[got] = 0;
-                if (strstr(head, "\"nps5pkgref/1\"")) return 0;
+                // a stub with its own image ("pkg" key) needs only the helper
+                if (strstr(head, "\"nps5pkgref/1\"") && !(nps5_pkgref_helper_set() && strstr(head, "\"pkg\""))) return 0;
             }
         }
     }

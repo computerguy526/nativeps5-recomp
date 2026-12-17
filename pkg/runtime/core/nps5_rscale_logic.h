@@ -151,6 +151,110 @@ static inline int nps5_rs_frame(Nps5Rs *r, double now, double ms) {
     return r->level;
 }
 
+// Optional GPU budget ladder, independent of the flip-time controller above. Pass the value of NPS5_RSCALE_BURST
+// at setup. The caller supplies one ban record per enabled cut (index i protects the return from i+1 to i).
+// Apply rung >= 1 as NPS5_RS_LOW, else NPS5_RS_HIGH. Higher cuts are cumulative profile hooks, never render levels.
+typedef struct {
+    double last_up, ban_until, backoff_cur;
+} Nps5RsBan;
+
+typedef struct {
+    int enabled, deepest, burst_rung;
+    Nps5RsBan *ban;
+    int rung, recovering;
+    double dwell_until, under_since;
+    unsigned over, spike;
+    uint32_t draws[10];
+    int count, next;
+} Nps5RsBurst;
+
+static inline void nps5_rs_burst_scene(Nps5RsBurst *b) {
+    b->over = b->spike = 0;
+    b->count = b->next = 0;
+    b->recovering = 0;
+    b->under_since = -1;
+    b->dwell_until = 0;
+    for (int i = 0; i < b->deepest; i++) {
+        b->ban[i].last_up = -1e9;
+        b->ban[i].ban_until = 0;
+        b->ban[i].backoff_cur = 60;
+    }
+}
+
+static inline void nps5_rs_burst_defaults(Nps5RsBurst *b, const char *word, Nps5RsBan *ban, int deepest) {
+    memset(b, 0, sizeof *b);
+    if (!word || strcmp(word, "1") || !ban || deepest <= 0) return;
+    b->enabled = 1;
+    b->deepest = b->burst_rung = deepest;
+    b->ban = ban;
+    nps5_rs_burst_scene(b);
+}
+
+static inline int nps5_rs_burst_level(const Nps5RsBurst *b) {
+    return b->rung >= 1 ? NPS5_RS_LOW : NPS5_RS_HIGH;
+}
+
+static inline int nps5_rs_hits(unsigned window) {
+    int hits = 0;
+    for (; window; window >>= 1) hits += window & 1;
+    return hits;
+}
+
+// now in monotonic seconds, budget_ms net of non-GPU overhead. Disabled callers keep using nps5_rs_frame.
+static inline int nps5_rs_burst_frame(Nps5RsBurst *b, double now, double gpu_ms, double budget_ms, uint32_t draws) {
+    if (!b->enabled) return b->rung;
+    b->over = ((b->over << 1) | (gpu_ms > budget_ms)) & 15;
+    b->spike = ((b->spike << 1) | (gpu_ms >= 1.5 * budget_ms)) & 7;
+    // Compare with any of the preceding ten frames before replacing the oldest.
+    int jump = nps5_rs_hits(b->spike) >= 2;
+    for (int i = 0; i < b->count; i++)
+        if (draws > b->draws[i] && draws - b->draws[i] > 1500) jump = 1;
+    b->draws[b->next] = draws;
+    b->next = (b->next + 1) % 10;
+    if (b->count < 10) b->count++;
+
+    const int burst = b->burst_rung > 0 && b->burst_rung <= b->deepest ? b->burst_rung : b->deepest;
+    const int down = nps5_rs_hits(b->over) >= 3;
+    int target = b->rung;
+    if (jump) {
+        b->recovering = 1;
+        // Consume the triggering history so a light frame can start recovery immediately.
+        b->spike = 0;
+        b->draws[0] = draws;
+        b->count = b->next = 1;
+    }
+    if (jump && burst > b->rung)
+        target = burst; // urgent cuts bypass dwell
+    else if (down && now >= b->dwell_until && b->rung < b->deepest)
+        target++;
+
+    if (target > b->rung) {
+        Nps5RsBan *ban = &b->ban[b->rung];
+        if (now - ban->last_up < 10) {
+            ban->ban_until = now + ban->backoff_cur;
+            ban->backoff_cur *= 2;
+        }
+        b->rung = target;
+        b->dwell_until = now + 5;
+        b->under_since = -1;
+        b->over = 0;
+    } else if (b->rung && !jump && gpu_ms < budget_ms * (b->recovering ? 1.0 : 0.8)) {
+        // Headroom can accumulate during dwell or a ban. Each step back needs its own two seconds.
+        Nps5RsBan *ban = &b->ban[b->rung - 1];
+        if (b->under_since < 0) b->under_since = now;
+        if (now - b->under_since >= 2 && now >= b->dwell_until && now >= ban->ban_until) {
+            ban->last_up = now;
+            b->rung--;
+            if (!b->rung) b->recovering = 0;
+            b->under_since = -1;
+            b->over = 0;
+        }
+    } else {
+        b->under_since = -1;
+    }
+    return b->rung;
+}
+
 // "auto" | "720" | "540" (also "high"/"low", "p720"/"p540", "full"): the mode, or -1.
 static inline int nps5_rs_mode(const char *s) {
     if (!s) return -1;

@@ -90,7 +90,8 @@ static void scan_addcont_directory(const char *addon_path) {
 }
 
 // The add-ons of the bundled manifest (nps5_addcont.h) that no add-on folder above named: entitled, with the manifest's
-// download status and no data folder (sceAppContentAddcontMount answers NOT_FOUND for them).
+// download status; a content add-on's data folder (nps5addcont/2, checked when the set was loaded) is what
+// sceAppContentAddcontMount mounts read-only at /addcont<N>; a licence-only add-on has none (NOT_FOUND).
 static void add_manifest_entries(void) {
     int n = nps5_addcont_count();
     for (int i = 0; i < n && g_addcont_count < ORBIS_APP_CONTENT_INFO_LIST_MAX_SIZE; i++) {
@@ -104,6 +105,7 @@ static void add_manifest_entries(void) {
         memset(e, 0, sizeof(*e));
         snprintf(e->entitlement_label, sizeof(e->entitlement_label), "%s", a->label);
         e->status = a->download_status;
+        if (a->data_dir) snprintf(e->host_dir, sizeof(e->host_dir), "%s", a->data_dir);
     }
 }
 

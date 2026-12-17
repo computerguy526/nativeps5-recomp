@@ -147,8 +147,14 @@ static void test_param_json(const char *tmp) {
   // a synthetic add-on manifest (nps5_addcont.h): its add-on joins the PS4-style add-on list, entitled, without data
   char man[800];
   snprintf(man, sizeof man, "%s/addcont.tsv", tmp);
+  // + a content add-on (nps5addcont/2) whose data folder holds one file: mounted read-only at the path AddcontMount returns
+  char stage[800], sf[900];
+  snprintf(stage, sizeof stage, "%s/STAGEADDON000002", tmp); mkdir(stage, 0755);
+  snprintf(sf, sizeof sf, "%s/stage.bundle", stage);
+  f = fopen(sf, "w"); fputs("synthetic stage", f); fclose(f);
   f = fopen(man, "w");
-  fputs("# nps5addcont/1\nTESTADDON0000001\tUP0000-PPSA30552_00-TESTADDON0000001\t3\t4\n", f);
+  fprintf(f, "# nps5addcont/2\nTESTADDON0000001\tUP0000-PPSA30552_00-TESTADDON0000001\t3\t4\t-\n"
+             "STAGEADDON000002\tUP0000-PPSA30552_00-STAGEADDON000002\t2\t4\t%s\n", stage);
   fclose(f);
   setenv("NPS5_ADDCONT_MANIFEST", man, 1);
   OrbisAppContentBootParam bp;
@@ -156,8 +162,8 @@ static void test_param_json(const char *tmp) {
   OrbisAppContentAddcontInfo ai[4];
   uint32_t hits = 99;
   memset(ai, 0x5a, sizeof ai);
-  CHECK(sceAppContentGetAddcontInfoList(0, NULL, 0, &hits) == 0 && hits == 1);
-  CHECK(sceAppContentGetAddcontInfoList(0, ai, 4, &hits) == 0 && hits == 1);
+  CHECK(sceAppContentGetAddcontInfoList(0, NULL, 0, &hits) == 0 && hits == 2);
+  CHECK(sceAppContentGetAddcontInfoList(0, ai, 4, &hits) == 0 && hits == 2);
   CHECK(!strcmp(ai[0].entitlement_label.data, "TESTADDON0000001") &&
         ai[0].status == ORBIS_APP_CONTENT_ADDCONT_DOWNLOAD_STATUS_INSTALLED);
   OrbisNpUnifiedEntitlementLabel lab;
@@ -169,6 +175,23 @@ static void test_param_json(const char *tmp) {
   CHECK(sceAppContentGetAddcontInfo(0, &lab, &one) == 0 &&
         one.status == ORBIS_APP_CONTENT_ADDCONT_DOWNLOAD_STATUS_INSTALLED);
   CHECK(sceAppContentAddcontMount(0, &lab, &mp) == (int32_t)ORBIS_APP_CONTENT_ERROR_NOT_FOUND); // no data folder
+  {
+    OrbisNpUnifiedEntitlementLabel sl;
+    memset(&sl, 0, sizeof sl);
+    strcpy(sl.data, "STAGEADDON000002");
+    OrbisAppContentMountPoint smp;
+    memset(&smp, 0, sizeof smp);
+    CHECK(sceAppContentAddcontMount(0, &sl, &smp) == 0 && !strncmp(smp.data, "/addcont", 8));
+    char gp[64]; snprintf(gp, sizeof gp, "%s/stage.bundle", smp.data);
+    int sfd = ps4_vfs_open(gp, O_RDONLY, 0);
+    char got[32] = {0};
+    CHECK(sfd >= 0 && read(sfd, got, sizeof got - 1) == 15 && !strcmp(got, "synthetic stage"));
+    if (sfd >= 0) close(sfd);
+    sfd = ps4_vfs_open(gp, O_WRONLY | O_TRUNC, 0);
+    CHECK(sfd < 0 && errno == EROFS);
+    if (sfd >= 0) close(sfd);
+    CHECK(sceAppContentAddcontUnmount(&smp) == 0);
+  }
   memset(&key, 0x77, sizeof key);
   CHECK(sceAppContentGetEntitlementKey(0, &lab, &key) == 0 && key.data[0] == 0 && key.data[15] == 0);
   strcpy(lab.data, "NOTOWNED00000000");

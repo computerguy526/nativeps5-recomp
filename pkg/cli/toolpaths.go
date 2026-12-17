@@ -69,16 +69,55 @@ func freeTypeIn(dirs []string, pkgConfig func(args ...string) ([]byte, error), b
 		}
 	}
 	if out, err := pkgConfig("--cflags", "freetype2"); err == nil {
-		cflags = strings.Fields(string(out))
+		cflags = pkgConfigWords(string(out))
 	} else if fileExists(filepath.Join(brewDir, "include", "freetype2")) {
 		cflags = []string{"-I" + filepath.Join(brewDir, "include", "freetype2")}
 	}
 	if out, err := pkgConfig("--libs", "freetype2"); err == nil {
-		libs = strings.Fields(string(out))
+		libs = pkgConfigWords(string(out))
 	} else if fileExists(filepath.Join(brewDir, "lib")) {
 		libs = []string{"-L" + filepath.Join(brewDir, "lib"), "-lfreetype"}
 	}
 	return cflags, libs
+}
+
+// pkgConfigWords splits pkg-config output into arguments the way pkg-config writes them: blanks separate words, a
+// backslash escapes the next character ("-I/opt/my\\ dir/include" is one word) and '...' / "..." quote. strings.Fields
+// cut such a path in two (a bundle or Homebrew prefix with a blank).
+func pkgConfigWords(s string) []string {
+	var out []string
+	var cur strings.Builder
+	in, quote, esc := false, rune(0), false
+	for _, r := range s {
+		switch {
+		case esc:
+			cur.WriteRune(r)
+			esc, in = false, true
+		case r == '\\' && quote != '\'':
+			esc, in = true, true
+		case quote != 0:
+			if r == quote {
+				quote = 0
+			} else {
+				cur.WriteRune(r)
+			}
+		case r == '\'' || r == '"':
+			quote, in = r, true
+		case r == ' ' || r == '\t' || r == '\n' || r == '\r':
+			if in {
+				out = append(out, cur.String())
+				cur.Reset()
+				in = false
+			}
+		default:
+			cur.WriteRune(r)
+			in = true
+		}
+	}
+	if in {
+		out = append(out, cur.String())
+	}
+	return out
 }
 
 func fileExists(p string) bool {
@@ -97,14 +136,14 @@ func findFFmpeg() (cflags, libs []string) {
 func ffmpegIn(dirs []string, pkgConfig func(args ...string) ([]byte, error), brewDir string) (cflags, libs []string) {
 	modules := []string{"libavformat", "libavcodec", "libswscale", "libswresample", "libavutil"}
 	if out, err := pkgConfig(append([]string{"--cflags"}, modules...)...); err == nil {
-		cflags = strings.Fields(string(out))
+		cflags = pkgConfigWords(string(out))
 	} else if fileExists(filepath.Join(brewDir, "include")) {
 		cflags = []string{"-I" + filepath.Join(brewDir, "include")}
 	} else if fileExists("/opt/homebrew/include/libavcodec/avcodec.h") {
 		cflags = []string{"-I/opt/homebrew/include"}
 	}
 	if out, err := pkgConfig(append([]string{"--libs"}, modules...)...); err == nil {
-		libs = strings.Fields(string(out))
+		libs = pkgConfigWords(string(out))
 	} else if fileExists(filepath.Join(brewDir, "lib")) {
 		libs = []string{"-L" + filepath.Join(brewDir, "lib"), "-lavformat", "-lavcodec", "-lswscale", "-lswresample", "-lavutil"}
 	} else if fileExists("/opt/homebrew/lib/libavcodec.dylib") {

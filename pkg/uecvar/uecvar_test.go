@@ -40,3 +40,13 @@ func TestScanAndProfile(t *testing.T) {
 		t.Fatal("want error")
 	}
 }
+
+// The engine's g.* game-thread cvars (g.TimeoutForBlockOnRenderFence) are found like r.* ones (Cronos needs that
+// one raised while the first start compiles); a bare word with no dot is still not a name.
+func TestScanFindsGameThreadCvars(t *testing.T) {
+	data := append(utf16("g.TimeoutForBlockOnRenderFence"), utf16("g")...)
+	data = append(data, []byte("gx.NotOne\x00")...)
+	if got := strings.Join(Scan(data), ","); got != "g.TimeoutForBlockOnRenderFence" {
+		t.Fatalf("names %q", got)
+	}
+}

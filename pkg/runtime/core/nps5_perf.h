@@ -21,6 +21,10 @@ extern void (*g_nps5_perf_hle_enter)(void *shim_fn);
 extern void (*g_nps5_perf_finish)(const char *bundle_dir);
 // Called by the shim bridge (_recomp_call_shim) after every HLE call when set (NPS5_PERF=1).
 extern void (*g_nps5_hle_exit_hook)(void *ctx, void *shim_fn);
+// Called on every call of a registered flip shim (nps5_perf_register_flip_fn: the guest's flip submission, also on the
+// AnyPS5/Kyty path where sceVideoOutSubmitFlip is not the runtime's own) when set. Set by the guest stall watchdog
+// (PS4_STALL_WATCHDOG / PS4_STALL_PROFILE, kernel/threading/ps4_threading.c) so it counts frames on every renderer.
+extern void (*g_nps5_guest_flip_hook)(void);
 
 #ifdef __cplusplus
 }

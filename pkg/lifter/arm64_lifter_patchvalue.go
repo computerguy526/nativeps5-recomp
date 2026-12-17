@@ -2,6 +2,7 @@ package lifter
 
 import (
 	"fmt"
+	"strings"
 
 	"ps4-recomp/pkg/disasm"
 
@@ -32,6 +33,9 @@ const (
 	// (bit 63 set: the instruction's own result stays). With KeepNegative an own result with bit 31
 	// set (a negative int32) stays too. The runtime may rewrite the slot at any time (a live
 	// setting: nps5_rscale.c), the translated code reads it every time the instruction runs.
+	// A 64-bit load "mov r64, m64" is an override site too (PatchOverride64): the replacement is the
+	// whole slot (bits 0-62, so below 2^63; bit 63 is "keep"), e.g. a packed {width, height} pair
+	// the game copies as one quadword (ASTRO BOT 01.019 "output": the VideoOut start's display size).
 	PatchValueOverride
 	// PatchValueData32: not an instruction: a 32-bit word of the image's data that the runtime
 	// writes (the slot holds the word; bit 63 = keep). No lowering exists for it.
@@ -105,8 +109,15 @@ func PatchValueTarget(inst x86asm.Inst, kind PatchValueKind) (reg string, imm ui
 			return "", 0, fmt.Errorf("the destination is not a register")
 		}
 		desc, ok := arm64RegMap[r]
+		if ok && !desc.IsHigh8 && desc.Size == 8 && inst.Op == x86asm.MOV {
+			// mov r64, m64 only: a 64-bit register move or add stays refused.
+			if _, isMem := inst.Args[1].(x86asm.Mem); !isMem || inst.MemBytes != 8 {
+				return "", 0, fmt.Errorf("a 64-bit override site must be a mov r64, m64")
+			}
+			return desc.X, 0, nil
+		}
 		if !ok || desc.IsHigh8 || desc.Size != 4 {
-			return "", 0, fmt.Errorf("destination %s is not a 32-bit register", r)
+			return "", 0, fmt.Errorf("destination %s is not a 32-bit register (or a mov r64, m64)", r)
 		}
 		switch src := inst.Args[1].(type) {
 		case x86asm.Reg:
@@ -135,10 +146,25 @@ func PatchValueTarget(inst x86asm.Inst, kind PatchValueKind) (reg string, imm ui
 // flags stay the add's: the profile names such a site only where nothing reads them before they
 // are set again (its note says so; the function's SHA-256 pins the code that was checked).
 func PatchOverrideAddOK(inst x86asm.Inst, keepNegative bool) error {
+	if keepNegative && PatchOverride64(inst) {
+		return fmt.Errorf("keep_negative is for a 32-bit override site, not a mov r64, m64")
+	}
 	if inst.Op == x86asm.ADD && !keepNegative {
 		return fmt.Errorf("an override on an add needs keep_negative (its sign flag must agree with the register)")
 	}
 	return nil
+}
+
+// PatchOverride64 reports whether inst is a 64-bit override site ("mov r64, m64"): its slot replaces
+// the whole register, so a replacement must be below 2^63 (bit 63 is "keep").
+func PatchOverride64(inst x86asm.Inst) bool {
+	r, ok := inst.Args[0].(x86asm.Reg)
+	if !ok || inst.Op != x86asm.MOV {
+		return false
+	}
+	desc, ok := arm64RegMap[r]
+	_, isMem := inst.Args[1].(x86asm.Mem)
+	return ok && !desc.IsHigh8 && desc.Size == 8 && isMem && inst.MemBytes == 8
 }
 
 // patchValueSuffix returns the lines that go behind the lowering of inst:
@@ -168,6 +194,9 @@ func (l *Arm64Lifter) patchValueSuffix(inst disasm.Instruction, vs PatchValueSit
 		}
 		if vs.KeepNegative {
 			out = append(out, fmt.Sprintf("    tbnz %s, #31, %s", reg, keep))
+		}
+		if strings.HasPrefix(reg, "x") { // mov r64, m64: the whole slot
+			return append(out, fmt.Sprintf("    mov %s, x16", reg), keep+":"), nil
 		}
 		return append(out, fmt.Sprintf("    mov %s, w16", reg), keep+":"), nil
 	}

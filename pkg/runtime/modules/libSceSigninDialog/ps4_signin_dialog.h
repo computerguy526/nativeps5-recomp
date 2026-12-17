@@ -53,6 +53,7 @@ int32_t sceSigninDialogOpen(const OrbisSigninDialogParam *param);
 OrbisCommonDialogStatus sceSigninDialogGetStatus(void);
 OrbisCommonDialogStatus sceSigninDialogUpdateStatus(void);
 int32_t sceSigninDialogGetResult(OrbisSigninDialogResult *result);
+size_t nps5_signin_result_bytes(void); /* NPS5_SIGNIN_RESULT_BYTES, see the .c */
 int32_t sceSigninDialogClose(void);
 int32_t sceSigninDialogTerminate(void);
 

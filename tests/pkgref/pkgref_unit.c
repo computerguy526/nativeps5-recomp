@@ -141,6 +141,19 @@ static void make_stub(const char *name, const char *format, uint64_t size, const
     fclose(f);
 }
 
+// a stub that names its own image ("pkg": a content add-on's package / .ffpkg)
+static void make_stub_image(const char *name, uint64_t size, const char *json_path, const char *image) {
+    char sd[1024], p[1100];
+    snprintf(sd, sizeof sd, "%s/Paks/%s.nps5seg", g_root, name);
+    mkdir(sd, 0755);
+    snprintf(p, sizeof p, "%s/manifest.json", sd);
+    FILE *f = fopen(p, "w");
+    assert(f);
+    fprintf(f, "{\n  \"format\": \"nps5pkgref/1\",\n  \"total_size\": %llu,\n  \"pkg_path\": \"%s\",\n  \"pkg\": \"%s\"\n}\n",
+            (unsigned long long)size, json_path, image);
+    fclose(f);
+}
+
 static int open_ro(const char *g) { return ps4_vfs_open(g, O_RDONLY, 0); }
 
 // expected byte of the file called <name> at <i> (the same function the fake helper uses)
@@ -777,6 +790,39 @@ static void test_args(void) {
     CHECK(!strcmp(line, "serve /nonexistent/synthetic.pkg --cache-mib 32\n"));
 }
 
+// Content add-on images: a stub with its own "pkg" is served by its own helper process (serve <image>), needs only
+// NPS5_PKGFSD (no NPS5_PKG), and a relative image path is refused.
+static void test_image_stubs(void) {
+    struct stat st;
+    use_helper(1, 2);
+    unlink(g_arglog);
+    make_stub_image("img.bin", 5000, "img.bin", "/nonexistent/addon-image.ffpkg");
+    test_basic("img.bin", 5000);
+    test_basic("big.bin", BIG); // the base package still works beside it
+    char buf[4096] = "";
+    FILE *f = fopen(g_arglog, "r");
+    CHECK(f != NULL);
+    if (f) {
+        size_t n = fread(buf, 1, sizeof buf - 1, f);
+        buf[n] = 0;
+        fclose(f);
+    }
+    CHECK(strstr(buf, "serve /nonexistent/addon-image.ffpkg") != NULL && strstr(buf, "serve /nonexistent/synthetic.pkg") != NULL);
+    make_stub_image("rel.bin", 5000, "img.bin", "relative/image.ffpkg");
+    nps5_segfile_reset();
+    set_env("NPS5_PKG", NULL); // only the helper is set: image stubs work, the others are not used
+    set_env("NPS5_PKGFSD", g_helper);
+    CHECK(ps4_vfs_stat("/app0/Paks/big.bin", &st) == -1);
+    CHECK(ps4_vfs_stat("/app0/Paks/rel.bin", &st) == -1);
+    test_basic("img.bin", 5000);
+    int cnt = 0;
+    CHECK(list_type("/app0/Paks", "img.bin", &cnt) == 8 /* DT_REG */ && cnt == 1);
+    nps5_segfile_reset();
+    set_env("NPS5_PKGFSD", NULL); // no helper at all: nothing is served
+    CHECK(ps4_vfs_stat("/app0/Paks/img.bin", &st) == -1);
+    printf("pkgref: image stubs ok\n");
+}
+
 static void test_plain_wins_and_listing(void) {
     use_helper(1, 2);
     struct stat st;
@@ -882,7 +928,7 @@ int main(int argc, char **argv) {
         snprintf(files, sizeof files,
                  "sub dir/b\xc3\xaf"
                  "g.bin:%u:1,small.bin:%u:2,empty.bin:0:4,lie.bin:1000:5,err.bin:5000:6,"
-                 "endless.bin:5000:7,real.bin:5000:3,hang.bin:5000:8,die.bin:300000:9",
+                 "endless.bin:5000:7,real.bin:5000:3,hang.bin:5000:8,die.bin:300000:9,img.bin:5000:9",
                  BIG, SMALL);
         setenv("FAKE_FILES", files, 1);
         setenv("FAKE_LIE", "lie", 1);
@@ -961,6 +1007,7 @@ int main(int argc, char **argv) {
         test_copy_outside_lock();
         test_parent_killed();
         test_plain_wins_and_listing();
+        test_image_stubs();
         test_segfile_regression();
         nps5_pkgref_shutdown();
         printf(fails ? "pkgref_unit: %d FAILURES\n" : "pkgref_unit: all passed\n", fails);

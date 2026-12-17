@@ -153,6 +153,15 @@ def main():
         rc, out = run([fake2, "pkg", app4, "--extract-small", "1000", "--keep-free", "0"])
         check("extracted=1 " in out and "self_skipped=1" in out and not os.path.exists(os.path.join(app4, "m.self")),
               "SELF skipped: " + out)
+        # --image: the stubs name their own image (content add-on), no CNT sce_sys step, an existing stub is rewritten
+        os.environ["FAKE_FILES"] = "sce_sys/param.json:50:1,Media/a.bundle:300:2"
+        app5 = os.path.join(t, "app5")
+        os.makedirs(app5)
+        rc, out = run([FAKE, os.path.join(t, "img.ffpkg"), app5, "--image"])
+        j = json.load(open(os.path.join(app5, "Media", "a.bundle.nps5seg", "manifest.json")))
+        check(rc == 0 and j == {"format": "nps5pkgref/1", "total_size": 300, "pkg_path": "Media/a.bundle",
+                                "pkg": os.path.join(t, "img.ffpkg")} and "sce_sys:" not in out, "image stubs: " + out)
+        check(os.path.exists(os.path.join(app5, "sce_sys", "param.json.nps5seg", "manifest.json")), "sce_sys stubbed")
         # a helper that cannot start
         rc, _ = run(["/nonexistent/helper", "pkg", app4])
         check(rc == 3, "helper start failure")

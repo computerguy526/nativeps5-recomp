@@ -25,6 +25,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
 #if defined(__APPLE__)
 #include <mach-o/dyld.h>
 #endif
@@ -76,8 +78,16 @@ static int small_uint(const char *s, size_t n, uint32_t max, uint32_t *out) {
     return 1;
 }
 
+static int data_dir_ok(const char *s, size_t n) {
+    if (n == 1 && s[0] == '-') return 1;
+    if (n < 2 || n > NPS5_ADDCONT_DATA_MAX || s[0] != '/') return 0;
+    for (size_t i = 0; i < n; i++)
+        if ((unsigned char)s[i] < 0x20 || s[i] == 0x7f) return 0;
+    return 1;
+}
+
 int nps5_addcont_parse(const char *text, Nps5Addcont *out, int max, int *bad) {
-    int n = 0, nbad = 0, seen_format = 0;
+    int n = 0, nbad = 0, seen_format = 0, v2 = 0;
     const char *p = text ? text : "";
     while (*p) {
         const char *e = strchr(p, '\n');
@@ -90,7 +100,9 @@ int nps5_addcont_parse(const char *text, Nps5Addcont *out, int max, int *bad) {
         if (!seen_format) {
             // the first non-empty line names the format; anything else is not a manifest of ours
             static const char tag[] = "# " NPS5_ADDCONT_FORMAT;
-            if (len != sizeof(tag) - 1 || memcmp(line, tag, len) != 0) {
+            static const char tag2[] = "# " NPS5_ADDCONT_FORMAT2;
+            v2 = len == sizeof(tag2) - 1 && memcmp(line, tag2, len) == 0;
+            if (!v2 && (len != sizeof(tag) - 1 || memcmp(line, tag, len) != 0)) {
                 if (bad) *bad = 0;
                 return -1;
             }
@@ -98,12 +110,12 @@ int nps5_addcont_parse(const char *text, Nps5Addcont *out, int max, int *bad) {
             continue;
         }
         if (line[0] == '#') continue;
-        // label \t content_id \t package_type \t download_status [\t more columns, ignored]
-        const char *f[4];
-        size_t fl[4];
-        int nf = 0;
+        // label \t content_id \t package_type \t download_status [\t data (v2)] [\t more columns, ignored]
+        const char *f[5];
+        size_t fl[5];
+        int nf = 0, want = v2 ? 5 : 4;
         const char *q = line, *end = line + len;
-        while (nf < 4) {
+        while (nf < want) {
             const char *t = memchr(q, '\t', (size_t)(end - q));
             f[nf] = q;
             fl[nf] = t ? (size_t)(t - q) : (size_t)(end - q);
@@ -112,8 +124,8 @@ int nps5_addcont_parse(const char *text, Nps5Addcont *out, int max, int *bad) {
             q = t + 1;
         }
         uint32_t pt = 0, ds = 0;
-        if (nf < 4 || !label_ok(f[0], fl[0]) || !content_id_ok(f[1], fl[1]) || !small_uint(f[2], fl[2], 6, &pt) ||
-            !small_uint(f[3], fl[3], 4, &ds)) {
+        if (nf < want || !label_ok(f[0], fl[0]) || !content_id_ok(f[1], fl[1]) || !small_uint(f[2], fl[2], 6, &pt) ||
+            !small_uint(f[3], fl[3], 4, &ds) || (v2 && !data_dir_ok(f[4], fl[4]))) {
             nbad++;
             continue;
         }
@@ -134,9 +146,120 @@ int nps5_addcont_parse(const char *text, Nps5Addcont *out, int max, int *bad) {
         if (!(fl[1] == 1 && f[1][0] == '-')) memcpy(a->content_id, f[1], fl[1]);
         a->package_type = pt;
         a->download_status = ds;
+        if (v2 && !(fl[4] == 1 && f[4][0] == '-')) a->data_dir = strndup(f[4], fl[4]);
     }
     if (bad) *bad = nbad;
     return seen_format ? n : -1;
+}
+
+// An add-on served from a decrypted image (.ffpkg) has stubs under <base>/data and the image's path in <base>/image.json ("image": "<abs path>",
+// written by nps5 build). 1 when that file is named and is not readable now (the disk it is on is unplugged): reading the add-on's files would
+// hang the title, so the add-on is left out. 0 = readable, no image.json (a folder dump), or a path this cannot decode (never guess).
+static int image_gone(const char *data_dir) {
+    char base[1024], jp[1100], buf[4096], img[1024];
+    size_t n = strlen(data_dir);
+    while (n > 1 && data_dir[n - 1] == '/') n--;
+    if (n == 0 || n >= sizeof base) return 0;
+    memcpy(base, data_dir, n);
+    base[n] = 0;
+    char *sl = strrchr(base, '/');
+    if (!sl) return 0;
+    *sl = 0;
+    snprintf(jp, sizeof jp, "%s/image.json", base);
+    FILE *f = fopen(jp, "r");
+    if (!f) return 0;
+    size_t got = fread(buf, 1, sizeof buf - 1, f);
+    fclose(f);
+    buf[got] = 0;
+    const char *k = strstr(buf, "\"image\"");
+    if (!k) return 0;
+    k = strchr(k + 7, ':');
+    while (k && *++k == ' ') {}
+    if (!k || *k != '"') return 0;
+    size_t o = 0;
+    for (k++; *k && *k != '"'; k++) {
+        if (*k == '\\') {
+            k++;
+            if (*k != '\\' && *k != '"' && *k != '/') return 0; // \uXXXX and the like: cannot decode, do not guess
+        }
+        if (!*k || o + 1 >= sizeof img) return 0;
+        img[o++] = *k;
+    }
+    if (*k != '"' || o == 0) return 0;
+    img[o] = 0;
+    struct stat st;
+    return stat(img, &st) != 0 || !S_ISREG(st.st_mode) || access(img, R_OK) != 0;
+}
+
+int nps5_addcont_check_data(Nps5Addcont *set, int count, int *dropped) {
+    int k = 0, nd = 0;
+    for (int i = 0; i < count; i++) {
+        struct stat st;
+        if (set[i].data_dir && (stat(set[i].data_dir, &st) != 0 || !S_ISDIR(st.st_mode) || access(set[i].data_dir, R_OK | X_OK) != 0)) {
+            NPS5_LOG(NPS5_S_HLE, NPS5_L_WARN, "addcont: %s left out: its data folder %s is not there (not entitled)", set[i].label,
+                     set[i].data_dir);
+            free(set[i].data_dir);
+            nd++;
+            continue;
+        }
+        if (set[i].data_dir && image_gone(set[i].data_dir)) {
+            NPS5_LOG(NPS5_S_HLE, NPS5_L_WARN, "addcont: %s left out: its image is not readable (disk unplugged?) (not entitled)", set[i].label);
+            free(set[i].data_dir);
+            nd++;
+            continue;
+        }
+        if (k != i) set[k] = set[i];
+        k++;
+    }
+    for (int i = k; i < count; i++) memset(&set[i], 0, sizeof set[i]);
+    if (dropped) *dropped = nd;
+    return k;
+}
+
+void nps5_addcont_free_rows(Nps5Addcont *set, int count) {
+    for (int i = 0; set && i < count; i++) {
+        free(set[i].data_dir);
+        set[i].data_dir = NULL;
+    }
+}
+
+int nps5_addcont_merge_extra(Nps5Addcont *set, int count, int max, const char *extra, const char *base_id, int *added,
+                             int *skipped) {
+    int na = 0, ns = 0;
+    char prefix[NPS5_ADDCONT_CONTENT_ID_MAX + 1] = "";
+    if (base_id) {
+        const char *dash = strrchr(base_id, '-');
+        size_t pl = dash ? (size_t)(dash - base_id) + 1 : 0;
+        if (pl && pl < sizeof prefix - NPS5_ADDCONT_LABEL_MAX) {
+            memcpy(prefix, base_id, pl);
+            prefix[pl] = 0;
+        }
+    }
+    const char *p = extra ? extra : "";
+    while (*p) {
+        while (*p == ',' || *p == ' ' || *p == '\t' || *p == '\n') p++;
+        const char *s = p;
+        while (*p && *p != ',' && *p != ' ' && *p != '\t' && *p != '\n') p++;
+        size_t n = (size_t)(p - s);
+        if (n == 0) continue;
+        int dup = 0;
+        for (int i = 0; i < count; i++)
+            if (strlen(set[i].label) == n && !memcmp(set[i].label, s, n)) dup = 1;
+        if (!label_ok(s, n) || dup || count >= max) {
+            ns++;
+            continue;
+        }
+        Nps5Addcont *a = &set[count++];
+        memset(a, 0, sizeof *a);
+        memcpy(a->label, s, n);
+        if (prefix[0]) snprintf(a->content_id, sizeof a->content_id, "%s%s", prefix, a->label);
+        a->package_type = NPS5_ADDCONT_PACKAGE_PSAL;
+        a->download_status = NPS5_ADDCONT_STATUS_INSTALLED;
+        na++;
+    }
+    if (added) *added = na;
+    if (skipped) *skipped = ns;
+    return count;
 }
 
 // ------------------------------------------------------------------------------------------------- the process set
@@ -167,37 +290,71 @@ static int manifest_path(char *out, size_t cap) {
 
 static void load_once(void) {
     char path[1024];
-    if (!manifest_path(path, sizeof path)) return;
-    FILE *f = fopen(path, "rb");
-    if (!f) {
-        // a set path that cannot be read is worth a line; a build without add-ons has no bundled file at all
-        if (getenv("NPS5_ADDCONT_MANIFEST"))
-            NPS5_LOG(NPS5_S_HLE, NPS5_L_WARN, "addcont: cannot read %s: no add-ons", path);
-        return;
+    Nps5Addcont *set = NULL;
+    int got = 0, bad = 0;
+    const char *extra = getenv("NPS5_ADDCONT_EXTRA");
+    if (manifest_path(path, sizeof path)) {
+        FILE *f = fopen(path, "rb");
+        if (!f) {
+            // a set path that cannot be read is worth a line; a build without add-ons has no bundled file at all
+            if (getenv("NPS5_ADDCONT_MANIFEST"))
+                NPS5_LOG(NPS5_S_HLE, NPS5_L_WARN, "addcont: cannot read %s: no add-ons", path);
+        } else {
+            char *buf = malloc(MANIFEST_MAX_BYTES + 1);
+            size_t n = buf ? fread(buf, 1, MANIFEST_MAX_BYTES, f) : 0;
+            fclose(f);
+            if (buf) {
+                buf[n] = 0;
+                set = calloc(NPS5_ADDCONT_MAX, sizeof *set);
+                got = set ? nps5_addcont_parse(buf, set, NPS5_ADDCONT_MAX, &bad) : -1;
+                free(buf);
+                if (got > 0) got = nps5_addcont_check_data(set, got, NULL);
+                if (got < 0) {
+                    NPS5_LOG(NPS5_S_HLE, NPS5_L_WARN, "addcont: %s is not an %s manifest: no add-ons", path,
+                             NPS5_ADDCONT_FORMAT);
+                    free(set);
+                    set = NULL;
+                    got = 0;
+                } else {
+                    snprintf(g_source, sizeof g_source, "%s", path);
+                }
+            }
+        }
     }
-    char *buf = malloc(MANIFEST_MAX_BYTES + 1);
-    size_t n = buf ? fread(buf, 1, MANIFEST_MAX_BYTES, f) : 0;
-    fclose(f);
-    if (!buf) return;
-    buf[n] = 0;
-    Nps5Addcont *set = calloc(NPS5_ADDCONT_MAX, sizeof *set);
-    int bad = 0, got = set ? nps5_addcont_parse(buf, set, NPS5_ADDCONT_MAX, &bad) : -1;
-    free(buf);
-    if (got < 0) {
-        NPS5_LOG(NPS5_S_HLE, NPS5_L_WARN, "addcont: %s is not an %s manifest: no add-ons", path, NPS5_ADDCONT_FORMAT);
-        free(set);
-        return;
+    int extra_added = 0;
+    if (extra && *extra) {
+        if (!set) set = calloc(NPS5_ADDCONT_MAX, sizeof *set);
+        if (set) {
+            const char *base = getenv("NPS5_ADDCONT_BASE_ID");
+            if (!base || !*base) {
+                base = NULL;
+                for (int i = 0; i < got; i++)
+                    if (set[i].content_id[0]) {
+                        base = set[i].content_id;
+                        break;
+                    }
+            }
+            int skipped = 0, before = got;
+            got = nps5_addcont_merge_extra(set, got, NPS5_ADDCONT_MAX, extra, base, &extra_added, &skipped);
+            for (int i = before; i < got; i++)
+                NPS5_LOG(NPS5_S_HLE, NPS5_L_WARN, "addcont: TEST label %s (not from a package)", set[i].label);
+            if (skipped)
+                NPS5_LOG(NPS5_S_HLE, NPS5_L_WARN,
+                         "addcont: NPS5_ADDCONT_EXTRA: %d label(s) skipped (invalid or already listed)", skipped);
+            if (!g_source[0]) snprintf(g_source, sizeof g_source, "NPS5_ADDCONT_EXTRA");
+        }
     }
+    if (!set) return;
     g_set = set;
     g_count = got;
-    snprintf(g_source, sizeof g_source, "%s", path);
     char labels[512];
     size_t at = 0;
     labels[0] = 0;
     for (int i = 0; i < got && at + NPS5_ADDCONT_LABEL_MAX + 2 < sizeof labels; i++)
         at += (size_t)snprintf(labels + at, sizeof labels - at, "%s%s", i ? " " : "", set[i].label);
-    NPS5_LOG(NPS5_S_HLE, NPS5_L_WARN, "addcont: %d add-on(s) entitled from %s%s: %s", got, path,
-             bad ? " (rows skipped: see the format)" : "", got ? labels : "-");
+    NPS5_LOG(NPS5_S_HLE, NPS5_L_WARN, "addcont: %d add-on(s) entitled from %s%s%s: %s", got, g_source,
+             bad ? " (rows skipped: see the format)" : "", extra_added ? " (incl. TEST labels)" : "",
+             got ? labels : "-");
 }
 
 static void ensure_loaded(void) { pthread_once(&g_once, load_once); }
@@ -228,6 +385,7 @@ const char *nps5_addcont_source(void) {
 
 void nps5_addcont_reset_for_test(void) {
     pthread_mutex_lock(&g_reset_mu);
+    nps5_addcont_free_rows(g_set, g_count);
     free(g_set);
     g_set = NULL;
     g_count = 0;

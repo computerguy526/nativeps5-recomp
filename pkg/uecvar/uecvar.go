@@ -13,7 +13,7 @@ import (
 )
 
 // Prefixes of console variables the engine registers (a name must also be a dotted identifier).
-var prefixes = []string{"r.", "t.", "p.", "fx.", "sg.", "a.", "au.", "con.", "net.", "vr.", "wp.", "s.", "gc.", "grass.", "foliage.", "niagara.", "ai.", "rhi.", "Slate."}
+var prefixes = []string{"r.", "t.", "p.", "fx.", "sg.", "a.", "au.", "con.", "net.", "vr.", "wp.", "s.", "gc.", "grass.", "foliage.", "niagara.", "ai.", "rhi.", "Slate.", "g."}
 
 var nameRE = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_\[\]]+)+$`)
 

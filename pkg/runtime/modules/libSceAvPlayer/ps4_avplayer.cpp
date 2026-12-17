@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+#include "../libSceAnyPS5/nps5_fr_video.h"
 #include "ps4_avplayer.h"
 #include "ps4_vfs.h"
 #include "ps4_threading.h"
@@ -143,6 +144,17 @@ static bool avplayer_unity() {
         return t && t[0] == '1';
     }();
     return on;
+}
+// NPS5_AVPLAYER_JUMP_EVENT=1 (default off; needs NPS5_AVPLAYER_UNITY=1, a profile row of the title): the event the
+// library sends when a sceAvPlayerJumpToTime has arrived, WARNING_ID with SCE_AVPLAYER_ERROR_WAR_JUMP_COMPLETE
+// (0x806A00A3), once the first frame at the new position is ready. The Unity PS5 player's seek (VideoPlayer.Prepare, and
+// every VideoPlayer.time = t) is Pause, wait for STATE_PAUSE, JumpToTime, wait for a frame, then WAIT FOR THIS EVENT with
+// a 15 s timeout before it resumes: without it every prepare and every seek held the clip for 15 s (PPSA28997: a black
+// 15 s before the intro clip, and a skip press that paused the clip for 15 s each time, so the title was never reached
+// inside a test run). Read per player (a test makes players with and without it).
+static bool avplayer_jump_event_word() {
+    const char *t = getenv("NPS5_AVPLAYER_JUMP_EVENT");
+    return avplayer_unity() && t && t[0] == '1';
 }
 extern "C" void shim_unresolved_stub(GuestContext *ctx);
 static bool avsync_legacy() {
@@ -424,6 +436,7 @@ public:
             }
         }
         m_state.store(AvState::Initial);
+        m_jump_event = avplayer_jump_event_word();
         { std::lock_guard<std::mutex> lk(g_live_mu); g_live_players.insert(this); }
         m_controller_stop.store(false);
         m_controller_thread = std::thread([this]() {
@@ -752,6 +765,8 @@ public:
         m_eof_stop_event_sent.store(false);
         m_total_pause_duration = std::chrono::steady_clock::duration(0);
         m_start_time = std::chrono::steady_clock::now();
+        m_ever_looped.store(false);
+        m_play_since_ns.store(std::chrono::duration_cast<std::chrono::nanoseconds>(m_start_time.time_since_epoch()).count());
         m_state.store(AvState::Play);
 
         m_demuxer_thread = std::thread([this]() { demuxer_worker(); });
@@ -827,6 +842,14 @@ public:
     }
 
     bool is_playing() { return m_state.load() == AvState::Play && is_active(); }
+    // [framerate] NPS5_FRAMERATE_VIDEO=scene: playing, not looped yet, and played for less than max_ms since its start.
+    bool is_freezing(unsigned long long max_ms) {
+        if (!is_playing()) return false;
+        const long long since = m_play_since_ns.load();
+        const long long now = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+        const unsigned long long played_ms = now > since ? (unsigned long long)((now - since) / 1000000) : 0;
+        return nps5_fr_video_player_freezes(m_ever_looped.load() ? 1 : 0, played_ms, max_ms) != 0;
+    }
 
     bool is_active() {
         AvState st = m_state.load();
@@ -874,6 +897,15 @@ public:
         if (!avplayer_unity()) return;
         AVPLAYER_LOG("loop point: WARNING_ID 0x806a00a1 to the game");
         m_warning_codes.push((int32_t)0x806A00A1u);
+        m_event_queue.push(AVPLAYER_EVENT_WARNING_ID);
+    }
+
+    // SCE_AVPLAYER_ERROR_WAR_JUMP_COMPLETE (0x806A00A3) as an AVPLAYER_EVENT_WARNING_ID: a sceAvPlayerJumpToTime has
+    // arrived (its first frame is in the ready queue, or the source has no video). NPS5_AVPLAYER_JUMP_EVENT.
+    void note_jump_complete() {
+        if (!m_jump_event) return;
+        AVPLAYER_LOG("jump complete: WARNING_ID 0x806a00a3 to the game");
+        m_warning_codes.push((int32_t)0x806A00A3u);
         m_event_queue.push(AVPLAYER_EVENT_WARNING_ID);
     }
 
@@ -1150,6 +1182,7 @@ private:
                     m_start_time = std::chrono::steady_clock::now();
                     m_total_pause_duration = std::chrono::steady_clock::duration(0);
                     m_pause_time = m_start_time;
+                    note_jump_complete(); // no video stream: the jump has arrived when the clock is set
                 }
                 if (m_audio_codec_ctx) {
                     AVPacket *mk = av_packet_alloc();
@@ -1169,6 +1202,7 @@ private:
                 av_packet_free(&pkt);
                 if (m_is_looping.load()) {
                     AVPLAYER_LOG("Demuxer EOF reached, looping back to start");
+                    m_ever_looped.store(true); // [framerate] VIDEO=scene: a looping video is scenery, not full-screen
                     avformat_seek_file(m_fmt_ctx, -1, 0, 0, 0, 0);
                     // A codec context may only be touched by its own decoder thread (a flush from here, while that
                     // thread sat in send/receive, tripped ffmpeg's frame-thread assert 'fctx->async_lock' and
@@ -1291,6 +1325,7 @@ private:
                 if (jump) {
                     m_jump_frame_pending.store(true);
                     m_jump_inflight.store(false);
+                    m_jump_event_pending = true; // said with the first frame at the new position
                 } else {
                     m_next_frame_looped = true;
                 }
@@ -1441,6 +1476,10 @@ private:
                     continue;
                 }
                 m_ready_video_frames.push(std::move(frame));
+                if (m_jump_event_pending) { // the frame is there before the event: the guest's wait for it ends first
+                    m_jump_event_pending = false;
+                    note_jump_complete();
+                }
                 av_frame_unref(raw_frame);
             }
         }
@@ -1675,6 +1714,8 @@ private:
     std::atomic<bool> m_jump_inflight{false}; // JumpToTime called, its marker not yet reached by the video decoder
     std::atomic<bool> m_is_looping{false};
     std::atomic<bool> m_is_eof{false};
+    std::atomic<bool> m_ever_looped{false};      // the demuxer looped this source since its start ([framerate] VIDEO=scene)
+    std::atomic<long long> m_play_since_ns{0};   // steady clock at start_playback (not moved by loops or jumps)
     std::atomic<bool> m_eof_stop_event_sent{false};
     std::atomic<bool> m_workers_stop{false};
     std::atomic<bool> m_controller_stop{false};
@@ -1688,6 +1729,8 @@ private:
     SafeQueue<int32_t> m_warning_codes;
     uint64_t m_warning_guest = 0;
     bool m_next_frame_looped = false; // video decoder thread only
+    bool m_jump_event = false;         // NPS5_AVPLAYER_JUMP_EVENT (read when the player is made)
+    bool m_jump_event_pending = false; // video decoder thread only: a jump marker was taken, its first frame is not out yet
 
     std::thread m_demuxer_thread;
     std::thread m_video_decoder_thread;
@@ -1704,6 +1747,14 @@ extern "C" int nps5_avplayer_playing_count(void) {
     std::lock_guard<std::mutex> lk(g_live_mu);
     int n = 0;
     for (AvPlayer *p : g_live_players) n += p->is_playing() ? 1 : 0;
+    return n;
+}
+
+// Players that freeze the block under NPS5_FRAMERATE_VIDEO=scene: playing, not looped, played < max_ms (0 = no cap).
+extern "C" int nps5_avplayer_freezing_count(unsigned long long max_ms) {
+    std::lock_guard<std::mutex> lk(g_live_mu);
+    int n = 0;
+    for (AvPlayer *p : g_live_players) n += p->is_freezing(max_ms) ? 1 : 0;
     return n;
 }
 

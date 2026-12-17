@@ -1012,6 +1012,13 @@ GuestContext *recomp_init_runtime_file(const char *image_filename,
   char path[1024] = {0};
   FILE *fp = NULL;
 
+  // 0. the start guard (nps5_buildguard.c): the game is the build this binary was translated from, the app is intact.
+  //    Weak: the runtime test harnesses link without it.
+  {
+    extern void nps5_buildguard_start(void) __attribute__((weak));
+    if (nps5_buildguard_start) nps5_buildguard_start();
+  }
+
   // 1. Try relative to app_root (e.g. from VFS discovery)
   const char *app_root = ps4_vfs_get_app_root();
   if (app_root && *app_root && image_filename && image_filename[0] != '/') {

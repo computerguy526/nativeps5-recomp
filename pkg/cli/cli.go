@@ -552,7 +552,7 @@ func Execute(args []string) (err error) {
 		// sources (the only part that may have changed) and stop.
 		stepStart := time.Now()
 		if runtimeDir, err := findRuntimeDir(); err == nil {
-			if err := copyDir(runtimeDir, filepath.Join(cfg.OutDir, "runtime")); err != nil {
+			if err := syncDir(runtimeDir, filepath.Join(cfg.OutDir, "runtime")); err != nil {
 				return fmt.Errorf("failed to copy runtime files: %w", err)
 			}
 		}
@@ -712,13 +712,16 @@ func Execute(args []string) (err error) {
 
 	runtimeOutDir := filepath.Join(cfg.OutDir, "runtime")
 	if runtimeDir, err := findRuntimeDir(); err == nil {
-		if err := copyDir(runtimeDir, runtimeOutDir); err != nil {
+		if err := syncDir(runtimeDir, runtimeOutDir); err != nil {
 			return fmt.Errorf("failed to copy runtime files: %w", err)
 		}
 	} else {
 		fmt.Fprintf(logw, "             Using embedded runtime files (standalone mode)...\n")
 		if err := recompruntime.Extract(runtimeOutDir); err != nil {
 			return fmt.Errorf("failed to extract embedded runtime: %w", err)
+		}
+		if err := pruneToEmbedded(recompruntime.FS, ".", runtimeOutDir); err != nil {
+			return fmt.Errorf("failed to prune the runtime copy: %w", err)
 		}
 	}
 
@@ -760,6 +763,9 @@ func Execute(args []string) (err error) {
 		fmt.Fprintf(logw, "             Extracting embedded 3rdparty libraries to '%s'...\n", thirdPartyOutDir)
 		if err := thirdparty.Extract(thirdPartyOutDir); err != nil {
 			return fmt.Errorf("failed to extract embedded 3rdparty libraries: %w", err)
+		}
+		if err := pruneToEmbedded(thirdparty.FS, "assets", thirdPartyOutDir); err != nil {
+			return fmt.Errorf("failed to prune the 3rdparty copy: %w", err)
 		}
 		gcnInc, gcnLib = findGcnRecompiler()
 		spirvInc, _ = findSpirvCross()
@@ -1675,8 +1681,10 @@ func copyFile(src, dst string) error {
 	// This is critical for Ninja incremental builds: if we truncate+rewrite
 	// headers even with identical content, Ninja sees a newer mtime on every
 	// header file and recompiles all generated C chunks unconditionally.
-	if dstInfo, err := os.Stat(dst); err == nil {
-		if dstInfo.Size() == srcInfo.Size() && !srcInfo.ModTime().After(dstInfo.ModTime()) {
+	// Same size and not newer is not enough: an upgrade in place unpacks files with their archive times, which
+	// may be older than the copy made at the first build. Equal contents are skipped (mtime kept), others copied.
+	if dstInfo, err := os.Stat(dst); err == nil && dstInfo.Mode().IsRegular() {
+		if dstInfo.Size() == srcInfo.Size() && sameContents(src, dst) {
 			return nil
 		}
 	}

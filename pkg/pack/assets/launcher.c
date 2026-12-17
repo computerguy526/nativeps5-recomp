@@ -97,6 +97,7 @@ int main(int argc, char **argv) {
   snprintf(run, sizeof run, "%s/run", support);
   mkdir_p(logs); mkdir_p(run);
   setenv("NPS5_SUPPORT_DIR", support, 0);
+  setenv("NPS5_LAUNCHER", "1", 1); // the title's start guard (core/nps5_buildguard.c) shows a refusal in a dialog
   for (int i = 0; i < nl; i++) {
     char *eq = strchr(lines[i], '='); *eq = 0;
     char val[2048];

@@ -5,6 +5,9 @@
 # nps5_pkgref.h): for every file inside the package that is not already a real file under <app0 dir>, writes a tiny stub
 # <app0>/<path>.nps5seg/manifest.json {"format": "nps5pkgref/1", "total_size", "pkg_path"}; the runtime then reads the
 # bytes through the separate helper program nps5-pkgfsd (GPL-3.0, its own repository, only spoken to over a pipe).
+# --image: the stubs also carry "pkg": <absolute path of the package or .ffpkg>, so the runtime reads them from THAT image
+# (a content add-on served at /addcont<N>) and needs only NPS5_PKGFSD, not NPS5_PKG; sce_sys is then stubbed from the image like
+# every other file (no CNT copy). Works for a debug package or a decrypted UFS2 .ffpkg (the helper detects it by its magic bytes).
 # Small files can be extracted as real files instead (--extract-small). Real files are never overwritten.
 #
 #   pkgref_stubs.py <pkgfsd binary> <pkg> <app0 dir> [--cache-dir D] [--min-size BYTES] [--dry-run] [--verbose]
@@ -117,11 +120,14 @@ def safe_rel(path):
     return path
 
 
-def write_stub(app0, rel, size):
+def write_stub(app0, rel, size, image=None):
     sd = os.path.join(app0, rel + ".nps5seg")
     os.makedirs(sd, exist_ok=True)
     mp = os.path.join(sd, "manifest.json")
-    body = json.dumps({"format": "nps5pkgref/1", "total_size": size, "pkg_path": rel}, indent=2) + "\n"
+    d = {"format": "nps5pkgref/1", "total_size": size, "pkg_path": rel}
+    if image:
+        d["pkg"] = image
+    body = json.dumps(d, indent=2) + "\n"
     if os.path.exists(mp):
         with open(mp) as f:
             if f.read() == body:
@@ -252,6 +258,7 @@ def main(argv=None):
     ap.add_argument("--extract-cap", type=int, default=1 << 30)
     ap.add_argument("--keep-free", type=int, default=8 << 30, help="free disk to keep when extracting")
     ap.add_argument("--no-sce-sys", action="store_true", help="do not copy param.json/icon0.png/pic*.png from the CNT")
+    ap.add_argument("--image", action="store_true", help="stubs name their own image (\"pkg\": absolute path): content add-on; no CNT sce_sys copy")
     ap.add_argument("--sce-sys-only", action="store_true", help="only copy the sce_sys entries (no helper)")
     a = ap.parse_args(argv)
     if not os.path.isdir(a.app0):
@@ -305,7 +312,7 @@ def main(argv=None):
                     continue
             if a.dry_run:
                 c["stubs"] += 1
-            elif write_stub(app0, rel, size):
+            elif write_stub(app0, rel, size, os.path.abspath(a.pkg) if a.image else None):
                 c["stubs"] += 1
             else:
                 c["stubs_present"] += 1
@@ -324,7 +331,7 @@ def main(argv=None):
     print("extracted=%d bytes=%d self_skipped=%d extract_limited=%d" % (c["extracted"], b["extracted"],
                                                                        c["self_skipped"], c["extract_limited"]))
     print("package_logical_bytes=%d" % b["listed"])
-    if not a.no_sce_sys:
+    if not a.no_sce_sys and not a.image:
         print_sce_sys(sce_sys_files(a.pkg, app0, a.dry_run, a.verbose))
     return 0
 

@@ -98,6 +98,12 @@ typedef struct RecompThread {
   PthreadAttr attr;
 
   struct RecompThread *next;
+  // NPS5_THREAD_PRIO (core/nps5_thrprio.h): the priority the game last gave this thread (0 = never told) and the host
+  // class applied for it (-1 = none yet). prio_gen changes when another thread sets the priority; the thread applies it
+  // itself at its next yield or wait.
+  _Atomic int guest_prio;
+  _Atomic int prio_dirty;
+  int host_cls;
 } RecompThread;
 
 void recomp_init_main_thread(GuestContext *ctx);

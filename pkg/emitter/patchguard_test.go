@@ -105,8 +105,9 @@ func TestShippedProfile0119Ports(t *testing.T) {
 	}
 	want := map[string]string{"fast_lighting": "", "garlic_pool": "game", "havok_contact_guard": "", "gi_probes": "", "dynres": "game", "soft_cmdbuf_assert": "",
 		"upscaling": "gameres720", "render_scale": "auto", // v1.4.9: the game's own temporal upscale + sharpen (USER 2026-12-06); render scale as on 01.007
-		"cheat_jump": "", "cheat_godmode": ""} // the opt-in cheats (off by default): the 01.007 cheats at their 01.019 sites
-	ours := map[string]bool{"upscaling": true, "render_scale": true, "cheat_jump": true, "cheat_godmode": true} // the 01.007 settings re-found on 01.019: not AstroHybrid sites
+		"cheat_jump": "", "cheat_godmode": "", // the opt-in cheats (off by default): the 01.007 cheats at their 01.019 sites
+		"output": "p2160"} // astro1440: the display size, the game's own 3840x2160 by default (NPS5_OUTPUT=p1440 in the Metal profile)
+	ours := map[string]bool{"upscaling": true, "render_scale": true, "cheat_jump": true, "cheat_godmode": true, "output": true} // the 01.007 settings re-found on 01.019: not AstroHybrid sites
 	img := map[uint64][]byte{}
 	at := map[string]uint64{}
 	for pi, p := range q.Builds[0].Patches {
@@ -115,6 +116,12 @@ func TestShippedProfile0119Ports(t *testing.T) {
 			t.Errorf("patch %s: default option %q", p.Key, p.DefaultOption)
 		}
 		delete(want, p.Key)
+		// Give validation-only functions their own synthetic image bytes, separate from sites.
+		for i := range p.FunctionGuards {
+			a := uint64(0x10000 + 0x1000*len(img))
+			img[a] = []byte{0x90, 0xc3}
+			p.FunctionGuards[i] = PatchFunctionGuard{fmt.Sprintf("0x%x", a), uint64(len(img[a])), hexSHA(img[a])}
+		}
 		for si, s := range p.Sites {
 			_, err := strconv.ParseUint(strings.TrimPrefix(s.Addr, "0x"), 16, 64)
 			if err != nil || len(s.FuncSHA256) != 64 || (!ours[p.Key] && !strings.Contains(s.Note, "AstroHybrid")) || (ours[p.Key] && s.Note == "") {
@@ -156,5 +163,13 @@ func TestShippedProfile0119Ports(t *testing.T) {
 	}
 	if v := e.patch.sites[at["0x2a118e"]+replBias]; !v.value || v.vals[0] != 0x87c00000 || v.vals[1] != 0x97c00000 {
 		t.Errorf("garlic %+v", v)
+	}
+	// p1440fix: the output size is an override on the VideoOut start's 64-bit load (the display object keeps 3840x2160).
+	if o := e.patch.sites[at["0x2a117d"]+replBias]; !o.value || o.kind != lifter.PatchValueOverride || o.keepNeg || len(o.vals) != 2 ||
+		o.vals[0] != lifter.PatchOverrideKeep || o.vals[1] != 0x5a000000a00 {
+		t.Errorf("output %+v", o)
+	}
+	if _, ok := at["0x2b2deb"]; ok {
+		t.Errorf("output: the Display property constant 0x2b2deb is a site again (white level title card under p1440)")
 	}
 }

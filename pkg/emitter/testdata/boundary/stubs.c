@@ -1,4 +1,5 @@
 // Subsystems recomp_runtime.c references that the boundary tests do not use.
+#include <stdlib.h>
 #include "recomp_runtime.h"
 #include "ps4_log.h"
 #include "ps4_sysmodule.h"

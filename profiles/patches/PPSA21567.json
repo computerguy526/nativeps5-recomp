@@ -560,6 +560,58 @@
               "note": "hero 'can take damage' test, function 0x60f2cc0 (guest 0x64f2cc0; the 01.007 function 0x6122020, same size 822, same instructions, struct offsets +1): 'cmp byte [rdi+0xba2], 0; je 0x60f2fd4' -> always the 'return false' block (xor eax,eax at +0x314, as on 01.007)"
             }
           ]
+        },
+        {
+          "key": "output",
+          "title": "Output size",
+          "description": "The size of the game's final picture (display buffers, so the final pass with the HUD and text, and the tonemap stage constants; the game's UI and text layout keep their 3840x2160 canvas): p2160 = the game's own 3840x2160; p1440 = 2560x1440, so the final pass and the present work on 44 % of the pixels. The 3D scene size and the upscale target are separate settings (Upscaling, Render scale). NPS5_OUTPUT=p1440|p2160.",
+          "env": "NPS5_OUTPUT",
+          "default_option": "p2160",
+          "options": [
+            {
+              "name": "p2160",
+              "label": "3840x2160 (the game's own)"
+            },
+            {
+              "name": "p1440",
+              "label": "2560x1440"
+            }
+          ],
+          "function_guards": [
+            {
+              "func": "0x2b2520",
+              "func_size": 5216,
+              "func_sha256": "dc1ff607c6a57c2c7bec5d7ec5ac94e4ee239a09dd2390a030f71a9041549741"
+            }
+          ],
+          "sites": [
+            {
+              "addr": "0x2a117d",
+              "bytes": "488b8000050000",
+              "op": "override",
+              "func": "0x2a0bf0",
+              "func_size": 5568,
+              "func_sha256": "bebf459da1ac5b9fe6fa8a50f7c96fa0eb49339580b10fbc64e4b6ec6ce351ed",
+              "values": [
+                "keep",
+                "0x5a000000a00"
+              ],
+              "note": "VideoOut start, function 0x2a0bf0 (guest 0x6a0bf0): 'mov rax, [rax+0x500]' reads the packed display size {3840, 2160} that the \"Display\" property set (guest 0x6b2deb) stored, and hands it to the display-buffer set-up (guest 0x8a38c0) only (the next use is 'mov [rbp-0x258], rax', the set-up's descriptor; rax is written again two instructions later). The display object itself keeps 3840x2160: the game's text-texture builder (Font module, guest 0x12f8e80) refuses a text surface wider/taller than [display+0x500/0x504] ('font surface width is too big'), so a 2560x1440 display object made the 3456x480 level title card fall back to a white 32x32 texture (p1440fix 12-14); the font layout limits, the credits text and the level transition also read it. Only the display buffers become 2560x1440"
+            },
+            {
+              "addr": "0x744de6f",
+              "bytes": "48b8000f000070080000",
+              "op": "value",
+              "func": "0x744d7b0",
+              "func_size": 3056,
+              "func_sha256": "a9b69e2fd9fbd5f634e70dbbfe2f83703837ee3f3dd8bc54f145076f7600ca20",
+              "values": [
+                "0x87000000f00",
+                "0x5a000000a00"
+              ],
+              "note": "tonemap stage parameters, function 0x744d7b0 (guest 0x784d7b0, 'tonemapParams'): 'movabs rax, 0x87000000f00 ; mov [rbp-0xe8], rax' = the output size in the stage's constants"
+            }
+          ]
         }
       ]
     }

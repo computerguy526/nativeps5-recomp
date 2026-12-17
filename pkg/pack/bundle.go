@@ -80,9 +80,13 @@ func rpaths(path string) []string {
 	lines := strings.Split(out, "\n")
 	for i, l := range lines {
 		if strings.TrimSpace(l) == "cmd LC_RPATH" && i+2 < len(lines) {
-			f := strings.Fields(lines[i+2])
-			if len(f) >= 2 && f[0] == "path" {
-				r = append(r, f[1])
+			// "path <rpath> (offset N)": the rpath may contain blanks (a bundle on a volume whose name has a blank)
+			if s := strings.TrimSpace(lines[i+2]); strings.HasPrefix(s, "path ") {
+				p := strings.TrimPrefix(s, "path ")
+				if k := strings.LastIndex(p, " (offset "); k >= 0 {
+					p = p[:k]
+				}
+				r = append(r, p)
 			}
 		}
 	}
@@ -374,6 +378,11 @@ func assemble(in bundleInput) (string, error) {
 		if _, err := run("codesign", "--force", "--sign", "-", "--timestamp=none", f); err != nil {
 			return "", err
 		}
+	}
+	// the seal (seal.go): every file as signed so far, the eboot and the game files the app depends on; the bundle signature
+	// below then covers the seal too
+	if err := writeSeal(contents, name, t); err != nil {
+		return "", err
 	}
 	if _, err := run("codesign", "--force", "--sign", "-", "--timestamp=none", app); err != nil {
 		return "", err

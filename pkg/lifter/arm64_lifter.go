@@ -1047,35 +1047,68 @@ func fixUpperHalvesMode(inst x86asm.Inst, lines []string, start int, ymmFn, live
 	}
 	// 1. Rename scratch registers that collide with an operand's upper half (whether or not
 	// the lowering refers to that upper half), then resolve the placeholders.
+	//
+	// The collisions come first and each must get a register: a lowering that keeps a scratch
+	// value in the register of an operand's upper half reads or returns garbage in bits
+	// 128..255. Only then, with liveness, are scratch registers that hold a live upper half
+	// moved to registers that hold a dead one, as far as such registers are left (the rest is
+	// saved and restored below). Done in one pass in register order, the optional moves of
+	// v16.. used up the free registers before the collision of a high register (v30/v31: ymm14,
+	// ymm15) was reached, and that collision was then left in place: VPERMD with its ten scratch
+	// registers and ymm15 as the index operand permuted the upper lane with a clobbered index.
 	reserved := opnd | legit
 	rename := map[int]int{}
 	free := ^(reserved | scratch) & 0xffff0000
-	for n := 16; n < 32; n++ {
-		if scratch&reserved&(1<<uint(n)) == 0 {
-			// Liveness: a scratch register that holds a live upper half moves to one that
-			// holds a dead one, if there is one (otherwise it is saved and restored below).
-			if !live || scratch&liveU&(1<<uint(n)) == 0 || free&^liveU == 0 {
-				continue
-			}
-		}
-		// Prefer a register whose upper half is dead (all of them without liveness).
-		pick := -1
+	// take removes and returns a free register, preferring one whose upper half is dead (all
+	// of them without liveness); deadOnly refuses a live one. -1: none.
+	take := func(deadOnly bool) int {
 		for m := 31; m >= 16; m-- {
 			if free&^liveU&(1<<uint(m)) != 0 {
-				pick = m
+				free &^= 1 << uint(m)
+				return m
+			}
+		}
+		if deadOnly {
+			return -1
+		}
+		for m := 31; m >= 16; m-- {
+			if free&(1<<uint(m)) != 0 {
+				free &^= 1 << uint(m)
+				return m
+			}
+		}
+		return -1
+	}
+	orig := scratch
+	for n := 16; n < 32; n++ {
+		if orig&reserved&(1<<uint(n)) == 0 {
+			continue
+		}
+		pick := take(false)
+		if pick < 0 {
+			// More scratch registers and operand upper halves than v16-v31 hold: no lowering
+			// may get here (ten scratch registers and four YMM operands is the largest today).
+			panic(fmt.Sprintf("lifter: %v: no free vector register for scratch v%d (scratch %#x, operand upper halves %#x)",
+				inst.Op, n, orig>>16, reserved>>16))
+		}
+		rename[n] = pick
+		scratch = scratch&^(1<<uint(n)) | 1<<uint(pick)
+	}
+	if live {
+		for n := 16; n < 32; n++ {
+			if orig&(1<<uint(n)) == 0 || orig&reserved&(1<<uint(n)) != 0 || liveU&(1<<uint(n)) == 0 {
+				continue
+			}
+			pick := take(true)
+			if pick < 0 {
 				break
 			}
-		}
-		for m := 31; m >= 16 && pick < 0; m-- {
-			if free&(1<<uint(m)) != 0 {
-				pick = m
-			}
-		}
-		if pick >= 0 {
-			free &^= 1 << uint(pick)
 			rename[n] = pick
 			scratch = scratch&^(1<<uint(n)) | 1<<uint(pick)
 		}
+	}
+	if scratch&reserved != 0 {
+		panic(fmt.Sprintf("lifter: %v: vector scratch registers %#x overlap operand upper halves %#x", inst.Op, scratch>>16, reserved>>16))
 	}
 	for i := start; i < len(lines); i++ {
 		ln := lines[i]

@@ -27,7 +27,109 @@ static int run(Nps5Rs *r, double *t, double secs, double ms_high, double ms_low)
     return changes;
 }
 
+// Fixed 20 ms net budget. Replay timestamps in seconds, including the exact dwell and ban boundaries.
+static int sample(Nps5RsBurst *b, double t, double gpu) {
+    return nps5_rs_burst_frame(b, t, gpu, 20, 100);
+}
+
+static void burst_replay(void) {
+    Nps5RsBurst b;
+    Nps5RsBan ban[3];
+    nps5_rs_burst_defaults(&b, "1", ban, 3);
+    CHECK(sample(&b, 0, 21) == 0);
+    CHECK(sample(&b, .02, 20) == 0);
+    CHECK(sample(&b, .04, 29) == 0);
+    CHECK(sample(&b, .06, 21) == 1); // three of four
+    for (int i = 1; i < 250; i++) CHECK(sample(&b, .06 + i * .02, 22) == 1);
+    CHECK(sample(&b, 5.06, 22) == 2);
+    CHECK(sample(&b, 6, 15) == 2);
+    CHECK(sample(&b, 9, 15) == 2); // dwell blocks return
+    CHECK(sample(&b, 10, 16) == 2); // exactly 80% breaks headroom
+    CHECK(sample(&b, 11, 15) == 2);
+    CHECK(sample(&b, 12.99, 15) == 2);
+    CHECK(sample(&b, 13, 15) == 1);
+
+    // A burst during dwell can still jump, and only the rung just restored gets a ban.
+    CHECK(sample(&b, 13.02, 22) == 1);
+    CHECK(sample(&b, 13.04, 22) == 1);
+    CHECK(sample(&b, 13.06, 22) == 2);
+    CHECK(sample(&b, 13.08, 30) == 2);
+    CHECK(sample(&b, 13.10, 30) == 3);
+    CHECK(nps5_rs_burst_level(&b) == NPS5_RS_LOW);
+    CHECK(ban[0].ban_until == 0 && ban[1].ban_until == 13.06 + 60 && ban[2].ban_until == 0);
+    CHECK(sample(&b, 14, 18) == 3);
+    CHECK(sample(&b, 19, 18) == 2);
+    CHECK(sample(&b, 20, 18) == 2);
+    CHECK(sample(&b, 73, 18) == 2);
+    CHECK(sample(&b, 74, 18) == 1);
+
+    // Nonconsecutive spikes, inclusive threshold. Recovery accepts 90%, a fresh interval per rung.
+    nps5_rs_burst_defaults(&b, "1", ban, 3);
+    CHECK(sample(&b, 0, 30) == 0);
+    CHECK(sample(&b, .02, 18) == 0);
+    CHECK(sample(&b, .04, 30) == 3);
+    CHECK(sample(&b, 1, 18) == 3);
+    CHECK(sample(&b, 5, 18) == 3);
+    CHECK(sample(&b, 5.04, 18) == 2);
+    CHECK(sample(&b, 6, 18) == 2);
+    CHECK(sample(&b, 7, 20) == 2);
+    CHECK(sample(&b, 8, 18) == 2);
+    CHECK(sample(&b, 10, 18) == 1);
+    CHECK(sample(&b, 11, 18) == 1);
+    CHECK(sample(&b, 13, 18) == 0);
+
+    CHECK(nps5_rs_burst_level(&b) == NPS5_RS_HIGH);
+
+    // A rise of exactly 1500 is safe. The original low expires after ten frames.
+    for (int age = 10; age <= 11; age++) {
+        nps5_rs_burst_defaults(&b, "1", ban, 3);
+        b.burst_rung = 2;
+        CHECK(sample(&b, 0, 10) == 0);
+        for (int i = 1; i < age; i++) CHECK(nps5_rs_burst_frame(&b, i * .02, 10, 20, 1600) == 0);
+        CHECK(nps5_rs_burst_frame(&b, age * .02, 10, 20, 1601) == (age == 10 ? 2 : 0));
+    }
+
+    // Drop the same restored rung twice, checking the actual lockout on each return.
+    nps5_rs_burst_defaults(&b, "1", ban, 3);
+    double t = 0;
+    for (int seconds = 0; seconds <= 120; seconds += 60) {
+        CHECK(sample(&b, t, 22) == 0);
+        CHECK(sample(&b, t + .02, 22) == 0);
+        t += .04;
+        CHECK(sample(&b, t, 22) == 1);
+        CHECK(ban[0].ban_until == (seconds ? t + seconds : 0));
+        CHECK(sample(&b, t + 1, 12) == 1);
+        t += seconds ? seconds : 5;
+        CHECK(sample(&b, t - .01, 12) == 1);
+        CHECK(sample(&b, t, 12) == 0);
+        t += .02;
+    }
+    nps5_rs_burst_scene(&b);
+    CHECK(ban[0].backoff_cur == 60 && ban[0].ban_until == 0);
+
+    // Disabled input leaves the ladder untouched. Replay the same flips through the original controller.
+    const char *words[] = {NULL, "0", "10"};
+    for (int i = 0; i < 3; i++) {
+        nps5_rs_burst_defaults(&b, words[i], ban, 3);
+        Nps5RsBurst before;
+        memcpy(&before, &b, sizeof b);
+        Nps5Rs legacy, actual;
+        nps5_rs_defaults(&legacy, 33.3);
+        memcpy(&actual, &legacy, sizeof actual);
+        for (int j = 1; j <= 1000; j++) {
+            double now = j * .05;
+            int expected = nps5_rs_frame(&legacy, now, 50);
+            int level = b.enabled ? sample(&b, now, 50) : nps5_rs_frame(&actual, now, 50);
+            CHECK(level == expected);
+            CHECK(sample(&b, now, 50) == 0);
+        }
+        CHECK(legacy.switches == 1 && !memcmp(&actual, &legacy, sizeof actual));
+        CHECK(!memcmp(&before, &b, sizeof b));
+    }
+}
+
 int main(void) {
+    burst_replay();
     Nps5Rs r;
     double t = 100;
     // A light level holds the budget: never switches.

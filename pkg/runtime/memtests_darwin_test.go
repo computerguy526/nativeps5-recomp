@@ -10,6 +10,7 @@ package recompruntime
 
 import (
 	"bufio"
+	"bytes"
 	"fmt"
 	"os"
 	"os/exec"
@@ -90,6 +91,8 @@ func runHost(t *testing.T, bin string, limit time.Duration) []memCase {
 	t.Helper()
 	res := filepath.Join(t.TempDir(), "results.txt")
 	cmd := exec.Command(bin)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
 	cmd.Env = append(os.Environ(), "MEMTESTS_OUT="+res, "NPS5_NO_BUNDLE=1")
 	if os.Getenv("MEMTESTS_STRICT") == "1" {
 		cmd.Env = append(cmd.Env, "MEMTESTS_STRICT=1")
@@ -103,7 +106,8 @@ func runHost(t *testing.T, bin string, limit time.Duration) []memCase {
 	case err := <-done:
 		cases := parseResults(res)
 		if err != nil && len(cases) == 0 {
-			t.Fatalf("%s: %v", filepath.Base(bin), err)
+			checkIdentitySkip(t, err, stderr.String())
+			t.Fatalf("%s: %v\n%s", filepath.Base(bin), err, stderr.String())
 		}
 		return cases
 	case <-time.After(limit):
@@ -112,6 +116,15 @@ func runHost(t *testing.T, bin string, limit time.Duration) []memCase {
 		t.Errorf("%s did not finish in %v (hang?); %d cases reported before that", filepath.Base(bin), limit, len(cases))
 		return cases
 	}
+}
+
+// ASLR can change the host mappings between launches. Link the check into the
+// actual identity process so it runs before the harness installs fault handlers.
+func identityPreflight(root, mode string) []string {
+	if mode != "identity" {
+		return nil
+	}
+	return []string{"-DNPS5_ARENA_PREFLIGHT_ONLY", filepath.Join(root, "tests", "memory_arena_test", "arena.c")}
 }
 
 // TestMemArenaAdversarial: tests/memtests/arena_adv.c against core/nps5_mem.c, both modes.
@@ -124,6 +137,7 @@ func TestMemArenaAdversarial(t *testing.T) {
 			cmd := exec.Command(clang, "-O1", "-g", "-Wall", "-Wno-unused-function", "-Wno-unused-variable", mode.flag,
 				"-I"+filepath.Join(root, "tests", "memtests"), "-Icore", filepath.Join(root, "tests", "memtests", "arena_adv.c"), "core/nps5_mem.c",
 				"-framework", "Metal", "-framework", "Foundation", "-lobjc", "-o", bin)
+			cmd.Args = append(cmd.Args, identityPreflight(root, mode.name)...)
 			if out, err := cmd.CombinedOutput(); err != nil {
 				t.Fatalf("build: %v\n%s", err, out)
 			}
@@ -137,6 +151,7 @@ func hostProgram(t *testing.T, root, prog, mode string, extra ...string) string 
 	t.Helper()
 	bin := filepath.Join(t.TempDir(), prog+"-"+mode)
 	args := append([]string{bin, mode, filepath.Join(root, "tests", "memtests", prog+".c")}, extra...)
+	args = append(args, identityPreflight(root, mode)...)
 	cmd := exec.Command(filepath.Join(root, "tools", "memtests_hostcc.sh"), args...)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("build %s (%s): %v\n%s", prog, mode, err, out)

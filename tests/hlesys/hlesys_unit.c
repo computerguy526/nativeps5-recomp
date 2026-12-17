@@ -1512,6 +1512,239 @@ static void test_apr_hardening(void) {
   printf("apr: hardening ok\n");
 }
 
+// NPS5_APR_PARALLEL=1: reads run several at a time, within a buffer and ahead into the buffers behind it; everything a title can
+// observe stays in submit order. Serial and parallel must give the same memory.
+void nps5_apr_parallel_reset_for_test(void);
+void nps5_apr_parallel_stats(uint64_t *ahead, uint64_t *held);
+static void par_mode(int on) {
+    if (on)
+        setenv("NPS5_APR_PARALLEL", "1", 1);
+    else
+        unsetenv("NPS5_APR_PARALLEL");
+    nps5_apr_parallel_reset_for_test();
+}
+typedef struct {
+    uint64_t cb, gs, ss, mem, stack;
+    uint32_t cap;
+} ParBuf;
+static ParBuf par_buf(uint32_t cap) {
+    ParBuf b = {galloc(0x18), galloc(8), galloc(8), galloc(cap), galloc(256), cap};
+    reset_regs();
+    C->rdi = b.cb;
+    C->rsi = b.gs;
+    C->rdx = b.ss;
+    CALL(shim_sceAmprAprCommandBufferConstructor);
+    reset_regs();
+    C->rdi = b.cb;
+    C->rsi = b.mem;
+    C->rdx = cap;
+    CALL(shim_sceAmprCommandBufferSetBuffer);
+    return b;
+}
+static void par_read(const ParBuf *b, uint32_t fid, uint64_t dst, uint64_t size, uint64_t off) {
+    C->rsp = b->stack + 64;
+    *(uint64_t *)H(C->rsp + 8) = off;
+    C->rdi = b->cb;
+    C->rsi = b->gs;
+    C->rdx = b->ss;
+    C->rcx = fid;
+    C->r8 = dst;
+    C->r9 = size;
+    CALL(shim_sceAmprAprCommandBufferReadFile);
+    CHECK(RAX32 == 0);
+}
+// counter `ctr` += 1, then its value goes to `out`: the position of this record among all such records
+static void par_stamp(const ParBuf *b, uint32_t ctr, uint64_t out) {
+    reset_regs();
+    C->rdi = b->cb;
+    C->rsi = ctr;
+    C->rdx = 1;
+    C->rcx = 1;
+    C->r8 = 4;
+    C->r9 = 0;
+    CALL(shim_sceAmprCommandBufferWriteCounter_04_00);
+    CHECK(RAX32 == 0);
+    reset_regs();
+    C->rdi = b->cb;
+    C->rsi = out;
+    C->rdx = ctr;
+    C->rcx = 0;
+    CALL(shim_sceAmprCommandBufferWriteAddressFromCounter_04_00);
+    CHECK(RAX32 == 0);
+}
+static uint32_t par_submit(const ParBuf *b) {
+    const uint64_t resp = galloc(8), idp = galloc(8);
+    reset_regs();
+    C->rdi = b->cb;
+    C->rsi = 0;
+    C->rdx = resp;
+    C->rcx = idp;
+    CALL(shim_sceKernelAprSubmitCommandBufferAndGetResult);
+    CHECK(RAX32 == 0);
+    return *(uint32_t *)H(idp);
+}
+static void par_wait(uint32_t id) {
+    reset_regs();
+    C->rdi = id;
+    CALL(shim_sceKernelAprWaitCommandBuffer);
+    CHECK(RAX32 == 0);
+}
+static void test_apr_parallel(const char *tmp) {
+    char dir[600];
+    snprintf(dir, sizeof dir, "%s/pakpar", tmp);
+    mkdir(dir, 0755);
+    char fp[700];
+    snprintf(fp, sizeof fp, "%s/par.bin", dir);
+    const size_t fsz = 2 << 20;
+    uint8_t *pat = malloc(fsz);
+    for (size_t i = 0; i < fsz; i++)
+        pat[i] = (uint8_t)((i * 2246822519u) >> 11);
+    FILE *f = fopen(fp, "wb");
+    fwrite(pat, 1, fsz, f);
+    fclose(f);
+    ps4_vfs_mount("/apprtpar", dir);
+    const uint64_t paths = galloc(8), ids = galloc(8), sizes = galloc(8), eix = galloc(8);
+    *(uint64_t *)H(paths) = gstr("/apprtpar/par.bin");
+    reset_regs();
+    C->rdi = paths;
+    C->rsi = 1;
+    C->rdx = ids;
+    C->rcx = sizes;
+    C->r8 = eix;
+    CALL(shim_sceKernelAprResolveFilepathsToIdsAndFileSizes);
+    CHECK(RAX32 == 0);
+    const uint32_t fid = *(uint32_t *)H(ids);
+    uint64_t a0, h0, a1, h1;
+    nps5_apr_parallel_stats(&a0, &h0);
+
+    // one buffer: 100 reads, then one over the halves of reads 70 and 71. It is recorded last, so it wins.
+    enum { N = 100, SZ = 4096 };
+    const uint64_t dst = galloc((N + 1) * SZ);
+    for (int on = 0; on < 2; on++) {
+        par_mode(on);
+        memset(H(dst), 0xA5, (N + 1) * SZ);
+        const ParBuf b = par_buf(32 * (N + 4));
+        for (int i = 0; i < N; i++)
+            par_read(&b, fid, dst + (uint64_t)i * SZ, SZ, (uint64_t)i * 17 * 1024);
+        par_read(&b, fid, dst + 70 * SZ + SZ / 2, SZ, 900000);
+        par_wait(par_submit(&b));
+        int ok = 1;
+        for (int i = 0; i < N; i++) {
+            const size_t lo = i == 71 ? SZ / 2 : 0, hi = i == 70 ? SZ / 2 : SZ;
+            if (memcmp(H(dst + (uint64_t)i * SZ + lo), pat + (size_t)i * 17 * 1024 + lo, hi - lo) != 0) ok = 0;
+        }
+        CHECK(ok && memcmp(H(dst + 70 * SZ + SZ / 2), pat + 900000, SZ) == 0);
+    }
+
+    // many buffers submitted at once: [read, stamp], every 5th [stamp, read, stamp], every 7th [read, stamp, read]. The stamps
+    // come in submit order, and a stamp only once the bytes of all reads before it are there (checked by waiting per buffer).
+    enum { M = 120, BSZ = 65536 };
+    const uint64_t big = galloc(1536 * 1024), outs = galloc(16 * M), data = galloc((uint64_t)M * BSZ),
+                   tail = galloc((uint64_t)M * 512);
+    for (int on = 0; on < 2; on++) {
+        par_mode(on);
+        for (int rep = 0; rep < 4; rep++) {
+            memset(H(outs), 0, 16 * M);
+            memset(H(data), 0xA5, (size_t)M * BSZ);
+            memset(H(tail), 0xA5, (size_t)M * 512);
+            uint32_t id[M];
+            const uint32_t ctr = 40 + (uint32_t)(on * 8 + rep);
+            for (int k = 0; k < M; k++) {
+                const ParBuf b = par_buf(256);
+                if (k == 0) par_read(&b, fid, big, 1536 * 1024, 0); // slow: those behind it would overtake
+                if (k % 5 == 4) par_stamp(&b, ctr, outs + 16 * (uint64_t)k);
+                par_read(&b, fid, data + (uint64_t)k * BSZ, BSZ, (uint64_t)k * 12345);
+                par_stamp(&b, ctr, outs + 16 * (uint64_t)k + 8);
+                if (k % 7 == 6) par_read(&b, fid, tail + (uint64_t)k * 512, 512, (uint64_t)k * 777);
+                id[k] = par_submit(&b);
+            }
+            int ok = 1, order = 1;
+            uint64_t want = 0;
+            for (int k = 0; k < M; k++) {
+                par_wait(id[k]);
+                if (memcmp(H(data + (uint64_t)k * BSZ), pat + (size_t)k * 12345, BSZ) != 0) ok = 0;
+                if (k % 7 == 6 && memcmp(H(tail + (uint64_t)k * 512), pat + (size_t)k * 777, 512) != 0) ok = 0;
+                if (k % 5 == 4 && *(uint64_t *)H(outs + 16 * (uint64_t)k) != ++want) order = 0;
+                if (*(uint64_t *)H(outs + 16 * (uint64_t)k + 8) != ++want) order = 0;
+            }
+            CHECK(ok);
+            CHECK(order);
+            CHECK(memcmp(H(big), pat, 1536 * 1024) == 0);
+        }
+    }
+    nps5_apr_parallel_stats(&a1, &h1);
+    CHECK(a1 > a0); // it did run ahead
+
+    // two buffers that overlap: a big read, then a small one into its last page. Unordered, the small one is done first and the
+    // big one writes over it.
+    par_mode(1);
+    for (int rep = 0; rep < 8; rep++) {
+        memset(H(big), 0, 1536 * 1024);
+        const ParBuf b0 = par_buf(256), b1 = par_buf(256), b2 = par_buf(256);
+        par_read(&b0, fid, big, 1536 * 1024, 0);
+        par_read(&b1, fid, big + 1536 * 1024 - SZ, SZ, 1700000);
+        par_read(&b2, fid, dst, SZ, 5000);
+        par_submit(&b0);
+        par_submit(&b1);
+        par_wait(par_submit(&b2));
+        CHECK(memcmp(H(big + 1536 * 1024 - SZ), pat + 1700000, SZ) == 0 && memcmp(H(big), pat, 1536 * 1024 - SZ) == 0);
+        CHECK(memcmp(H(dst), pat + 5000, SZ) == 0);
+        // the same in one buffer
+        memset(H(big), 0, 1536 * 1024);
+        const ParBuf b3 = par_buf(256);
+        par_read(&b3, fid, big, 1536 * 1024, 0);
+        par_read(&b3, fid, dst, SZ, 9000);
+        par_read(&b3, fid, big + 1536 * 1024 - SZ, SZ, 1600000);
+        par_wait(par_submit(&b3));
+        CHECK(memcmp(H(big + 1536 * 1024 - SZ), pat + 1600000, SZ) == 0 && memcmp(H(big), pat, 1536 * 1024 - SZ) == 0);
+        CHECK(memcmp(H(dst), pat + 9000, SZ) == 0);
+    }
+    uint64_t a2, h2;
+    nps5_apr_parallel_stats(&a2, &h2);
+    CHECK(h2 > h1);
+    // a buffer that waits for a later one still runs on its own thread
+    {
+        const uint64_t flag = galloc(8), out = galloc(8);
+        const ParBuf w = par_buf(256), b = par_buf(256);
+        reset_regs();
+        C->rdi = w.cb;
+        C->rsi = flag;
+        C->rdx = 5;
+        C->rcx = 0;
+        C->r8 = 0;
+        CALL(shim_sceAmprCommandBufferWaitOnAddress_04_00);
+        CHECK(RAX32 == 0);
+        par_read(&w, fid, dst, SZ, 7000);
+        const uint32_t wid = par_submit(&w);
+        reset_regs();
+        C->rdi = b.cb;
+        C->rsi = out;
+        C->rdx = 0xAB;
+        C->rcx = 0;
+        CALL(shim_sceAmprCommandBufferWriteAddress_04_00);
+        par_wait(par_submit(&b));
+        CHECK(*(uint64_t *)H(out) == 0xAB);
+        *(volatile uint64_t *)H(flag) = 5;
+        par_wait(wid);
+        CHECK(memcmp(H(dst), pat + 7000, SZ) == 0);
+    }
+    par_mode(0);
+    printf("apr parallel: in order, same bytes; %llu reads ran ahead, %llu buffers held for an overlap\n",
+           (unsigned long long)(a2 - a0), (unsigned long long)(h2 - h0));
+    free(pat);
+}
+
+// All the reader tests above once more with NPS5_APR_PARALLEL=1 from the first read on (a child of its own).
+static int apr_parallel_child(const char *tmp) {
+    setenv("NPS5_APR_PARALLEL", "1", 1);
+    setenv("NPS5_APR_WORKERS", "8", 1);
+    test_apr(tmp);
+    test_apr_more(tmp);
+    test_apr_hardening();
+    test_apr_parallel(tmp);
+    return fails;
+}
+
 // _umtx_op (FreeBSD umtx WAIT/WAKE): value mismatch returns at once, timeouts (relative timespec and absolute
 // monotonic _umtx_time), a waiter woken by WAKE, unknown operations EINVAL. Guest errno at fs_base + 0x100.
 SHIM(_umtx_op);
@@ -1925,6 +2158,19 @@ int main(void) {
       printf("FAIL apr discard child status %d (exit %d)\n", status, WIFEXITED(status) ? WEXITSTATUS(status) : -1);
       fails++;
   }
+  // The reader with NPS5_APR_PARALLEL=1 from its first read on.
+  pid = fork();
+  if (pid == 0) {
+      int rc = apr_parallel_child(tmp);
+      fflush(NULL);
+      exit(rc);
+  }
+  status = 0;
+  waitpid(pid, &status, 0);
+  if (!WIFEXITED(status) || WEXITSTATUS(status) != 0) {
+      printf("FAIL apr parallel child status %d (exit %d)\n", status, WIFEXITED(status) ? WEXITSTATUS(status) : -1);
+      fails++;
+  }
 
   test_userdata_roots(tmp);
   char appdir[700]; snprintf(appdir, sizeof appdir, "%s/app", tmp); mkdir(appdir, 0755); // the application root: the save/data roots below tmp must lie outside it (write gate)
@@ -1939,6 +2185,7 @@ int main(void) {
   CHECK(g_discard_n == 0); // switch off (unset): the seam is never called
   test_apr_more(tmp);
   test_apr_hardening();
+  test_apr_parallel(tmp);
   test_astro_stubs();
   test_misc();
   test_sysmodule_isloaded();
