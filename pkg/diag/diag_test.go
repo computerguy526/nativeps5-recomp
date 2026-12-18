@@ -188,3 +188,29 @@ func TestEnvSubsetAndLast(t *testing.T) {
 		t.Errorf("last: %v\n%s", err, sb.String())
 	}
 }
+
+// A failed arena probe is a warning, not a required-check failure: only -addr-mode identity needs the fixed window.
+func TestArenaProbeFailureIsAWarning(t *testing.T) {
+	dir := t.TempDir()
+	clang := filepath.Join(dir, "fakeclang")
+	// the "compiler" writes a probe that fails the way mach_vm_allocate does on a host that maps part of the window
+	script := "#!/bin/sh\nfor a; do last=\"$a\"; done\nprintf '#!/bin/sh\\necho \"FAIL kr=3 in the way: 0x7310000000-0x7320000000;\"\\nexit 1\\n' > \"$last\"\nchmod +x \"$last\"\n"
+	if err := os.WriteFile(clang, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	c := arenaCheck(clang)
+	if c.OK || !c.Warn {
+		t.Fatalf("want a warning, got OK=%v Warn=%v (%s)", c.OK, c.Warn, c.Detail)
+	}
+	if !strings.Contains(c.Detail, "in the way") || !strings.Contains(c.Detail, "-addr-mode identity") {
+		t.Fatalf("detail should name what is in the way and who needs the window: %q", c.Detail)
+	}
+	out, ok := FormatChecks([]Check{c})
+	if !ok || !strings.HasPrefix(out, "[warn]") {
+		t.Fatalf("a warning must not fail doctor: ok=%v %q", ok, out)
+	}
+	// without the compiler there is nothing to probe: still a failure of the check, not a warning
+	if d := arenaCheck(""); d.Warn || d.OK {
+		t.Fatalf("no clang: want a plain failed check, got %+v", d)
+	}
+}
