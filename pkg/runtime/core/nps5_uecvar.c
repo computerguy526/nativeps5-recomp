@@ -165,8 +165,8 @@ static void *uc_set_thread(void *arg) {
   for (double t = 0; t < g_set_for; t += 0.1) {
     int n = uc_apply_sets();
     if (n > logged) {
-      fprintf(stderr, "[uecvar] set: %d cvar stores applied, %d cvars asked for (t=%.1fs)\n", n, g_nsets, t);
-      logged = n;
+        fprintf(stderr, "[uecvar] set: %d cvar stores applied, %d cvars asked for (t=%.1fs)\n", n, g_nsets, t);
+        logged = n;
     }
     nanosleep(&ts, NULL);
   }
