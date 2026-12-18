@@ -44,7 +44,18 @@ int main(void) {
   mach_vm_address_t a = 0x7000000000ULL;
   mach_vm_size_t sz = 0x8C00000000ULL; /* 0x70_0000_0000 .. 0xFC_0000_0000 */
   kern_return_t kr = mach_vm_allocate(mach_task_self(), &a, sz, VM_FLAGS_FIXED);
-  if (kr != KERN_SUCCESS) { printf("FAIL kr=%d (%s)\n", kr, mach_error_string(kr)); return 1; }
+  if (kr != KERN_SUCCESS) {
+    printf("FAIL kr=%d (%s);", kr, mach_error_string(kr));
+    mach_vm_address_t r = 0x7000000000ULL, hi = 0xFC00000000ULL;
+    while (r < hi) { /* name what is in the way (system heap reservations on macOS 27.3, for example) */
+      mach_vm_size_t rs = 0; vm_region_basic_info_data_64_t info; mach_msg_type_number_t cnt = VM_REGION_BASIC_INFO_COUNT_64; mach_port_t obj;
+      if (mach_vm_region(mach_task_self(), &r, &rs, VM_REGION_BASIC_INFO_64, (vm_region_info_t)&info, &cnt, &obj) != KERN_SUCCESS || r >= hi) break;
+      printf(" in the way: 0x%llx-0x%llx;", (unsigned long long)r, (unsigned long long)(r + rs));
+      r += rs;
+    }
+    printf("\n");
+    return 1;
+  }
   printf("OK reserved 0x%llx bytes at 0x%llx\n", (unsigned long long)sz, (unsigned long long)a);
   return 0;
 }
@@ -123,6 +134,13 @@ func arenaCheck(clang string) Check {
 	o, err := runCmd(10*time.Second, exe)
 	c.OK = err == nil
 	c.Detail = o
+	if !c.OK {
+		// Only titles translated with -addr-mode identity need this fixed window; the default, base mode, reserves
+		// its arena wherever the host has room. A host that already maps part of the window (macOS 27.3 places
+		// system heap reservations there) can still run every base-mode title, so this is not a required check.
+		c.Warn = true
+		c.Detail += " (needed only by -addr-mode identity; the default base mode is unaffected)"
+	}
 	return c
 }
 

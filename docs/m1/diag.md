@@ -78,7 +78,9 @@ Env: `NPS5_RUNS_DIR`, `NPS5_TITLE` (default: input file name, else executable), 
 
 ## CLI helpers (`ps4-recomp <cmd>`)
 - `doctor`: clang, go/ninja/git versions, host model/OS build, arena probe (compiles and runs a tiny arm64
-  program that `mach_vm_allocate`s 0x70_0000_0000 + 0x8C_0000_0000 FIXED), Rosetta (`arch -x86_64 /usr/bin/true`),
+  program that `mach_vm_allocate`s 0x70_0000_0000 + 0x8C_0000_0000 FIXED and, if that fails, lists the regions in the
+  way; a warning, not a failure, because only `-addr-mode identity` needs the window and the default base mode does not.
+  macOS 27.3 maps system heap reservations around 0x73_1000_0000 in every process, so the probe warns there), Rosetta (`arch -x86_64 /usr/bin/true`),
   KosmicKrisp ICD under `work/s3/install` (and whether `VK_ICD_FILENAMES` selects it). Exit status 1 only
   when a required check fails.
 - `last [bundle]`: manifest summary, log level counts, census/imports one-liners, `summary.txt`, `crash.txt`.
