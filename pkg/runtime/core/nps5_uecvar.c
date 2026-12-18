@@ -158,10 +158,16 @@ static int uc_apply_sets(void) {
 static void *uc_set_thread(void *arg) {
   (void)arg;
   struct timespec ts = {0, 100 * 1000 * 1000};
+  // A line each time more cvars are reached: a TAutoConsoleVariable's data pointer is bound only when the engine registers it,
+  // so the first pass (t=0) usually reaches one or two of the list and the rest later. One line for the first pass alone said
+  // "1 cvar stores applied" and never showed whether the others (r.RayTracing.Enable, the Nanite modes) were reached at all.
   int logged = 0;
   for (double t = 0; t < g_set_for; t += 0.1) {
     int n = uc_apply_sets();
-    if (n && !logged) { fprintf(stderr, "[uecvar] set: %d cvar stores applied (t=%.1fs)\n", n, t); logged = 1; }
+    if (n > logged) {
+      fprintf(stderr, "[uecvar] set: %d cvar stores applied, %d cvars asked for (t=%.1fs)\n", n, g_nsets, t);
+      logged = n;
+    }
     nanosleep(&ts, NULL);
   }
   fprintf(stderr, "[uecvar] set: stopped re-applying after %.0f s (NPS5_UECVAR_SET_FOR); the title's own values apply from now on\n", g_set_for);
